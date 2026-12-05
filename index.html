@@ -9,12 +9,13 @@
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="manifest" href="manifest.json">
   <title>Cadde City — Aksaray Fiat Egea HD 3D Sürüş</title>
-  <link rel="stylesheet" href="styles/main.css?v=9">
+  <link rel="stylesheet" href="styles/main.css?v=10">
   <script src="lib/three.min.js?v=128" onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';document.head.appendChild(s);"></script>
   <script src="lib/GLTFLoader.js?v=128" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js';document.head.appendChild(s);"></script>
 </head>
 <body>
   <div id="webgl-container"></div>
+  <div id="spotify-screen"><div id="spotify-screen-inner"></div></div>
   <canvas id="fx-canvas"></canvas>
 
   <!-- Minimal Modern Sürüş HUD -->
@@ -147,13 +148,13 @@
 
       <div class="drawer-section">
         <div class="drawer-section-title">📻 Spotify</div>
-        <div id="spotify-embed" class="spotify-embed"></div>
+        <button class="hud-btn active" id="spotify-screen-btn" style="width:100%;">🖥️ Ekranda: Spotify</button>
         <div class="spotify-url-row">
           <input type="text" id="spotify-url" placeholder="Kendi Spotify liste linkini yapıştır" autocomplete="off" spellcheck="false">
           <button class="hud-btn" id="spotify-load-btn">Yükle</button>
           <button class="hud-btn" id="spotify-reset-btn" title="Varsayılan listeye dön">↺</button>
         </div>
-        <div id="spotify-status" class="spotify-status">Menüyü açınca Spotify yüklenir.</div>
+        <div id="spotify-status" class="spotify-status">Spotify, araçtaki multimedya ekranında açılır.</div>
       </div>
 
       <div class="drawer-section">
@@ -539,8 +540,8 @@
   <script defer src="src/traffic.js?v=6"></script>
   <script defer src="src/minimap.js?v=5"></script>
   <script defer src="src/fx.js?v=7"></script>
-  <script defer src="src/spotify.js?v=1"></script>
+  <script defer src="src/spotify.js?v=2"></script>
   <script defer src="src/ui.js?v=7"></script>
-  <script defer src="src/main.js?v=19"></script>
+  <script defer src="src/main.js?v=20"></script>
 </body>
 </html>

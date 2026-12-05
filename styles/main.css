@@ -2427,18 +2427,30 @@ body.is-mobile-device #police-hud {
   .garage-cars-grid, .mod-grid, .badges-grid { grid-template-columns: 1fr; }
 }
 
-/* Spotify player in the Araç drawer */
-.spotify-embed {
-  min-height: 152px;
-  border-radius: 12px;
+/* Spotify embed pinned onto the car's 3D multimedia screen (transform set every frame from JS) */
+#spotify-screen {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 270px;
+  height: 152px;
+  transform-origin: 0 0;
+  z-index: 2;
+  border-radius: 10px;
   overflow: hidden;
-  background: rgba(0, 0, 0, 0.25);
+  background: #121212;
+  visibility: hidden;
+  pointer-events: none;
 }
-.spotify-embed iframe {
+#spotify-screen.on {
+  visibility: visible;
+  pointer-events: auto;
+}
+#spotify-screen iframe {
   display: block;
   border: 0;
-  border-radius: 12px;
 }
+#spotify-screen-btn { margin-top: 2px; }
 .spotify-url-row {
   display: flex;
   gap: 6px;

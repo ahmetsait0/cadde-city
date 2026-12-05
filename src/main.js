@@ -520,6 +520,14 @@
     const htmlAudio = new Audio();
     let spotify = null;
     let spotifyPausedByGame = false;
+    // Using the cassette deck brings its own UI back onto the multimedia screen
+    function showTapeOnScreen() { if (spotify) spotify.setOnScreen(false); }
+    function updateSpotifyScreen() {
+      if (!spotify) return;
+      const inCar = (gameState === 'playing' || gameState === 'paused') && camViewMode !== 'chase' &&
+        playerCar.cockpitRoot && playerCar.cockpitRoot.visible;
+      spotify.updateScreen(camera, playerCar.radioScreen, inCar);
+    }
     htmlAudio.loop = false;
     htmlAudio.preload = 'auto';
     htmlAudio.preservesPitch = false;
@@ -1084,6 +1092,7 @@
 
       resetRunState();
       gameState = 'playing';
+      if (spotify) spotify.ensureLoaded();
       pausedByPortrait = false;
       ui.setScreenState('playing');
       ui.updateHud(run, car, store.get('highScore'), {
@@ -1356,9 +1365,9 @@
       onRage: triggerRageEmote,
       onHornPress: pressCarHorn,
       onHornRelease: releaseCarHorn,
-      onTapeEject: toggleCassetteInsert,
-      onTapePlay: toggleTapePlay,
-      onTapeNext: () => switchTrack(1),
+      onTapeEject: () => { showTapeOnScreen(); toggleCassetteInsert(); },
+      onTapePlay: () => { showTapeOnScreen(); toggleTapePlay(); },
+      onTapeNext: () => { showTapeOnScreen(); switchTrack(1); },
       onTouchKey: (k, down) => {
         keys[k] = down;
         if (down && (k === 'a' || k === 'd' || k === 's')) cancelEmoteToWheel();
@@ -1630,6 +1639,7 @@
     }
 
     function runRadioAction(id) {
+      if (id === 'eject' || id === 'play' || id === 'vol' || id === 'next' || id === 'prev') showTapeOnScreen();
       if (id === 'eject') toggleCassetteInsert();
       else if (id === 'play' || id === 'vol') toggleTapePlay();
       else if (id === 'next') switchTrack(1);
@@ -1730,9 +1740,9 @@
       if (code === 'KeyE' && !e.repeat) triggerGreetEmote();
       if (code === 'KeyQ' && !e.repeat) triggerRageEmote();
       if (code === 'KeyK' && !e.repeat) ui.acBtn.click();
-      if (code === 'KeyT' && !e.repeat) toggleCassetteInsert();
-      if (code === 'KeyO' && !e.repeat) toggleTapePlay();
-      if (code === 'KeyN' && !e.repeat) switchTrack(1);
+      if (code === 'KeyT' && !e.repeat) { showTapeOnScreen(); toggleCassetteInsert(); }
+      if (code === 'KeyO' && !e.repeat) { showTapeOnScreen(); toggleTapePlay(); }
+      if (code === 'KeyN' && !e.repeat) { showTapeOnScreen(); switchTrack(1); }
       if (code === 'Equal' || code === 'NumpadAdd') changeTapeVolume(0.05);
       if (code === 'Minus' || code === 'NumpadSubtract') changeTapeVolume(-0.05);
       if (code === 'KeyM' && !e.repeat) ui.gearModeBtn.click();
@@ -2431,6 +2441,7 @@
           hitStopTimer = Math.max(0, hitStopTimer - dt);
           updateCamera(dt * 0.15, nowSec);
           renderer.render(scene, camera);
+          updateSpotifyScreen();
           fx.render(dt * 0.35, {
             car, weatherMode, lightningFlash: world.lightningFlash,
             gameMode: run.mode, hp: run.hp, nowSec, isPlaying: true
@@ -2451,6 +2462,7 @@
       }
 
       renderer.render(scene, camera);
+      updateSpotifyScreen();
       const curPolState = traffic.getPoliceState();
       const wwInt = wrongWayState.active ? M.clamp(0.45 + wrongWayState.dist / 450, 0.45, 1.0) : 0;
       fx.render(dt, {
