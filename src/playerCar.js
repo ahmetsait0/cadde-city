@@ -1415,10 +1415,80 @@
       passHeadrest.rotation.x = -0.06;
       seatBackPivot.add(passHeadrest);
 
-      // ---- Glamorous Stylized Passenger Character (Seamless waist & arms, sculpted beauty, flowing salon waves — separate from stationary seat!) ----
+      // ---- Passenger Character (Optimized GLB Model with fallback to procedural passenger on file:// or load failure) ----
       this.gfGroup = new THREE.Group();
       this.gfGroup.position.set(0.84, 0.56, 0.04);
       cg.add(this.gfGroup);
+
+      this.gfGlbReady = false;
+      this.gfModelPivot = null;
+      this.gfTorsoPivot = new THREE.Group();
+      this.gfTorsoPivot.position.set(0, 0.155, 0.022);
+      this.gfGroup.add(this.gfTorsoPivot);
+
+      this._loadPassengerGlb(RECLINE_RAD);
+    }
+
+    _loadPassengerGlb(RECLINE_RAD) {
+      const canFetchGlb = (typeof THREE !== 'undefined' && typeof THREE.GLTFLoader === 'function') &&
+        (window.location.protocol === 'http:' || window.location.protocol === 'https:');
+
+      if (!canFetchGlb) {
+        this._buildFallbackProceduralPassenger(RECLINE_RAD);
+        return;
+      }
+
+      const loader = new THREE.GLTFLoader();
+      loader.load(
+        'assets/models/passenger.glb?v=2',
+        (gltf) => {
+          const model = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+          if (!model) {
+            this._buildFallbackProceduralPassenger(RECLINE_RAD);
+            return;
+          }
+
+          model.traverse((child) => {
+            if (!child.isMesh) return;
+            child.frustumCulled = false;
+            child.castShadow = false;
+            child.receiveShadow = false;
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            for (let i = 0; i < mats.length; i++) {
+              const m = mats[i];
+              if (!m) continue;
+              m.side = THREE.DoubleSide;
+              if ('envMapIntensity' in m) m.envMapIntensity = 0.52;
+              if (m.map && THREE.sRGBEncoding) m.map.encoding = THREE.sRGBEncoding;
+              m.needsUpdate = true;
+            }
+          });
+
+          const pivot = new THREE.Group();
+          pivot.position.set(0, 0, 0);
+
+          // Calibrated to Fiat Egea right passenger seat (seated Little Black Dress GLB, separate from stationary seat!)
+          const PASSENGER_SCALE = 0.76;
+          model.scale.setScalar(PASSENGER_SCALE);
+          model.position.set(0.0, 0.046, 0.04);
+          model.rotation.set(0, Math.PI + 0.16, 0);
+
+          pivot.add(model);
+          this.gfTorsoPivot.rotation.set(0, 0, 0);
+          this.gfTorsoPivot.add(pivot);
+          this.gfModelPivot = pivot;
+          this.gfGlbReady = true;
+        },
+        undefined,
+        () => {
+          this._buildFallbackProceduralPassenger(RECLINE_RAD);
+        }
+      );
+    }
+
+    _buildFallbackProceduralPassenger(RECLINE_RAD) {
+      if (this.gfHeadGroup || this.gfGlbReady) return;
+      this.gfTorsoPivot.rotation.x = RECLINE_RAD;
 
       // Helper: convert hex sRGB color cleanly to Linear so skin/hair/dress stay rich under sRGB + ACESFilmic lighting
       const srgbCol = (hex) => new THREE.Color(hex).convertSRGBToLinear();
@@ -1586,11 +1656,9 @@
       this.gfGroup.add(gfLapSkirt);
 
       // Character Upper Body Pivot reclined at EXACTLY RECLINE_RAD (+15.5°), anchored cleanly inside seated hip-hinge!
-      const gfTorsoPivot = new THREE.Group();
+      const gfTorsoPivot = this.gfTorsoPivot;
       gfTorsoPivot.position.set(0, 0.155, 0.022);
       gfTorsoPivot.rotation.x = RECLINE_RAD;
-      this.gfGroup.add(gfTorsoPivot);
-      this.gfTorsoPivot = gfTorsoPivot;
 
       // ONE Continuous Seamless Sculpted Crimson Satin Dress (rounded seated hip base -> narrow waist -> tailored sweetheart bodice!)
       const dressPts = [
@@ -3207,66 +3275,98 @@
         this.rightHandPivot.rotation.x = M.expDamp(this.rightHandPivot.rotation.x, 0, 14, dt);
       }
 
-      // Girlfriend passenger animation (Angry Jealousy vs Greet vs Idle — sculpted lips stay upright!)
+      // Girlfriend passenger animation (Angry Jealousy vs Greet vs Shock vs Look-at-her vs Idle)
       const isAngry = (gfState.angryTimer || 0) > 0;
-      if (isAngry) {
-        const shakeHead = Math.sin(nowSec * 24) * 0.16;
-        const armWag = Math.sin(nowSec * 20) * 0.38;
-        this.gfHeadGroup.rotation.y = M.expDamp(this.gfHeadGroup.rotation.y, 1.02 + shakeHead, 16, dt);
-        this.gfHeadGroup.rotation.z = M.expDamp(this.gfHeadGroup.rotation.z, Math.sin(nowSec * 18) * 0.08, 14, dt);
-        this.gfWaveArm.rotation.z = M.expDamp(this.gfWaveArm.rotation.z, 1.25 + armWag, 16, dt);
-        this.gfWaveArm.rotation.x = M.expDamp(this.gfWaveArm.rotation.x, -0.62 + Math.cos(nowSec * 20) * 0.16, 16, dt);
-        // Angry facial expression: sharp V eyebrows, animated talking/pouting lips, deepened blush!
-        this.gfBrowL.rotation.z = M.expDamp(this.gfBrowL.rotation.z, -0.36, 16, dt);
-        this.gfBrowR.rotation.z = M.expDamp(this.gfBrowR.rotation.z, 0.36, 16, dt);
-        this.gfSmile.scale.set(
-          M.expDamp(this.gfSmile.scale.x, 0.88, 16, dt),
-          M.expDamp(this.gfSmile.scale.y, 1.18 + Math.abs(Math.sin(nowSec * 18)) * 0.35, 18, dt),
-          1
-        );
-        this.gfSmile.position.y = M.expDamp(this.gfSmile.position.y, -0.045, 16, dt);
-        this.gfMouthMat.color.setHex(0x6e0b22);
-        this.gfBlushMat.opacity = M.expDamp(this.gfBlushMat.opacity, 0.62, 10, dt);
-      } else if (gfState.greetTimer > 0) {
-        this.gfHeadGroup.rotation.y = M.expDamp(this.gfHeadGroup.rotation.y, 0.88, 12, dt);
-        this.gfHeadGroup.rotation.z = M.expDamp(this.gfHeadGroup.rotation.z, -0.06, 12, dt);
-        this.gfWaveArm.rotation.z = M.expDamp(this.gfWaveArm.rotation.z, 0.82 + Math.sin(nowSec * 18) * 0.20, 14, dt);
-        this.gfWaveArm.rotation.x = M.expDamp(this.gfWaveArm.rotation.x, -0.25, 14, dt);
-        this.gfBrowL.rotation.z = M.expDamp(this.gfBrowL.rotation.z, 0.10, 12, dt);
-        this.gfBrowR.rotation.z = M.expDamp(this.gfBrowR.rotation.z, -0.10, 12, dt);
-        this.gfSmile.scale.set(
-          M.expDamp(this.gfSmile.scale.x, 1.08, 12, dt),
-          M.expDamp(this.gfSmile.scale.y, 1.02, 12, dt),
-          1
-        );
-        this.gfSmile.position.y = M.expDamp(this.gfSmile.position.y, -0.042, 12, dt);
-        this.gfMouthMat.color.setHex(0x9a1332);
-        this.gfBlushMat.opacity = M.expDamp(this.gfBlushMat.opacity, 0.34, 8, dt);
-      } else {
-        // When driver turns head right to look at her, she notices and turns her face warmly toward us!
-        const driverLookingAtHer = (lookYaw < -0.52);
-        const idleLook = gfState.shockTimer > 0
-          ? 0.82
-          : (driverLookingAtHer ? (0.86 + Math.sin(nowSec * 1.4) * 0.08) : (Math.sin(nowSec * 0.65) * 0.25 + 0.48));
-        this.gfHeadGroup.rotation.y = M.expDamp(this.gfHeadGroup.rotation.y, idleLook, 8, dt);
-        this.gfHeadGroup.rotation.z = M.expDamp(this.gfHeadGroup.rotation.z, Math.sin(nowSec * 0.5) * 0.04 - (driverLookingAtHer ? 0.07 : 0.03), 10, dt);
-        this.gfWaveArm.rotation.z = M.expDamp(this.gfWaveArm.rotation.z, 0.04, 9, dt);
-        this.gfWaveArm.rotation.x = M.expDamp(this.gfWaveArm.rotation.x, 0.0, 9, dt);
-        this.gfBrowL.rotation.z = M.expDamp(this.gfBrowL.rotation.z, driverLookingAtHer ? 0.07 : 0.03, 10, dt);
-        this.gfBrowR.rotation.z = M.expDamp(this.gfBrowR.rotation.z, driverLookingAtHer ? -0.07 : -0.03, 10, dt);
-        this.gfSmile.scale.set(
-          M.expDamp(this.gfSmile.scale.x, driverLookingAtHer ? 1.06 : 1.0, 10, dt),
-          M.expDamp(this.gfSmile.scale.y, 1.0, 10, dt),
-          1
-        );
-        this.gfSmile.position.y = M.expDamp(this.gfSmile.position.y, -0.042, 10, dt);
-        this.gfMouthMat.color.setHex(0x881f36);
-        this.gfBlushMat.opacity = M.expDamp(this.gfBlushMat.opacity, driverLookingAtHer ? 0.30 : 0.22, 8, dt);
+      const driverLookingAtHer = (lookYaw < -0.52);
+
+      if (this.gfGlbReady && this.gfModelPivot) {
+        const steerLean = -M.clamp(car.steer || 0, -1, 1) * 0.055;
+        let targetY = Math.sin(nowSec * 0.55) * 0.05;
+        let targetX = Math.sin(nowSec * 1.4) * 0.012;
+        let targetZ = steerLean + Math.sin(nowSec * 0.65) * 0.014;
+
+        if (isAngry) {
+          targetY = 0.38 + Math.sin(nowSec * 22) * 0.095;
+          targetX = -0.05 + Math.cos(nowSec * 18) * 0.03;
+          targetZ = steerLean * 0.5 + Math.sin(nowSec * 16) * 0.045;
+        } else if (gfState.greetTimer > 0) {
+          targetY = 0.34 + Math.sin(nowSec * 10) * 0.05;
+          targetX = 0.045 + Math.sin(nowSec * 14) * 0.032;
+          targetZ = steerLean * 0.6 - 0.045;
+        } else if (gfState.shockTimer > 0) {
+          targetY = 0.24;
+          targetX = -0.075;
+          targetZ = steerLean * 0.5 + 0.03;
+        } else if (driverLookingAtHer) {
+          targetY = 0.28 + Math.sin(nowSec * 1.3) * 0.04;
+          targetX = 0.018;
+          targetZ = steerLean * 0.7 - 0.04;
+        }
+
+        const dampRate = isAngry ? 16 : (gfState.greetTimer > 0 || gfState.shockTimer > 0 ? 12 : 8);
+        this.gfModelPivot.rotation.y = M.expDamp(this.gfModelPivot.rotation.y, targetY, dampRate, dt);
+        this.gfModelPivot.rotation.x = M.expDamp(this.gfModelPivot.rotation.x, targetX, dampRate, dt);
+        this.gfModelPivot.rotation.z = M.expDamp(this.gfModelPivot.rotation.z, targetZ, dampRate, dt);
+      } else if (this.gfHeadGroup && this.gfWaveArm) {
+        if (isAngry) {
+          const shakeHead = Math.sin(nowSec * 24) * 0.16;
+          const armWag = Math.sin(nowSec * 20) * 0.38;
+          this.gfHeadGroup.rotation.y = M.expDamp(this.gfHeadGroup.rotation.y, 1.02 + shakeHead, 16, dt);
+          this.gfHeadGroup.rotation.z = M.expDamp(this.gfHeadGroup.rotation.z, Math.sin(nowSec * 18) * 0.08, 14, dt);
+          this.gfWaveArm.rotation.z = M.expDamp(this.gfWaveArm.rotation.z, 1.25 + armWag, 16, dt);
+          this.gfWaveArm.rotation.x = M.expDamp(this.gfWaveArm.rotation.x, -0.62 + Math.cos(nowSec * 20) * 0.16, 16, dt);
+          // Angry facial expression: sharp V eyebrows, animated talking/pouting lips, deepened blush!
+          this.gfBrowL.rotation.z = M.expDamp(this.gfBrowL.rotation.z, -0.36, 16, dt);
+          this.gfBrowR.rotation.z = M.expDamp(this.gfBrowR.rotation.z, 0.36, 16, dt);
+          this.gfSmile.scale.set(
+            M.expDamp(this.gfSmile.scale.x, 0.88, 16, dt),
+            M.expDamp(this.gfSmile.scale.y, 1.18 + Math.abs(Math.sin(nowSec * 18)) * 0.35, 18, dt),
+            1
+          );
+          this.gfSmile.position.y = M.expDamp(this.gfSmile.position.y, -0.045, 16, dt);
+          this.gfMouthMat.color.setHex(0x6e0b22);
+          this.gfBlushMat.opacity = M.expDamp(this.gfBlushMat.opacity, 0.62, 10, dt);
+        } else if (gfState.greetTimer > 0) {
+          this.gfHeadGroup.rotation.y = M.expDamp(this.gfHeadGroup.rotation.y, 0.88, 12, dt);
+          this.gfHeadGroup.rotation.z = M.expDamp(this.gfHeadGroup.rotation.z, -0.06, 12, dt);
+          this.gfWaveArm.rotation.z = M.expDamp(this.gfWaveArm.rotation.z, 0.82 + Math.sin(nowSec * 18) * 0.20, 14, dt);
+          this.gfWaveArm.rotation.x = M.expDamp(this.gfWaveArm.rotation.x, -0.25, 14, dt);
+          this.gfBrowL.rotation.z = M.expDamp(this.gfBrowL.rotation.z, 0.10, 12, dt);
+          this.gfBrowR.rotation.z = M.expDamp(this.gfBrowR.rotation.z, -0.10, 12, dt);
+          this.gfSmile.scale.set(
+            M.expDamp(this.gfSmile.scale.x, 1.08, 12, dt),
+            M.expDamp(this.gfSmile.scale.y, 1.02, 12, dt),
+            1
+          );
+          this.gfSmile.position.y = M.expDamp(this.gfSmile.position.y, -0.042, 12, dt);
+          this.gfMouthMat.color.setHex(0x9a1332);
+          this.gfBlushMat.opacity = M.expDamp(this.gfBlushMat.opacity, 0.34, 8, dt);
+        } else {
+          // When driver turns head right to look at her, she notices and turns her face warmly toward us!
+          const idleLook = gfState.shockTimer > 0
+            ? 0.82
+            : (driverLookingAtHer ? (0.86 + Math.sin(nowSec * 1.4) * 0.08) : (Math.sin(nowSec * 0.65) * 0.25 + 0.48));
+          this.gfHeadGroup.rotation.y = M.expDamp(this.gfHeadGroup.rotation.y, idleLook, 8, dt);
+          this.gfHeadGroup.rotation.z = M.expDamp(this.gfHeadGroup.rotation.z, Math.sin(nowSec * 0.5) * 0.04 - (driverLookingAtHer ? 0.07 : 0.03), 10, dt);
+          this.gfWaveArm.rotation.z = M.expDamp(this.gfWaveArm.rotation.z, 0.04, 9, dt);
+          this.gfWaveArm.rotation.x = M.expDamp(this.gfWaveArm.rotation.x, 0.0, 9, dt);
+          this.gfBrowL.rotation.z = M.expDamp(this.gfBrowL.rotation.z, driverLookingAtHer ? 0.07 : 0.03, 10, dt);
+          this.gfBrowR.rotation.z = M.expDamp(this.gfBrowR.rotation.z, driverLookingAtHer ? -0.07 : -0.03, 10, dt);
+          this.gfSmile.scale.set(
+            M.expDamp(this.gfSmile.scale.x, driverLookingAtHer ? 1.06 : 1.0, 10, dt),
+            M.expDamp(this.gfSmile.scale.y, 1.0, 10, dt),
+            1
+          );
+          this.gfSmile.position.y = M.expDamp(this.gfSmile.position.y, -0.042, 10, dt);
+          this.gfMouthMat.color.setHex(0x881f36);
+          this.gfBlushMat.opacity = M.expDamp(this.gfBlushMat.opacity, driverLookingAtHer ? 0.30 : 0.22, 8, dt);
+        }
       }
       // Passenger seat is bolted rigidly to chassis (never bounces!); subtle breathing/anger applies strictly to character torso!
       const angryBounce = isAngry ? Math.abs(Math.sin(nowSec * 16)) * 0.008 : 0;
+      const greetBounce = (!isAngry && gfState.greetTimer > 0) ? Math.abs(Math.sin(nowSec * 12)) * 0.005 : 0;
       if (this.gfTorsoPivot) {
-        this.gfTorsoPivot.position.y = 0.155 + Math.sin(nowSec * 3.0) * 0.0022 + angryBounce;
+        this.gfTorsoPivot.position.y = 0.155 + Math.sin(nowSec * 3.0) * 0.0028 + angryBounce + greetBounce;
       }
     }
   }
