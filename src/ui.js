@@ -16,8 +16,11 @@
       this.touchPad = document.getElementById('touch-pad');
 
       // Minimap elements
+      this.minimapWrap = document.getElementById('minimap-wrap');
       this.minimapCanvas = document.getElementById('minimap-canvas');
       this.minimapStreet = document.getElementById('minimap-street');
+      this.minimapCollapsed = false;
+      this._drawerOpenedFromPause = false;
 
       // HUD telemetry elements
       this.hudPlayerNick = document.getElementById('hud-player-nick');
@@ -66,6 +69,9 @@
       this.smokeBtn = document.getElementById('smoke-btn');
       this.muteBtn = document.getElementById('mute-btn');
       this.pauseMuteBtn = document.getElementById('pause-mute-btn');
+      this.pauseCamBtn = document.getElementById('pause-cam-btn');
+      this.pauseDrawerBtn = document.getElementById('pause-drawer-btn');
+      this.fullscreenBtn = document.getElementById('fullscreen-btn');
       this.camBtn = document.getElementById('cam-btn');
       this.drawerBtn = document.getElementById('drawer-btn');
       this.gearModeBtn = document.getElementById('gear-mode-btn');
@@ -155,12 +161,47 @@
       this.pauseMasterVol.addEventListener('input', e => onVolChange(e.target.value));
       this.tapeVol.addEventListener('input', e => cb.onTapeVol(Number(e.target.value) / 100));
 
-      // Drawer toggle
-      this.drawerBtn.addEventListener('click', e => { this.toggleDrawer(); e.currentTarget.blur(); });
-      document.getElementById('drawer-close-btn').addEventListener('click', () => this.toggleDrawer(false));
+      // Drawer toggle (supports opening from Pause menu on mobile without resuming traffic)
+      this.drawerBtn.addEventListener('click', e => { this._drawerOpenedFromPause = false; this.toggleDrawer(); e.currentTarget.blur(); });
+      document.getElementById('drawer-close-btn').addEventListener('click', () => {
+        this.toggleDrawer(false);
+        if (this._drawerOpenedFromPause) {
+          this._drawerOpenedFromPause = false;
+          this.pauseScreen.classList.remove('hidden');
+        }
+      });
+
+      if (this.pauseDrawerBtn) {
+        this.pauseDrawerBtn.addEventListener('click', e => {
+          this._drawerOpenedFromPause = true;
+          this.pauseScreen.classList.add('hidden');
+          this.toggleDrawer(true);
+          e.currentTarget.blur();
+        });
+      }
+
+      if (this.fullscreenBtn) {
+        this.fullscreenBtn.addEventListener('click', e => {
+          if (cb.onToggleFullscreen) cb.onToggleFullscreen();
+          e.currentTarget.blur();
+        });
+      }
+
+      // Tap minimap on mobile/tablet to collapse/expand it cleanly
+      if (this.minimapWrap) {
+        this.minimapWrap.addEventListener('click', () => {
+          if (!document.body.classList.contains('is-mobile-device')) return;
+          this.minimapCollapsed = !this.minimapCollapsed;
+          this.minimapWrap.classList.toggle('minimap-collapsed', this.minimapCollapsed);
+          if (cb.onMinimapToggle) cb.onMinimapToggle(this.minimapCollapsed);
+        });
+      }
 
       // Camera & Weather
       this.camBtn.addEventListener('click', e => { cb.onCycleCamera(); e.currentTarget.blur(); });
+      if (this.pauseCamBtn) {
+        this.pauseCamBtn.addEventListener('click', e => { cb.onCycleCamera(); e.currentTarget.blur(); });
+      }
       document.querySelectorAll('[data-weather]').forEach(btn => {
         btn.addEventListener('click', () => { cb.onWeather(btn.dataset.weather); btn.blur(); });
       });
@@ -192,13 +233,19 @@
       const tSmoke = document.getElementById('t-smoke');
       if (tSmoke) {
         tSmoke.addEventListener('pointerdown', e => { e.preventDefault(); tSmoke.classList.add('pressed'); cb.onSmokePuff(); });
-        ['pointerup', 'pointercancel'].forEach(ev => tSmoke.addEventListener(ev, () => tSmoke.classList.remove('pressed')));
+        ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => tSmoke.addEventListener(ev, () => tSmoke.classList.remove('pressed')));
       }
 
       const tFlash = document.getElementById('t-flash');
       if (tFlash) {
         tFlash.addEventListener('pointerdown', e => { e.preventDefault(); tFlash.classList.add('pressed'); cb.onHighBeam(); });
-        ['pointerup', 'pointercancel'].forEach(ev => tFlash.addEventListener(ev, () => tFlash.classList.remove('pressed')));
+        ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => tFlash.addEventListener(ev, () => tFlash.classList.remove('pressed')));
+      }
+
+      const tFlirt = document.getElementById('t-flirt');
+      if (tFlirt) {
+        tFlirt.addEventListener('pointerdown', e => { e.preventDefault(); tFlirt.classList.add('pressed'); cb.onFlirt(); });
+        ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => tFlirt.addEventListener(ev, () => tFlirt.classList.remove('pressed')));
       }
 
       const tHorn = document.getElementById('t-horn');
@@ -221,6 +268,7 @@
         };
         tHorn.addEventListener('pointerup', release);
         tHorn.addEventListener('pointercancel', release);
+        tHorn.addEventListener('lostpointercapture', release);
       }
     }
 
@@ -472,13 +520,19 @@
     }
 
     syncManualMode(manual) {
-      this.gearModeBtn.textContent = manual ? '⚙️ MANUEL [M]' : '⚙️ OTO [M]';
+      const mobile = document.body.classList.contains('is-mobile-device');
+      this.gearModeBtn.textContent = manual
+        ? (mobile ? '⚙️ MANUEL' : '⚙️ MANUEL [M]')
+        : (mobile ? '⚙️ OTO' : '⚙️ OTO [M]');
       this.gearModeBtn.classList.toggle('active', manual);
     }
 
     syncAc(level) {
+      const mobile = document.body.classList.contains('is-mobile-device');
       const names = ['KAPALI', '1 (22°C)', '2 (19°C)', '3 BUZ (16°C)'];
-      this.acBtn.textContent = `❄️ Klima: ${names[level]} [K]`;
+      this.acBtn.textContent = mobile
+        ? `❄️ Klima: ${names[level]}`
+        : `❄️ Klima: ${names[level]} [K]`;
       this.acBtn.classList.toggle('ac-on', level > 0);
     }
 
@@ -489,7 +543,16 @@
 
     syncCameraLabel(mode) {
       const map = { ideal: '🎥 Kokpit', high: '🎥 Üst Kokpit', chase: '🎥 3. Şahıs' };
-      this.camBtn.textContent = map[mode] || '🎥 Kamera';
+      const lbl = map[mode] || '🎥 Kamera';
+      this.camBtn.textContent = lbl;
+      if (this.pauseCamBtn) this.pauseCamBtn.textContent = lbl;
+    }
+
+    syncFullscreen(isFs) {
+      if (!this.fullscreenBtn) return;
+      this.fullscreenBtn.classList.toggle('active', isFs);
+      this.fullscreenBtn.title = isFs ? 'Tam Ekrandan Çık' : 'Tam Ekran';
+      this.fullscreenBtn.setAttribute('aria-label', isFs ? 'Tam Ekrandan Çık' : 'Tam Ekran');
     }
 
     setHornHonking(isHonking) {
@@ -502,7 +565,13 @@
       this.gameOverScreen.classList.toggle('hidden', state !== 'gameover');
       this.gameHud.classList.toggle('hidden', state === 'menu');
 
-      if (state !== 'playing') this.toggleDrawer(false);
+      if (state !== 'playing' || this._drawerOpenedFromPause) {
+        this.toggleDrawer(false);
+      }
+      if (state !== 'paused') this._drawerOpenedFromPause = false;
+      if (state !== 'playing' && this.touchPad) {
+        this.touchPad.querySelectorAll('.touch-btn.pressed').forEach(el => el.classList.remove('pressed'));
+      }
 
       if (state === 'menu' && info.highScore !== undefined) {
         this.startHighScore.textContent = Math.floor(info.highScore).toLocaleString('tr-TR');

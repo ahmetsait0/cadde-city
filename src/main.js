@@ -34,8 +34,38 @@
     }
   }
 
+  function detectMobileDevice() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('mobile') === '1' || params.get('touch') === '1') return true;
+      if (params.get('mobile') === '0' || params.get('desktop') === '1') return false;
+    } catch (e) {}
+    const coarse = !!(window.matchMedia && (
+      window.matchMedia('(pointer: coarse)').matches ||
+      window.matchMedia('(any-pointer: coarse)').matches
+    ));
+    const noHover = !!(window.matchMedia && window.matchMedia('(hover: none)').matches);
+    const maxTouch = (navigator.maxTouchPoints || 0) > 0 || ('ontouchstart' in window);
+    const ua = navigator.userAgent || '';
+    const uaMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet|Silk/i.test(ua);
+    const isIpadDesktopUA = /Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1;
+    return Boolean(uaMobile || isIpadDesktopUA || coarse || (maxTouch && noHover));
+  }
+
+  // Apply mobile & portrait classes immediately (before WebGL boot) to prevent any 1-frame flash in portrait
+  if (document.body) {
+    const earlyMobile = detectMobileDevice();
+    document.body.classList.toggle('is-mobile-device', earlyMobile);
+    document.body.classList.toggle('is-portrait-lock', earlyMobile && window.innerHeight > window.innerWidth);
+  }
+
   function bootGame() {
     const store = new CC.StorageManager();
+    let isMobileDevice = detectMobileDevice();
+    let isPortraitBlocked = isMobileDevice && window.innerHeight > window.innerWidth;
+    let pausedByPortrait = false;
+    document.body.classList.toggle('is-mobile-device', isMobileDevice);
+    document.body.classList.toggle('is-portrait-lock', isPortraitBlocked);
 
     // ==================== 1. RENDERER, SCENE, CAMERA ====================
     const container = document.getElementById('webgl-container');
@@ -43,11 +73,11 @@
 
     let renderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({ antialias: !isMobileDevice, powerPreference: 'high-performance' });
     } catch (e) {
       renderer = new THREE.WebGLRenderer({ antialias: false });
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.15 : 1.5));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = false;
     if ('outputEncoding' in renderer && THREE.sRGBEncoding) {
@@ -707,6 +737,7 @@
     }
 
     function startGame() {
+      if (isPortraitBlocked) return;
       const nickCheck = ui.syncNickname(ui.getNicknameInputValue(), false);
       if (!nickCheck.valid) {
         ui.nudgeNicknameError(nickCheck.error);
@@ -716,6 +747,9 @@
       ui.syncNickname(nickCheck.value, true);
       ui.blurNicknameInput();
 
+      // Bonus: best-effort landscape orientation lock on supporting mobile browsers (silent fallback on iOS Safari)
+      tryLockLandscape();
+
       audio.init();
       audio.resume();
       audio.attachMediaElement(htmlAudio);
@@ -723,14 +757,23 @@
 
       resetRunState();
       gameState = 'playing';
+      pausedByPortrait = false;
       ui.setScreenState('playing');
       ui.updateHud(run, car, store.get('highScore'));
+      requestAnimationFrame(() => {
+        if (!ui.minimapCollapsed) {
+          minimap.resize();
+          minimap.render(car, traffic.pool, performance.now() * 0.001);
+        }
+      });
 
       // Play warm synthetic engine startup purr
       scheduleSafe(() => { if (gameState === 'playing') audio.playEngineStartup(); }, 180);
 
       const modeLabel = run.mode === 'overtake'
-        ? `🏁 İyi sürüşler ${nickCheck.value}! Selektör [F], Sigara [X], Laf At [L]!`
+        ? (isMobileDevice
+            ? `🏁 İyi sürüşler ${nickCheck.value}! Aksaray caddesi senin!`
+            : `🏁 İyi sürüşler ${nickCheck.value}! Selektör [F], Sigara [X], Laf At [L]!`)
         : `🌆 Hoş geldin ${nickCheck.value} — Aksaray Serbest Cadde!`;
       ui.showToast(modeLabel, 2600);
 
@@ -746,14 +789,24 @@
         persistBestProgress();
         gameState = 'paused';
         audio.setPaused(true);
+        try { if (!htmlAudio.paused) htmlAudio.pause(); } catch (e) {}
         keys.w = keys.s = keys.a = keys.d = keys.nitro = false;
         releaseCarHorn();
         ui.setScreenState('paused', { score: run.score, trip: car.trip });
       } else if (gameState === 'paused') {
+        if (isPortraitBlocked) return;
+        pausedByPortrait = false;
         gameState = 'playing';
         audio.resume();
         audio.setPaused(false);
+        const tr = currentTrack();
+        if (tapeState.inserted && tapeState.playing && tr && tr.type === 'mp3') {
+          try { htmlAudio.play().catch(() => {}); } catch (e) {}
+        }
         ui.setScreenState('playing');
+        requestAnimationFrame(() => {
+          resizeAll();
+        });
       }
     }
 
@@ -827,8 +880,56 @@
       }, 480);
     }
 
+    function isDocumentFullscreen() {
+      return !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+    }
+
+    function tryLockLandscape() {
+      if (!isMobileDevice) return;
+      try {
+        if (screen.orientation && typeof screen.orientation.lock === 'function') {
+          Promise.resolve(screen.orientation.lock('landscape')).catch(() => {});
+        }
+      } catch (e) {}
+    }
+
+    function toggleFullscreen() {
+      const root = document.documentElement;
+      if (isDocumentFullscreen()) {
+        const exitFn = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+        if (exitFn) {
+          try { Promise.resolve(exitFn.call(document)).catch(() => {}); } catch (e) {}
+        }
+        return;
+      }
+      const reqFn = root.requestFullscreen || root.webkitRequestFullscreen || root.msRequestFullscreen;
+      if (!reqFn) {
+        tryLockLandscape();
+        ui.showToast('📱 Tam ekran için Paylaş → Ana Ekrana Ekle kullanabilirsin', 2600);
+        return;
+      }
+      try {
+        Promise.resolve(reqFn.call(root, { navigationUI: 'hide' })).then(() => {
+          tryLockLandscape();
+        }).catch(() => {
+          ui.showToast('📱 Tam ekran tarayıcı tarafından engellendi', 2000);
+        });
+      } catch (e) {
+        ui.showToast('📱 Tam ekran bu tarayıcıda desteklenmiyor', 2000);
+      }
+    }
+
     // ==================== 6. UI & AKSARAY MINIMAP WIRING ====================
     const ui = new CC.UIManager({
+      onToggleFullscreen: toggleFullscreen,
+      onMinimapToggle: (collapsed) => {
+        if (!collapsed) {
+          requestAnimationFrame(() => {
+            minimap.resize();
+            minimap.render(car, traffic.pool, performance.now() * 0.001);
+          });
+        }
+      },
       onSelectMode: (m) => { run.mode = m; store.set('gameMode', m); },
       onSelectCamera: (c) => setCameraMode(c, false),
       onNicknameInput: (val) => {
@@ -903,21 +1004,119 @@
     });
 
     const minimap = new CC.AksarayMinimap(ui.minimapCanvas, ui.minimapStreet);
+    const rotateOverlayEl = document.getElementById('rotate-overlay');
+
+    if (rotateOverlayEl) {
+      const blockRotateEvent = e => {
+        if (isPortraitBlocked) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      };
+      ['touchstart', 'touchmove', 'touchend', 'pointerdown', 'pointermove', 'click'].forEach(ev => {
+        rotateOverlayEl.addEventListener(ev, blockRotateEvent, { passive: false });
+      });
+    }
+
+    function syncOrientationOverlay() {
+      const portrait = isMobileDevice && window.innerHeight > window.innerWidth;
+      document.body.classList.toggle('is-portrait-lock', portrait);
+      if (rotateOverlayEl) {
+        rotateOverlayEl.setAttribute('aria-hidden', portrait ? 'false' : 'true');
+      }
+
+      if (portrait && !isPortraitBlocked) {
+        isPortraitBlocked = true;
+        keys.w = keys.s = keys.a = keys.d = keys.nitro = false;
+        releaseCarHorn();
+        if (gameState === 'playing') {
+          pausedByPortrait = true;
+          togglePause();
+        } else {
+          audio.setPaused(true);
+        }
+      } else if (!portrait && isPortraitBlocked) {
+        isPortraitBlocked = false;
+        if (pausedByPortrait && gameState === 'paused') {
+          pausedByPortrait = false;
+          ui.showToast('📱 Yatay moda geçildi — sürüşe dönmek için ▶ Devam Et\'e dokun', 2600);
+        } else {
+          pausedByPortrait = false;
+        }
+      }
+    }
 
     function resizeAll() {
-      camera.aspect = window.innerWidth / window.innerHeight;
+      const nextMobile = detectMobileDevice();
+      if (nextMobile !== isMobileDevice) {
+        isMobileDevice = nextMobile;
+        document.body.classList.toggle('is-mobile-device', isMobileDevice);
+        ui.syncManualMode(manualMode);
+        ui.syncAc(acState.level);
+      }
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      camera.aspect = vw / Math.max(1, vh);
       camera.updateProjectionMatrix();
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.15 : 1.5));
+      renderer.setSize(vw, vh);
       fx.resize();
-      minimap.resize();
+      if (!ui.minimapCollapsed) minimap.resize();
+      syncOrientationOverlay();
     }
     window.addEventListener('resize', resizeAll);
+    window.addEventListener('orientationchange', () => {
+      resizeAll();
+      setTimeout(resizeAll, 140);
+    });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', resizeAll);
+    }
+    try {
+      const portraitMql = window.matchMedia('(orientation: portrait)');
+      if (portraitMql) {
+        if (typeof portraitMql.addEventListener === 'function') {
+          portraitMql.addEventListener('change', () => { resizeAll(); setTimeout(resizeAll, 100); });
+        } else if (typeof portraitMql.addListener === 'function') {
+          portraitMql.addListener(() => { resizeAll(); setTimeout(resizeAll, 100); });
+        }
+      }
+    } catch (e) {}
+
+    const syncFsUi = () => {
+      ui.syncFullscreen(isDocumentFullscreen());
+      setTimeout(resizeAll, 80);
+    };
+    document.addEventListener('fullscreenchange', syncFsUi);
+    document.addEventListener('webkitfullscreenchange', syncFsUi);
+
+    // Sync initial orientation overlay state immediately after UI boot
+    syncOrientationOverlay();
+
+    // Expose read-only runtime telemetry for verification & diagnostics
+    CC.getDebugState = () => ({
+      isMobileDevice,
+      isPortraitBlocked,
+      gameState,
+      camViewMode,
+      camAspect: camera.aspect,
+      canvasW: renderer.domElement.width,
+      canvasH: renderer.domElement.height,
+      camPosX: camera.position.x,
+      camRotY: camera.rotation.y,
+      camRotZ: camera.rotation.z,
+      lookYaw: lookState.yaw,
+      carX: car.x,
+      carSpeed: car.speed,
+      carSteer: car.steer,
+      keys: { ...keys },
+      minimapCollapsed: ui.minimapCollapsed
+    });
 
     // Apply persisted preferences & load initial Top 10 Global/Local Leaderboard
     ui.syncInitialSettings(store);
     refreshStartLeaderboard();
-    if (!store.get('nickname')) {
+    if (!isMobileDevice && !store.get('nickname')) {
       setTimeout(() => { if (gameState === 'menu') ui.focusNicknameInput(); }, 120);
     }
     setCameraMode(camViewMode, false);
@@ -965,7 +1164,7 @@
     }
 
     window.addEventListener('mousemove', e => {
-      if (gameState !== 'playing') return;
+      if (isMobileDevice || gameState !== 'playing') return;
       const hit = (e.target === renderer.domElement || e.target === fxCanvas) ? radioHitTest(e.clientX, e.clientY) : null;
       tapeState.hover = hit && hit.kind === 'btn' ? hit.id : null;
       document.body.classList.toggle('radio-hover', !!(hit && hit.kind !== 'screen'));
@@ -979,12 +1178,14 @@
     });
 
     window.addEventListener('dblclick', e => {
+      if (isMobileDevice) return;
       if (radioHitTest(e.clientX, e.clientY)) return;
       lookState.mouseNormX = 0; lookState.mouseNormY = 0;
     });
 
     renderer.domElement.addEventListener('pointerdown', e => {
       if (gameState !== 'playing') return;
+      if (audio.ctx && audio.ctx.state === 'suspended') audio.resume();
       const hit = radioHitTest(e.clientX, e.clientY);
       if (hit) {
         e.preventDefault();
@@ -1488,9 +1689,13 @@
       });
       updateCamera(dt, nowSec);
 
-      // Throttled GPU & 2D Canvas refreshes (skip off-screen cluster/radio/mirror GPU uploads when turned sideways or backward)
+      // Throttled GPU & 2D Canvas refreshes (relaxed cadence on mobile + skip off-screen/collapsed uploads)
+      const screenInterval = isMobileDevice ? 0.08 : 0.044;
+      const mirrorInterval = isMobileDevice ? 0.10 : 0.055;
+      const minimapInterval = isMobileDevice ? 0.065 : 0.036;
+
       screenRefreshAccum += dt;
-      if (screenRefreshAccum >= 0.044) {
+      if (screenRefreshAccum >= screenInterval) {
         if (camViewMode !== 'chase') {
           if (lookState.yaw > -1.25 && lookState.yaw < 0.85) {
             playerCar.drawRadioScreen(nowSec, screenRefreshAccum, tapeState, htmlAudio, audio);
@@ -1502,15 +1707,17 @@
         screenRefreshAccum = 0;
       }
       mirrorRefreshAccum += dt;
-      if (mirrorRefreshAccum >= 0.055) {
+      if (mirrorRefreshAccum >= mirrorInterval) {
         if (camViewMode !== 'chase' && lookState.yaw > -0.75 && lookState.yaw < 1.15) {
           playerCar.updateMirror(car.x, weatherMode, traffic.pool);
         }
         mirrorRefreshAccum = 0;
       }
       minimapRefreshAccum += dt;
-      if (minimapRefreshAccum >= 0.036) {
-        minimap.render(car, traffic.pool, nowSec);
+      if (minimapRefreshAccum >= minimapInterval) {
+        if (!ui.minimapCollapsed) {
+          minimap.render(car, traffic.pool, nowSec);
+        }
         minimapRefreshAccum = 0;
       }
 
@@ -1540,9 +1747,31 @@
           2.62 + roadVib + shakeY * 1.4,
           6.25 + speedPull
         );
-        camera.rotation.y = -(car.x - chaseCam.x) * 0.09;
+        camera.rotation.y = isMobileDevice ? 0 : -(car.x - chaseCam.x) * 0.09;
         camera.rotation.x = -0.145 + car.pitchOffset * 0.35;
-        camera.rotation.z = -car.steer * 0.028;
+        camera.rotation.z = isMobileDevice ? 0 : -car.steer * 0.028;
+      } else if (isMobileDevice) {
+        // Mobile & Tablet: strictly locked forward driver POV (zero head-turn, zero swipe/flirt/turn rotation)
+        lookState.yaw = 0;
+        lookState.pitch = 0;
+        lookState.targetYaw = 0;
+        lookState.targetPitch = 0;
+        lookState.mouseNormX = 0;
+        lookState.mouseNormY = 0;
+
+        const baseCamY = camViewMode === 'high' ? 1.44 : 1.32;
+        const baseCamZ = camViewMode === 'high' ? 0.30 : 0.275;
+        const baseCamPitch = camViewMode === 'high' ? -0.19 : -0.175;
+        const driverOffsetX = CFG.COCKPIT_SHIFT_X - 0.02;
+
+        camera.position.set(
+          car.x + driverOffsetX + shakeX,
+          baseCamY + roadVib + shakeY,
+          baseCamZ
+        );
+        camera.rotation.y = 0;
+        camera.rotation.x = M.clamp(baseCamPitch + car.pitchOffset * 0.45, -0.42, 0.22);
+        camera.rotation.z = 0;
       } else {
         if (gfState.lookTimer > 0) {
           lookState.targetYaw = -0.95; lookState.targetPitch = -0.05;

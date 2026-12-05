@@ -1,0 +1,13 @@
+{
+  "name": "Cadde City — Aksaray Fiat Egea HD 3D",
+  "short_name": "Cadde City",
+  "description": "Aksaray Atatürk Bulvarı'nda Fiat Egea HD 3D Sürüş Oyunu",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#080c16",
+  "theme_color": "#080c16",
+  "categories": ["games", "racing"]
+}

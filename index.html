@@ -2,9 +2,14 @@
 <html lang="tr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#080c16">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.json">
   <title>Cadde City — Aksaray Fiat Egea HD 3D Sürüş</title>
-  <link rel="stylesheet" href="styles/main.css?v=3">
+  <link rel="stylesheet" href="styles/main.css?v=6">
   <script src="lib/three.min.js?v=128" onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';document.head.appendChild(s);"></script>
 </head>
 <body>
@@ -39,18 +44,20 @@
 
     <!-- Sağ Üst: Hızlı Eylem Çubuğu -->
     <div id="hud-actions" class="glass-card">
-      <button class="hud-btn highbeam-btn" id="highbeam-btn" title="Selektör At [F]">💡 Selektör [F]</button>
-      <button class="hud-btn smoke-btn" id="smoke-hud-btn" title="Sigaradan Nefes Çek [X]">🚬 [X]</button>
+      <button class="hud-btn highbeam-btn" id="highbeam-btn" title="Selektör At [F]">💡 Selektör<span class="kbd-hint"> [F]</span></button>
+      <button class="hud-btn smoke-btn" id="smoke-hud-btn" title="Sigaradan Nefes Çek [X]">🚬<span class="kbd-hint"> [X]</span></button>
       <button class="hud-btn" id="mute-btn" title="Sesi Aç/Kapat">🔊</button>
       <button class="hud-btn" id="cam-btn" title="Kamera Açısı [B]">🎥 Kokpit</button>
       <button class="hud-btn" id="drawer-btn" title="Araç, Hava & Kaset Ayarları">🎛️ Araç</button>
+      <button class="hud-btn mobile-only-btn" id="fullscreen-btn" title="Tam Ekran" aria-label="Tam Ekran">⛶</button>
       <button class="hud-btn" id="pause-btn" title="Duraklat [Esc]">⏸️</button>
     </div>
 
     <!-- Sol Alt: Aksaray GTA Tarzı Navigasyon (Minimap) -->
-    <div id="minimap-wrap" class="glass-card">
+    <div id="minimap-wrap" class="glass-card" title="Haritayı Gizle / Göster">
       <canvas id="minimap-canvas"></canvas>
       <div id="minimap-street">📍 ATATÜRK BULVARI • AKSARAY</div>
+      <div class="minimap-collapsed-pill" aria-hidden="true">🗺️</div>
     </div>
 
     <!-- Sağ Alt: Kompakt Hız / Vites / RPM / Nitro -->
@@ -62,13 +69,15 @@
         </div>
         <div id="hud-gear">1</div>
       </div>
-      <div class="bar-group">
-        <div class="bar-head"><span>DEVİR</span><span>RPM</span></div>
-        <div class="bar-track"><div id="hud-rpm-fill"></div></div>
-      </div>
-      <div class="bar-group">
-        <div class="bar-head"><span>⚡ NITRO</span><span>SPACE / SHIFT</span></div>
-        <div class="bar-track"><div id="hud-nitro-fill"></div></div>
+      <div class="cluster-bars">
+        <div class="bar-group">
+          <div class="bar-head"><span>DEVİR</span><span>RPM</span></div>
+          <div class="bar-track"><div id="hud-rpm-fill"></div></div>
+        </div>
+        <div class="bar-group">
+          <div class="bar-head"><span>⚡ NITRO</span><span class="kbd-hint">SPACE / SHIFT</span></div>
+          <div class="bar-track"><div id="hud-nitro-fill"></div></div>
+        </div>
       </div>
     </div>
 
@@ -92,8 +101,8 @@
       <div class="drawer-section">
         <div class="drawer-section-title">Şanzıman, Klima &amp; Bakış</div>
         <div class="drawer-grid">
-          <button class="hud-btn" id="gear-mode-btn">⚙️ OTO [M]</button>
-          <button class="hud-btn" id="ac-btn">❄️ Klima: KAPALI [K]</button>
+          <button class="hud-btn" id="gear-mode-btn">⚙️ OTO<span class="kbd-hint"> [M]</span></button>
+          <button class="hud-btn" id="ac-btn">❄️ Klima: KAPALI<span class="kbd-hint"> [K]</span></button>
           <button class="hud-btn active" id="look-btn" style="grid-column:span 2;">👁️ Fare Bakışı: AÇIK</button>
         </div>
       </div>
@@ -101,20 +110,20 @@
       <div class="drawer-section">
         <div class="drawer-section-title">Kasetçalar</div>
         <div class="drawer-row">
-          <button class="hud-btn" id="tape-eject-btn">⏏ Tak/Çıkar [T]</button>
-          <button class="hud-btn" id="tape-play-btn">⏯ Çal/Dur [O]</button>
-          <button class="hud-btn" id="tape-next-btn">⏭ [N]</button>
+          <button class="hud-btn" id="tape-eject-btn">⏏ Tak/Çıkar<span class="kbd-hint"> [T]</span></button>
+          <button class="hud-btn" id="tape-play-btn">⏯ Çal/Dur<span class="kbd-hint"> [O]</span></button>
+          <button class="hud-btn" id="tape-next-btn">⏭<span class="kbd-hint"> [N]</span></button>
         </div>
       </div>
 
       <div class="drawer-section">
         <div class="drawer-section-title">Aksiyonlar &amp; Tepkiler</div>
         <div class="drawer-grid">
-          <button class="hud-btn smoke-btn" id="smoke-btn">🚬 Nefes Çek [X]</button>
-          <button class="hud-btn flirt-btn" id="flirt-btn">😉 Laf At [L]</button>
-          <button class="hud-btn horn-btn" id="horn-btn">📯 Korna [H]</button>
-          <button class="hud-btn emote-btn" id="greet-btn">👋 Selam [E]</button>
-          <button class="hud-btn rage-btn" id="rage-btn" style="grid-column:span 2;">🤬 El Kol Yap [Q]</button>
+          <button class="hud-btn smoke-btn" id="smoke-btn">🚬 Nefes Çek<span class="kbd-hint"> [X]</span></button>
+          <button class="hud-btn flirt-btn" id="flirt-btn">😉 Laf At<span class="kbd-hint"> [L]</span></button>
+          <button class="hud-btn horn-btn" id="horn-btn">📯 Korna<span class="kbd-hint"> [H]</span></button>
+          <button class="hud-btn emote-btn" id="greet-btn">👋 Selam<span class="kbd-hint"> [E]</span></button>
+          <button class="hud-btn rage-btn" id="rage-btn" style="grid-column:span 2;">🤬 El Kol Yap<span class="kbd-hint"> [Q]</span></button>
         </div>
       </div>
 
@@ -131,19 +140,46 @@
       </div>
     </aside>
 
-    <!-- Mobil Çoklu Dokunmatik Ped -->
+    <!-- Mobil & Tablet Çoklu Dokunmatik Ped (Sadece Dokunmatik Cihazlarda Görünür) -->
     <div id="touch-pad">
-      <div class="touch-cluster">
-        <button class="touch-btn" id="t-left" aria-label="Sola Dön">◀</button>
-        <button class="touch-btn" id="t-right" aria-label="Sağa Dön">▶</button>
+      <!-- Sol Alt Köşe: Direksiyon Yön Tuşları -->
+      <div class="touch-left">
+        <button class="touch-btn steer-btn" id="t-left" aria-label="Sola Dön">◀</button>
+        <button class="touch-btn steer-btn" id="t-right" aria-label="Sağa Dön">▶</button>
       </div>
-      <div class="touch-cluster">
-        <button class="touch-btn smoke" id="t-smoke" aria-label="Nefes Çek">🚬</button>
-        <button class="touch-btn flash" id="t-flash" aria-label="Selektör">💡</button>
-        <button class="touch-btn horn" id="t-horn" aria-label="Korna">📯</button>
-        <button class="touch-btn nitro" id="t-nitro" aria-label="Nitro">⚡</button>
-        <button class="touch-btn brake" id="t-brake" aria-label="Fren">S</button>
-        <button class="touch-btn gas" id="t-gas" aria-label="Gaz">W</button>
+
+      <!-- Sağ Dış Kenar: Kompakt Dikey İkincil Aksiyon Şeridi -->
+      <div class="touch-secondary">
+        <button class="touch-btn touch-sec-btn flash" id="t-flash" aria-label="Selektör">💡</button>
+        <button class="touch-btn touch-sec-btn smoke" id="t-smoke" aria-label="Sigara Nefes Çek">🚬</button>
+        <button class="touch-btn touch-sec-btn horn" id="t-horn" aria-label="Korna">📯</button>
+        <button class="touch-btn touch-sec-btn flirt" id="t-flirt" aria-label="Laf At">😉</button>
+      </div>
+
+      <!-- Sağ Alt Köşe: Ergonomik Gaz Pedalı, Fren Pedalı ve Üst-Sol Çapraz Nitro -->
+      <div class="touch-right">
+        <div class="pedal-left-col">
+          <button class="touch-btn nitro" id="t-nitro" aria-label="Nitro">⚡</button>
+          <button class="touch-btn brake pedal-btn" id="t-brake" aria-label="Fren Pedalı">
+            <svg class="pedal-svg" viewBox="0 0 36 28" aria-hidden="true">
+              <rect x="4" y="3" width="28" height="22" rx="5" fill="none" stroke="currentColor" stroke-width="2.4"/>
+              <line x1="10" y1="9" x2="26" y2="9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              <line x1="10" y1="14" x2="26" y2="14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              <line x1="10" y1="19" x2="26" y2="19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <span class="pedal-lbl">FREN</span>
+          </button>
+        </div>
+        <button class="touch-btn gas pedal-btn" id="t-gas" aria-label="Gaz Pedalı">
+          <svg class="pedal-svg gas-svg" viewBox="0 0 30 50" aria-hidden="true">
+            <path d="M8 4h14a4 4 0 0 1 4 4l1.5 34a4 4 0 0 1-4 4H6.5a4 4 0 0 1-4-4L4 8a4 4 0 0 1 4-4z" fill="none" stroke="currentColor" stroke-width="2.4"/>
+            <line x1="9" y1="13" x2="21" y2="13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <line x1="8.5" y1="20" x2="21.5" y2="20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <line x1="8" y1="27" x2="22" y2="27" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <line x1="8" y1="34" x2="22" y2="34" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <span class="pedal-lbl">GAZ</span>
+        </button>
       </div>
     </div>
   </div>
@@ -161,7 +197,7 @@
           <div class="fiat-pill">AKSARAY CADDE • FIAT EGEA HD 3D</div>
           <h1>Aksaray Bulvar Sürüşü</h1>
           <p class="modal-sub">
-            Vitese duyarlı dinamik motor sesi, Aksaray navigasyonu, <b>Selektör [F]</b>, <b>Sigara [X]</b>, <b>Laf At [L]</b> ve <b>Yakın Geçiş</b> komboları!
+            Vitese duyarlı dinamik motor sesi, Aksaray navigasyonu, <b>Selektör<span class="kbd-hint"> [F]</span></b>, <b>Sigara<span class="kbd-hint"> [X]</span></b>, <b>Laf At<span class="kbd-hint"> [L]</span></b> ve <b>Yakın Geçiş</b> komboları!
           </p>
 
           <div class="high-trophy-bar">
@@ -252,8 +288,10 @@
         <span>🔊 Ana Ses</span>
         <input type="range" id="pause-master-vol" min="0" max="100" value="75">
       </div>
-      <div style="margin-bottom:18px;">
+      <div class="pause-quick-row">
         <button class="hud-btn" id="pause-mute-btn">🔊 Ses Açık (Kapat)</button>
+        <button class="hud-btn mobile-only-btn" id="pause-cam-btn">🎥 Kokpit</button>
+        <button class="hud-btn mobile-only-btn" id="pause-drawer-btn">🎛️ Araç &amp; Hava</button>
       </div>
       <div class="modal-actions">
         <button class="btn-primary" id="resume-btn">▶ Devam Et</button>
@@ -290,7 +328,7 @@
             </div>
           </div>
           <div class="modal-actions">
-            <button class="btn-primary" id="go-restart-btn">🔄 Hızlı Tekrar Başla [R]</button>
+            <button class="btn-primary" id="go-restart-btn">🔄 Hızlı Tekrar Başla<span class="kbd-hint"> [R]</span></button>
             <button class="btn-secondary" id="go-menu-btn">🏠 Ana Menü</button>
           </div>
         </div>
@@ -315,6 +353,36 @@
     </div>
   </div>
 
+  <!-- Mobil & Tablet Dikey Ekran Uyarısı (Yalnızca dokunmatik cihaz + dikey modda görünür) -->
+  <div id="rotate-overlay" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="rotate-title">
+    <div class="rotate-card">
+      <div class="fiat-pill rotate-pill">AKSARAY CADDE • FIAT EGEA 3D</div>
+      <div class="rotate-anim-stage" aria-hidden="true">
+        <div class="rotate-glow"></div>
+        <svg class="rotate-arrow-svg" viewBox="0 0 140 140" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M106 38 A50 50 0 0 1 110 94" stroke="url(#rotArcGrad)" stroke-width="3" stroke-linecap="round" stroke-dasharray="5 5"/>
+          <path d="M117 87 L110 98 L100 92" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          <defs>
+            <linearGradient id="rotArcGrad" x1="106" y1="38" x2="110" y2="94" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#facc15" stop-opacity="0.3"/>
+              <stop offset="1" stop-color="#38bdf8"/>
+            </linearGradient>
+          </defs>
+        </svg>
+        <svg class="rotate-phone-svg" viewBox="0 0 76 116" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="12" y="8" width="52" height="100" rx="11" fill="rgba(15, 23, 42, 0.88)" stroke="currentColor" stroke-width="3.2"/>
+          <rect x="18" y="20" width="40" height="72" rx="4" fill="rgba(56, 189, 248, 0.14)" stroke="rgba(125, 211, 252, 0.5)" stroke-width="1.5"/>
+          <line x1="31" y1="14" x2="45" y2="14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" opacity="0.7"/>
+          <circle cx="38" cy="100" r="3" fill="currentColor" opacity="0.82"/>
+          <path d="M34 29 L25 87 M42 29 L51 87" stroke="rgba(125, 211, 252, 0.72)" stroke-width="1.6" stroke-linecap="round"/>
+          <line x1="38" y1="34" x2="38" y2="82" stroke="#facc15" stroke-width="1.8" stroke-dasharray="6 5" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <h2 id="rotate-title">Oyunu oynamak için telefonu yan çevirin</h2>
+      <p class="rotate-sub">En iyi sürüş deneyimi için yatay ekran gereklidir.</p>
+    </div>
+  </div>
+
   <!-- Modüler Scriptler (file:// ve http:// uyumlu) -->
   <script defer src="src/data/embeddedSong.js?v=4"></script>
   <script defer src="src/config.js?v=5"></script>
@@ -325,9 +393,9 @@
   <script defer src="src/world.js?v=15"></script>
   <script defer src="src/playerCar.js?v=18"></script>
   <script defer src="src/traffic.js?v=5"></script>
-  <script defer src="src/minimap.js?v=4"></script>
-  <script defer src="src/fx.js?v=4"></script>
-  <script defer src="src/ui.js?v=4"></script>
-  <script defer src="src/main.js?v=14"></script>
+  <script defer src="src/minimap.js?v=5"></script>
+  <script defer src="src/fx.js?v=5"></script>
+  <script defer src="src/ui.js?v=5"></script>
+  <script defer src="src/main.js?v=16"></script>
 </body>
 </html>

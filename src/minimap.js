@@ -26,10 +26,16 @@
     }
 
     resize() {
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const isMobile = document.body.classList.contains('is-mobile-device');
+      this.dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 2);
       const rect = this.canvas.getBoundingClientRect();
-      this.w = Math.max(150, Math.round(rect.width || 196));
-      this.h = Math.max(110, Math.round(rect.height || 136));
+      if (rect.width >= 10 && rect.height >= 10) {
+        this.w = Math.max(64, Math.round(rect.width));
+        this.h = Math.max(64, Math.round(rect.height));
+      } else if (!this.w || !this.h) {
+        this.w = isMobile ? 80 : 192;
+        this.h = isMobile ? 80 : 132;
+      }
       this.canvas.width = Math.floor(this.w * this.dpr);
       this.canvas.height = Math.floor(this.h * this.dpr);
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -40,6 +46,8 @@
       const W = this.w, H = this.h;
       const cx = W * 0.5;
       const playerY = H * 0.72;
+      const s = Math.min(1, Math.min(W / 184, H / 128));
+      const isCompact = W < 120;
 
       // 1. Tactical GTA dark map background
       g.fillStyle = '#09101d';
@@ -47,20 +55,21 @@
 
       // Subtle map block grid (Aksaray city blocks)
       const distMeters = car.trip * 1000;
-      const pxPerMeter = 1.05;
+      const pxPerMeter = 1.05 * (0.62 + 0.38 * s);
       const scrollPx = distMeters * pxPerMeter;
-      const segSpacing = 170;
+      const segSpacing = 170 * (0.62 + 0.38 * s);
 
       // Subtle stylized Uluırmak stream curving on the far right
       g.save();
       g.strokeStyle = 'rgba(14, 116, 144, 0.34)';
-      g.lineWidth = 10;
+      g.lineWidth = Math.max(4, 10 * s);
       g.lineCap = 'round';
       g.beginPath();
-      for (let y = -16; y <= H + 16; y += 16) {
+      const streamStep = isCompact ? 12 : 16;
+      for (let y = -streamStep; y <= H + streamStep; y += streamStep) {
         const wy = y - scrollPx * 0.6;
-        const rx = W - 14 + Math.sin(wy * 0.018) * 10;
-        if (y === -16) g.moveTo(rx, y);
+        const rx = W - Math.max(6, 14 * s) + Math.sin(wy * 0.018) * (10 * s);
+        if (y === -streamStep) g.moveTo(rx, y);
         else g.lineTo(rx, y);
       }
       g.stroke();
@@ -69,31 +78,37 @@
       // Secondary urban street grid & green parks (Kültürpark / Kılıçarslan)
       const firstSegIdx = Math.floor((scrollPx - H) / segSpacing) - 1;
       const lastSegIdx = Math.ceil((scrollPx + H) / segSpacing) + 1;
+      const roadW = Math.max(18, Math.round(34 * (0.48 + 0.52 * s)));
+      const halfRoad = roadW * 0.5;
 
       for (let idx = firstSegIdx; idx <= lastSegIdx; idx++) {
         const seg = AKSARAY_SEGMENTS[((idx % AKSARAY_SEGMENTS.length) + AKSARAY_SEGMENTS.length) % AKSARAY_SEGMENTS.length];
         const sy = playerY - (idx * segSpacing - scrollPx);
-        if (sy < -80 || sy > H + 80) continue;
+        if (sy < -80 * s || sy > H + 80 * s) continue;
 
         // Park patches (Kültürpark / Kılıçarslan Parkı)
+        const pad = Math.max(4, 8 * s);
+        const sideGap = halfRoad + Math.max(4, 9 * s);
         if (seg.park === 'left') {
           g.fillStyle = 'rgba(21, 128, 61, 0.25)';
-          g.fillRect(8, sy - 62, cx - 34, 46);
+          g.fillRect(pad, sy - 62 * s, Math.max(6, cx - sideGap - pad), 46 * s);
         } else if (seg.park === 'right') {
           g.fillStyle = 'rgba(21, 128, 61, 0.25)';
-          g.fillRect(cx + 26, sy - 58, W - cx - 44, 44);
+          g.fillRect(cx + sideGap, sy - 58 * s, Math.max(6, W - cx - sideGap - pad), 44 * s);
         }
 
         // Building footprint blocks along Aksaray avenues
         g.fillStyle = 'rgba(30, 41, 59, 0.62)';
-        g.fillRect(14, sy + 14, cx - 40, 26);
-        g.fillRect(cx + 26, sy + 16, W - cx - 44, 24);
-        g.fillRect(18, sy + 52, cx - 44, 22);
-        g.fillRect(cx + 26, sy + 50, W - cx - 46, 26);
+        const blkL = Math.max(5, cx - sideGap - pad * 1.4);
+        const blkR = Math.max(5, W - cx - sideGap - pad * 1.4);
+        g.fillRect(pad * 1.3, sy + 14 * s, blkL, 26 * s);
+        g.fillRect(cx + sideGap, sy + 16 * s, blkR, 24 * s);
+        g.fillRect(pad * 1.5, sy + 52 * s, Math.max(4, blkL - 3 * s), 22 * s);
+        g.fillRect(cx + sideGap, sy + 50 * s, Math.max(4, blkR - 2 * s), 26 * s);
 
         // Cross-street / Arterial Road
         g.strokeStyle = '#1e293b';
-        g.lineWidth = seg.type === 'junction' ? 14 : 11;
+        g.lineWidth = Math.max(5, (seg.type === 'junction' ? 14 : 11) * s);
         g.beginPath();
         g.moveTo(0, sy);
         g.lineTo(W, sy);
@@ -102,12 +117,12 @@
         // Diagonal feeder street for Aksaray's radial center feel
         if (seg.type === 'roundabout' || seg.type === 'junction') {
           g.strokeStyle = '#1e293b';
-          g.lineWidth = 8;
+          g.lineWidth = Math.max(4, 8 * s);
           g.beginPath();
           g.moveTo(cx, sy);
-          g.lineTo(W, sy - 64);
+          g.lineTo(W, sy - 64 * s);
           g.moveTo(cx, sy);
-          g.lineTo(0, sy + 52);
+          g.lineTo(0, sy + 52 * s);
           g.stroke();
         }
 
@@ -122,59 +137,62 @@
         // Roundabout ring (15 Temmuz Meydanı / Kültürpark Kavşağı)
         if (seg.type === 'roundabout') {
           g.fillStyle = '#1e293b';
-          g.beginPath(); g.arc(cx, sy, 22, 0, Math.PI * 2); g.fill();
+          g.beginPath(); g.arc(cx, sy, Math.max(11, 22 * s), 0, Math.PI * 2); g.fill();
           g.strokeStyle = 'rgba(148, 163, 184, 0.4)';
-          g.lineWidth = 1.5;
+          g.lineWidth = Math.max(1, 1.5 * s);
           g.stroke();
           g.fillStyle = '#0f291e';
-          g.beginPath(); g.arc(cx, sy, 9, 0, Math.PI * 2); g.fill();
+          g.beginPath(); g.arc(cx, sy, Math.max(4.5, 9 * s), 0, Math.PI * 2); g.fill();
         }
 
-        // Subtle landmark label
-        g.fillStyle = 'rgba(148, 163, 184, 0.65)';
-        g.font = '700 8px "Segoe UI", sans-serif';
-        g.textAlign = 'left';
-        g.fillText(seg.poi, 8, sy - 10);
+        // Subtle landmark label (omitted on compact mobile square to keep radar crisp)
+        if (!isCompact) {
+          g.fillStyle = 'rgba(148, 163, 184, 0.65)';
+          g.font = '700 8px "Segoe UI", sans-serif';
+          g.textAlign = 'left';
+          g.fillText(seg.poi, 8, sy - 10);
+        }
       }
 
       // 2. Main Vertical Boulevard (Atatürk Bulvarı - 4 Lanes)
-      const roadW = 34;
       g.fillStyle = '#243044';
-      g.fillRect(cx - roadW / 2, 0, roadW, H);
+      g.fillRect(cx - halfRoad, 0, roadW, H);
 
       // Road borders
       g.strokeStyle = 'rgba(226, 232, 240, 0.45)';
       g.lineWidth = 1.2;
       g.beginPath();
-      g.moveTo(cx - roadW / 2, 0); g.lineTo(cx - roadW / 2, H);
-      g.moveTo(cx + roadW / 2, 0); g.lineTo(cx + roadW / 2, H);
+      g.moveTo(cx - halfRoad, 0); g.lineTo(cx - halfRoad, H);
+      g.moveTo(cx + halfRoad, 0); g.lineTo(cx + halfRoad, H);
       g.stroke();
 
       // Double yellow center divider
       g.strokeStyle = 'rgba(250, 204, 21, 0.65)';
-      g.lineWidth = 1.4;
+      g.lineWidth = Math.max(1, 1.4 * s);
       g.beginPath();
       g.moveTo(cx, 0); g.lineTo(cx, H);
       g.stroke();
 
       // GTA-style Glowing GPS Route Highlight ahead of player (lightweight dual-stroke instead of shadowBlur)
+      const gpsOff = roadW * (8 / 34);
       g.strokeStyle = car.nitroActive ? 'rgba(56, 189, 248, 0.28)' : 'rgba(168, 85, 247, 0.28)';
-      g.lineWidth = 7.5;
+      g.lineWidth = Math.max(4.5, 7.5 * (0.55 + 0.45 * s));
       g.beginPath();
-      g.moveTo(cx + 8, playerY);
-      g.lineTo(cx + 8, 0);
+      g.moveTo(cx + gpsOff, playerY);
+      g.lineTo(cx + gpsOff, 0);
       g.stroke();
 
       g.strokeStyle = car.nitroActive ? 'rgba(56, 189, 248, 0.92)' : 'rgba(192, 132, 252, 0.90)';
-      g.lineWidth = 3.0;
+      g.lineWidth = Math.max(2, 3.0 * (0.55 + 0.45 * s));
       g.beginPath();
-      g.moveTo(cx + 8, playerY);
-      g.lineTo(cx + 8, 0);
+      g.moveTo(cx + gpsOff, playerY);
+      g.lineTo(cx + gpsOff, 0);
       g.stroke();
 
       // 3. Nearby Traffic Radar Blips
       const laneScale = (roadW * 0.44) / CFG.ROAD_HALF;
-      const zScale = 0.85; // 1 meter in Z -> 0.85px on radar
+      const zScale = 0.85 * (0.65 + 0.35 * s);
+      const blipScale = 0.72 + 0.28 * s;
       for (let i = 0; i < trafficPool.length; i++) {
         const tc = trafficPool[i];
         if (!tc.active) continue;
@@ -183,27 +201,29 @@
         const bx = cx + tc.x * laneScale;
         const isTruck = tc.type.id === 'truck';
         g.fillStyle = tc.oncoming ? '#f87171' : (isTruck ? '#fbbf24' : '#e2e8f0');
-        const bw = isTruck ? 4.4 : 3.2;
-        const bh = isTruck ? 8.5 : 5.2;
+        const bw = (isTruck ? 4.4 : 3.2) * blipScale;
+        const bh = (isTruck ? 8.5 : 5.2) * blipScale;
         g.fillRect(bx - bw / 2, by - bh / 2, bw, bh);
       }
 
       // 4. Player Directional Arrow (follows lateral car.x & steering yaw!)
       const px = cx + car.x * laneScale;
       const yaw = M.clamp(car.steer * 0.32, -0.35, 0.35);
+      const arrowScale = 0.72 + 0.28 * s;
 
       // Subtle radar pulse ring
       const pulse = (nowSec * 1.4) % 1;
       g.strokeStyle = `rgba(56, 189, 248, ${(1 - pulse) * 0.42})`;
-      g.lineWidth = 1.4;
+      g.lineWidth = 1.3;
       g.beginPath();
-      g.arc(px, playerY, 6 + pulse * 14, 0, Math.PI * 2);
+      g.arc(px, playerY, (6 + pulse * 14) * arrowScale, 0, Math.PI * 2);
       g.stroke();
 
       // Directional GTA arrow (fast under-halo instead of shadowBlur)
       g.save();
       g.translate(px, playerY);
       g.rotate(yaw);
+      g.scale(arrowScale, arrowScale);
       g.fillStyle = 'rgba(56, 189, 248, 0.34)';
       g.beginPath();
       g.arc(0, 0, 9.5, 0, Math.PI * 2);
@@ -222,18 +242,20 @@
       g.restore();
 
       // 5. Top Compass 'N' badge
+      const compR = isCompact ? 6.4 : 8.5;
+      const compY = isCompact ? 8.5 : 11;
       g.fillStyle = 'rgba(2, 6, 23, 0.85)';
       g.beginPath();
-      g.arc(cx, 11, 8.5, 0, Math.PI * 2);
+      g.arc(cx, compY, compR, 0, Math.PI * 2);
       g.fill();
       g.strokeStyle = 'rgba(255, 255, 255, 0.28)';
       g.lineWidth = 1;
       g.stroke();
       g.fillStyle = '#f8fafc';
-      g.font = '900 9px "Segoe UI", sans-serif';
+      g.font = isCompact ? '900 7.5px "Segoe UI", sans-serif' : '900 9px "Segoe UI", sans-serif';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText('N', cx, 11.5);
+      g.fillText('N', cx, compY + 0.4);
 
       // 6. Update active Aksaray street name ticker (dirty-checked)
       const curSegIdx = Math.floor(scrollPx / segSpacing);
