@@ -38,12 +38,11 @@ body.radio-hover, body.radio-hover * { cursor: pointer !important; }
 }
 
 .glass-card {
-  background: rgba(9, 14, 26, 0.72);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgba(8, 13, 25, 0.86);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 14px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+  contain: layout style;
 }
 
 /* Top-Left: Score, High Score, Lives */
@@ -177,7 +176,8 @@ body.radio-hover, body.radio-hover * { cursor: pointer !important; }
   height: 100%;
   width: 100%;
   background: linear-gradient(90deg, #f59e0b, #fde047);
-  transition: width 0.06s linear;
+  transform-origin: left center;
+  will-change: transform;
 }
 
 /* Top-Right: Clean Action Icons */
@@ -395,19 +395,22 @@ body.radio-hover, body.radio-hover * { cursor: pointer !important; }
 }
 #hud-rpm-fill {
   height: 100%;
-  width: 15%;
+  width: 100%;
   background: linear-gradient(90deg, #22d3ee, #6366f1);
-  transition: width 0.05s linear;
+  transform-origin: left center;
+  transform: scaleX(0.15);
+  will-change: transform;
 }
 #hud-rpm-fill.redline {
   background: linear-gradient(90deg, #f97316, #ef4444);
 }
 #hud-nitro-fill {
   height: 100%;
-  width: 60%;
+  width: 100%;
   background: linear-gradient(90deg, #0284c7, #38bdf8, #a5f3fc);
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);
-  transition: width 0.05s linear;
+  transform-origin: left center;
+  transform: scaleX(0.6);
+  will-change: transform;
 }
 
 /* ==================== SLIDE-OUT VEHICLE & ENVIRONMENT DRAWER ==================== */
@@ -511,13 +514,15 @@ body.radio-hover, body.radio-hover * { cursor: pointer !important; }
   font-size: 13px;
   font-weight: 700;
   line-height: 1.35;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
   opacity: 0;
-  transform: scale(0.88);
+  transform: translate3d(0, 0, 0) scale(0.88);
   pointer-events: none;
-  transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+  contain: layout style paint;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
 }
-.speech-bubble.show { opacity: 1; transform: scale(1); }
+.speech-bubble.show { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 #gf-bubble {
   right: 18px;
   top: 124px;
@@ -527,15 +532,15 @@ body.radio-hover, body.radio-hover * { cursor: pointer !important; }
 #gf-bubble.angry {
   background: linear-gradient(135deg, rgba(220, 38, 38, 0.98), rgba(153, 27, 27, 0.98));
   border: 2px solid #fef08a;
-  box-shadow: 0 0 28px rgba(239, 68, 68, 0.78);
+  box-shadow: 0 6px 18px rgba(239, 68, 68, 0.55);
   animation: angryBubbleShake 0.14s linear 4;
 }
 @keyframes angryBubbleShake {
-  0% { transform: translate(0, 0) scale(1.03); }
-  25% { transform: translate(-4px, 2px) scale(1.04); }
-  50% { transform: translate(4px, -2px) scale(1.03); }
-  75% { transform: translate(-3px, -1px) scale(1.04); }
-  100% { transform: translate(0, 0) scale(1); }
+  0% { transform: translate3d(0, 0, 0) scale(1.03); }
+  25% { transform: translate3d(-4px, 2px, 0) scale(1.04); }
+  50% { transform: translate3d(4px, -2px, 0) scale(1.03); }
+  75% { transform: translate3d(-3px, -1px, 0) scale(1.04); }
+  100% { transform: translate3d(0, 0, 0) scale(1); }
 }
 #rage-bubble {
   left: 18px;
@@ -543,25 +548,6 @@ body.radio-hover, body.radio-hover * { cursor: pointer !important; }
   background: linear-gradient(135deg, rgba(234, 88, 12, 0.95), rgba(185, 28, 28, 0.95));
   border: 1px solid #fed7aa;
 }
-
-/* ==================== MP3 DROP OVERLAY ==================== */
-#drop-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 70;
-  background: rgba(4, 28, 21, 0.88);
-  border: 4px dashed #34d399;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: 10px;
-  font-size: 22px;
-  font-weight: 800;
-  color: #6ee7b7;
-  pointer-events: none;
-}
-#drop-overlay.show { display: flex; }
 
 /* ==================== MODAL OVERLAYS (START / PAUSE / GAMEOVER) ==================== */
 .modal-backdrop {
@@ -791,8 +777,7 @@ body.radio-hover, body.radio-hover * { cursor: pointer !important; }
   width: 64px;
   height: 64px;
   border-radius: 18px;
-  background: rgba(15, 23, 42, 0.72);
-  backdrop-filter: blur(8px);
+  background: rgba(15, 23, 42, 0.84);
   border: 2px solid rgba(255, 255, 255, 0.28);
   color: #fff;
   font-size: 22px;

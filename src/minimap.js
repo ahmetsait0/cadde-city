@@ -157,17 +157,20 @@
       g.moveTo(cx, 0); g.lineTo(cx, H);
       g.stroke();
 
-      // GTA-style Glowing GPS Route Highlight ahead of player on right boulevard half
-      g.save();
-      g.strokeStyle = car.nitroActive ? 'rgba(56, 189, 248, 0.9)' : 'rgba(192, 132, 252, 0.85)';
-      g.lineWidth = 3.2;
-      g.shadowColor = car.nitroActive ? '#38bdf8' : '#a855f7';
-      g.shadowBlur = 8;
+      // GTA-style Glowing GPS Route Highlight ahead of player (lightweight dual-stroke instead of shadowBlur)
+      g.strokeStyle = car.nitroActive ? 'rgba(56, 189, 248, 0.28)' : 'rgba(168, 85, 247, 0.28)';
+      g.lineWidth = 7.5;
       g.beginPath();
       g.moveTo(cx + 8, playerY);
       g.lineTo(cx + 8, 0);
       g.stroke();
-      g.restore();
+
+      g.strokeStyle = car.nitroActive ? 'rgba(56, 189, 248, 0.92)' : 'rgba(192, 132, 252, 0.90)';
+      g.lineWidth = 3.0;
+      g.beginPath();
+      g.moveTo(cx + 8, playerY);
+      g.lineTo(cx + 8, 0);
+      g.stroke();
 
       // 3. Nearby Traffic Radar Blips
       const laneScale = (roadW * 0.44) / CFG.ROAD_HALF;
@@ -197,12 +200,14 @@
       g.arc(px, playerY, 6 + pulse * 14, 0, Math.PI * 2);
       g.stroke();
 
-      // Directional GTA arrow
+      // Directional GTA arrow (fast under-halo instead of shadowBlur)
       g.save();
       g.translate(px, playerY);
       g.rotate(yaw);
-      g.shadowColor = '#38bdf8';
-      g.shadowBlur = 8;
+      g.fillStyle = 'rgba(56, 189, 248, 0.34)';
+      g.beginPath();
+      g.arc(0, 0, 9.5, 0, Math.PI * 2);
+      g.fill();
       g.fillStyle = '#ffffff';
       g.beginPath();
       g.moveTo(0, -8.5);

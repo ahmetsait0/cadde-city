@@ -143,7 +143,7 @@
       }
     ],
 
-    // City Venues (Aksaray & Özel Dükkan İsimleri — 19 Mekan)
+    // City Venues (Aksaray & Özel Dükkan İsimleri — 17 Mekan)
     VENUES: [
       { name: 'Kaos Döner',             bg: '#3b0a0a', glow: '#ef4444', awning: 0xdc2626, wall: 0x3b2b2b },
       { name: 'Hot Döner',              bg: '#431407', glow: '#f97316', awning: 0xea580c, wall: 0x3f2e24 },
@@ -159,9 +159,7 @@
       { name: 'Akın Gür Mimarlık',      bg: '#172554', glow: '#93c5fd', awning: 0x1d4ed8, wall: 0x2a3346 },
       { name: 'Cockpit Okulları',       bg: '#0f172a', glow: '#38bdf8', awning: 0x0284c7, wall: 0x233042 },
       { name: 'AGA2 Mimarlık',          bg: '#1e1b4b', glow: '#a5b4fc', awning: 0x4f46e5, wall: 0x2d2b44 },
-      { name: 'AEMOT MOTOR',            bg: '#450a0a', glow: '#f87171', awning: 0xb91c1c, wall: 0x352527 },
       { name: 'DAM ÇELİK',              bg: '#1e293b', glow: '#94a3b8', awning: 0x475569, wall: 0x2b3440 },
-      { name: 'NESİBE AYDIN OKULLARI',  bg: '#3b0764', glow: '#e879f9', awning: 0x9333ea, wall: 0x32233f },
       { name: 'PARKER OTOMOTİV',        bg: '#083344', glow: '#22d3ee', awning: 0x0891b2, wall: 0x21353d },
       { name: 'UDK DİL OKULLARI',       bg: '#14532d', glow: '#4ade80', awning: 0x16a34a, wall: 0x25382c }
     ],

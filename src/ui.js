@@ -72,7 +72,8 @@
 
       this._last = {
         score: -1, high: -1, dist: '', level: -1, hp: -99, mode: '',
-        combo: -1, speed: -1, gear: '', nitroActive: false
+        combo: -1, comboPct: -1, speed: -1, gear: '', rpmPct: -1, redline: false,
+        nitroPct: -1, nitroActive: false
       };
 
       this._bindControls();
@@ -351,19 +352,23 @@
       }
 
       if (run.combo > 1 && run.comboTimer > 0) {
-        this.comboWrap.classList.add('show');
         if (this._last.combo !== run.combo) {
+          this.comboWrap.classList.add('show');
           this._last.combo = run.combo;
           this.comboVal.textContent = 'x' + run.combo + ' KOMBO';
           this.comboWrap.classList.remove('pop');
           void this.comboWrap.offsetWidth;
           this.comboWrap.classList.add('pop');
         }
-        const pct = Math.max(0, Math.min(100, (run.comboTimer / CFG.COMBO_TIMEOUT) * 100));
-        this.comboBarFill.style.width = pct.toFixed(1) + '%';
-      } else {
+        const comboQ = Math.round(Math.max(0, Math.min(100, (run.comboTimer / CFG.COMBO_TIMEOUT) * 100)));
+        if (this._last.comboPct !== comboQ) {
+          this._last.comboPct = comboQ;
+          this.comboBarFill.style.transform = `scaleX(${(comboQ * 0.01).toFixed(2)})`;
+        }
+      } else if (this._last.combo !== 0) {
         this.comboWrap.classList.remove('show');
         this._last.combo = 0;
+        this._last.comboPct = -1;
       }
 
       const spdInt = Math.round(Math.abs(car.speed));
@@ -376,12 +381,22 @@
         this._last.gear = gearTxt;
         this.hudGear.textContent = gearTxt;
       }
-      const rpmPct = Math.max(0, Math.min(100, (car.rpm / 7000) * 100));
-      this.hudRpmFill.style.width = rpmPct.toFixed(1) + '%';
-      this.hudRpmFill.classList.toggle('redline', car.rpm > 5900);
+      const rpmQ = Math.round(Math.max(0, Math.min(100, (car.rpm / 7000) * 100)));
+      if (this._last.rpmPct !== rpmQ) {
+        this._last.rpmPct = rpmQ;
+        this.hudRpmFill.style.transform = `scaleX(${(rpmQ * 0.01).toFixed(2)})`;
+      }
+      const isRedline = car.rpm > 5900;
+      if (this._last.redline !== isRedline) {
+        this._last.redline = isRedline;
+        this.hudRpmFill.classList.toggle('redline', isRedline);
+      }
 
-      const nitroPct = Math.max(0, Math.min(100, (car.nitro / CFG.NITRO_MAX) * 100));
-      this.hudNitroFill.style.width = nitroPct.toFixed(1) + '%';
+      const nitroQ = Math.round(Math.max(0, Math.min(100, (car.nitro / CFG.NITRO_MAX) * 100)));
+      if (this._last.nitroPct !== nitroQ) {
+        this._last.nitroPct = nitroQ;
+        this.hudNitroFill.style.transform = `scaleX(${(nitroQ * 0.01).toFixed(2)})`;
+      }
       if (this._last.nitroActive !== car.nitroActive) {
         this._last.nitroActive = car.nitroActive;
         this.hudNitroCard.classList.toggle('nitro-active', car.nitroActive);

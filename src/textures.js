@@ -8,6 +8,7 @@
         : 1;
       this.signCache = new Map();
       this.plateCache = new Map();
+      this.facadeCache = new Map();
       this._shadowTex = null;
       this._wheelRimTex = null;
       this._lampHaloTex = null;
@@ -133,6 +134,68 @@
       g.fillText(label, 256, 66);
       const tex = this.crisp(new THREE.CanvasTexture(c));
       this.signCache.set(venue.name, tex);
+      return tex;
+    }
+
+    // Procedural alpha-tested upper-building window grid (replaces ~560 separate window draw calls with 28 single planes!)
+    getFacadeWindowTexture(variant = 0, weatherMode = 'sunny') {
+      const key = `${variant}_${weatherMode}`;
+      if (this.facadeCache.has(key)) return this.facadeCache.get(key);
+
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const g = c.getContext('2d');
+      g.clearRect(0, 0, 256, 256);
+
+      const palettes = {
+        sunny: { warm: '#64748b', cool: '#475569', dark: '#1e293b', hi: 'rgba(226, 232, 240, 0.28)' },
+        snow:  { warm: '#fde68a', cool: '#93c5fd', dark: '#1e293b', hi: 'rgba(255, 255, 255, 0.22)' },
+        storm: { warm: '#fcd34d', cool: '#7dd3fc', dark: '#0f172a', hi: 'rgba(224, 242, 254, 0.18)' },
+        night: { warm: '#fbbf24', cool: '#38bdf8', dark: '#0f172a', hi: 'rgba(254, 243, 199, 0.24)' }
+      };
+      const pal = palettes[weatherMode] || palettes.sunny;
+
+      // 4 columns x 2 floors per tile
+      for (let row = 0; row < 2; row++) {
+        for (let col = 0; col < 4; col++) {
+          const wx = col * 64 + 14;
+          const wy = row * 128 + 26;
+          const ww = 36;
+          const wh = 74;
+
+          // Outer architectural window frame & sill
+          g.fillStyle = '#0f172a';
+          g.fillRect(wx - 3, wy - 3, ww + 6, wh + 8);
+          g.fillStyle = '#334155';
+          g.fillRect(wx - 4, wy + wh + 2, ww + 8, 5);
+
+          // Glass fill (deterministic warm / cool / dark pattern per variant)
+          const mod = (variant * 3 + col * 5 + row * 7) % 4;
+          g.fillStyle = mod === 0 ? pal.dark : (mod === 2 ? pal.cool : pal.warm);
+          g.fillRect(wx, wy, ww, wh);
+
+          // Subtle glass sheen diagonal
+          g.fillStyle = pal.hi;
+          g.beginPath();
+          g.moveTo(wx + 2, wy + 2);
+          g.lineTo(wx + 18, wy + 2);
+          g.lineTo(wx + 2, wy + 34);
+          g.closePath();
+          g.fill();
+
+          // Window mullions
+          g.fillStyle = '#1e293b';
+          g.fillRect(wx + Math.floor(ww * 0.5) - 1, wy, 2, wh);
+          g.fillRect(wx, wy + Math.floor(wh * 0.45), ww, 2);
+        }
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      this.crisp(tex, true);
+      this.facadeCache.set(key, tex);
       return tex;
     }
 

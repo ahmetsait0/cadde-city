@@ -709,6 +709,7 @@
       cigGroup.position.set(0.022, 0.024, -0.058);
       cigGroup.rotation.set(0.32, -0.38, -0.18);
       this.leftHandPivot.add(cigGroup);
+      this.cigGroup = cigGroup;
 
       const filterMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.7 });
       const paperMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.8 });
@@ -750,6 +751,8 @@
 
       // Pool of 30 rich, clearly visible 3D smoke puffs rising continuously from cigarette tip
       const smokeTex = this.tf.getSmokePuffTexture();
+      this.cigSmokeGroup = new THREE.Group();
+      cg.add(this.cigSmokeGroup);
       this.cigSmokePuffs = [];
       for (let i = 0; i < 30; i++) {
         const smMat = new THREE.SpriteMaterial({
@@ -761,7 +764,7 @@
         });
         const sp = new THREE.Sprite(smMat);
         sp.scale.set(0.038, 0.038, 1);
-        cg.add(sp);
+        this.cigSmokeGroup.add(sp);
         this.cigSmokePuffs.push({
           sprite: sp,
           mat: smMat,
@@ -1520,7 +1523,7 @@
 
     // ==================== PER-FRAME ZERO-GC ANIMATION UPDATE ====================
     updateAnimations(dt, nowSec, state) {
-      const { car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, audio } = state;
+      const { car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, audio, lookYaw = 0 } = state;
 
       this.root.position.set(car.x, 0, 0);
 
@@ -1703,7 +1706,10 @@
       }
 
       // Cigarette intense ember glow + abundant visible 3D smoke plumes
-      if (this.cockpitRoot.visible) {
+      // Skip updating & cull left-window smoke sprites when driver looks sharply right at passenger (off-screen!)
+      const showCigSmoke = this.cockpitRoot.visible && (lookYaw > -0.60 || isPuffInhale || isPuffExhale);
+      this.cigSmokeGroup.visible = showCigSmoke;
+      if (showCigSmoke) {
         const dragFlare = isPuffInhale ? 1.0 : 0.0;
         const glowPulse = 0.55 + 0.45 * Math.sin(nowSec * 4.2);
         const emberIntensity = Math.min(1, glowPulse * 0.65 + dragFlare * 0.95);
@@ -1712,9 +1718,14 @@
         const haloSz = 0.028 + emberIntensity * 0.038;
         this.cigEmberHalo.scale.set(haloSz, haloSz, 1);
 
-        this.cockpitRoot.updateMatrixWorld(false);
-        this.cigTipMarker.getWorldPosition(this._vSmokeOrigin);
-        this.cockpitRoot.worldToLocal(this._vSmokeOrigin);
+        // Local 3-node matrix chain (eliminates full-cockpit updateMatrixWorld + worldToLocal matrix inversion!)
+        this.leftHandGroup.updateMatrix();
+        this.leftHandPivot.updateMatrix();
+        this.cigGroup.updateMatrix();
+        this._vSmokeOrigin.set(0, 0, -0.069)
+          .applyMatrix4(this.cigGroup.matrix)
+          .applyMatrix4(this.leftHandPivot.matrix)
+          .applyMatrix4(this.leftHandGroup.matrix);
 
         const airflowZ = 0.032 + acState.level * 0.025 + Math.min(0.06, Math.abs(car.speed) * 0.00028);
         const puffBoost = isPuffExhale ? 1.75 : (isPuffInhale ? 1.35 : 1.0);

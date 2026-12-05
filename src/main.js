@@ -47,7 +47,7 @@
     } catch (e) {
       renderer = new THREE.WebGLRenderer({ antialias: false });
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = false;
     if ('outputEncoding' in renderer && THREE.sRGBEncoding) {
@@ -614,7 +614,7 @@
       ui.setScreenState('playing');
       ui.updateHud(run, car, store.get('highScore'));
 
-      // Play authentic startup crank+roar once engine asset is decoded
+      // Play warm synthetic engine startup purr
       scheduleSafe(() => { if (gameState === 'playing') audio.playEngineStartup(); }, 180);
 
       const modeLabel = run.mode === 'overtake'
@@ -759,6 +759,7 @@
     function resizeAll() {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       renderer.setSize(window.innerWidth, window.innerHeight);
       fx.resize();
       minimap.resize();
@@ -1059,7 +1060,7 @@
         else if (car.speed < 0) car.speed = Math.min(0, car.speed + 16 * dt);
       }
 
-      // Automatic 6-Speed Shifting — synchronized directly with Multi-Gear MP3 Web Audio crossfades!
+      // Automatic 6-Speed Shifting — synchronized directly with Web Audio synthetic engine
       if (!manualMode && car.gear >= 1) {
         const gInfo = CFG.GEARS[car.gear] || CFG.GEARS[1];
         if (car.speed >= gInfo.max - 1 && car.gear < 6 && (keys.w || car.nitroActive)) {
@@ -1284,31 +1285,35 @@
       car.pitchOffset = M.expDamp(car.pitchOffset, targetPitch, 7, dt);
 
       playerCar.updateAnimations(dt, nowSec, {
-        car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, audio
+        car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, audio, lookYaw: lookState.yaw
       });
       updateCamera(dt, nowSec);
 
-      // Throttled GPU & 2D Canvas refreshes
+      // Throttled GPU & 2D Canvas refreshes (skip off-screen cluster/mirror GPU uploads when turned right at passenger)
       screenRefreshAccum += dt;
-      if (screenRefreshAccum >= 0.032) {
+      if (screenRefreshAccum >= 0.044) {
         if (camViewMode !== 'chase') {
           playerCar.drawRadioScreen(nowSec, screenRefreshAccum, tapeState, htmlAudio, audio);
-          playerCar.updateCluster(nowSec, car, weatherMode, manualMode, acState.level, tapeState);
+          if (lookState.yaw > -0.55) {
+            playerCar.updateCluster(nowSec, car, weatherMode, manualMode, acState.level, tapeState);
+          }
         }
         screenRefreshAccum = 0;
       }
       mirrorRefreshAccum += dt;
-      if (mirrorRefreshAccum >= 0.05) {
-        playerCar.updateMirror(car.x, weatherMode, traffic.pool);
+      if (mirrorRefreshAccum >= 0.055) {
+        if (camViewMode !== 'chase' && lookState.yaw > -0.65) {
+          playerCar.updateMirror(car.x, weatherMode, traffic.pool);
+        }
         mirrorRefreshAccum = 0;
       }
       minimapRefreshAccum += dt;
-      if (minimapRefreshAccum >= 0.033) {
+      if (minimapRefreshAccum >= 0.036) {
         minimap.render(car, traffic.pool, nowSec);
         minimapRefreshAccum = 0;
       }
 
-      // Pass car.gear directly into Multi-Gear Crossfaded MP3 Web Audio Engine!
+      // Update gear- & RPM-responsive warm lowpass Web Audio synthetic engine
       audio.updateEngine(car.rpm, Math.abs(car.speed), car.throttle, car.gear, acState.level, car.nitroActive, screech);
       ui.updateHud(run, car, store.get('highScore'));
     }
@@ -1378,7 +1383,7 @@
       car.speed = previewSpeed;
       traffic.update(dt, nowSec, car, 1, false);
       playerCar.updateAnimations(dt, nowSec, {
-        car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, audio
+        car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, audio, lookYaw: lookState.yaw
       });
       updateCamera(dt, nowSec);
     }

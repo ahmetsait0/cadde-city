@@ -1,21 +1,6 @@
 (function (CC) {
   'use strict';
 
-  // Exact timestamp slices from permanent asset assets/motor-sesi.mp3 (104.75s recording):
-  // Idle steady rumble, startup crank+bark, progressive 1st..6th gear acceleration climbs, and shift blip.
-  const ENGINE_ASSET_URL = 'assets/motor-sesi.mp3';
-  const GEAR_SEGMENTS = {
-    startup: { start: 14.55, end: 17.15 },
-    idle:    { start: 22.30, end: 28.10, xfade: 0.12 },
-    1:       { start: 48.00, end: 51.30, xfade: 0.10, minRate: 0.80, maxRate: 1.32 },
-    2:       { start: 52.30, end: 55.25, xfade: 0.10, minRate: 0.84, maxRate: 1.30 },
-    3:       { start: 56.15, end: 59.35, xfade: 0.10, minRate: 0.86, maxRate: 1.28 },
-    4:       { start: 60.45, end: 65.20, xfade: 0.12, minRate: 0.88, maxRate: 1.26 },
-    5:       { start: 66.20, end: 72.40, xfade: 0.14, minRate: 0.90, maxRate: 1.26 },
-    6:       { start: 73.40, end: 78.30, xfade: 0.14, minRate: 0.92, maxRate: 1.32 },
-    revblip: { start: 121.8, end: 123.0 } // fallback clamped safely to buffer duration
-  };
-
   class DeepAudioEngine {
     constructor(opts = {}) {
       this.ctx = null;
@@ -32,21 +17,8 @@
       this.analyser = null;
       this.freqData = null;
 
-      // Multi-Gear Crossfaded Permanent Engine Asset Engine
-      this.engineReady = false;
-      this._engineLoading = false;
-      this.rawEngineBuffer = null;
-      this.gearBuffers = {};
-
-      // Continuous Idle Layer + Active Gear Voice
-      this.idleSource = null;
-      this.idleGain = null;
-      this.activeGear = 1;
-      this.activeVoice = null; // { src, gain, gear }
-      this.engineFilter = null;
-      this.engineOut = null;
-
       this._lastCurbSound = 0;
+      this._shiftDipUntil = 0;
     }
 
     init() {
@@ -82,22 +54,88 @@
       this.tapeComp.connect(this.analyser);
       this.analyser.connect(this.ctx.destination);
 
-      // Shared white noise buffer for non-engine SFX (screech, crash, wind, smoke, A/C, nitro)
+      // Shared white noise buffer for SFX (intake breath, screech, crash, wind, smoke, A/C, nitro)
       this.noiseBuf = this.ctx.createBuffer(1, this.ctx.sampleRate * 2, this.ctx.sampleRate);
       const data = this.noiseBuf.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
 
-      // Engine Output Chain (Warm Lowpass + Master Engine Gain)
-      this.engineFilter = this.ctx.createBiquadFilter();
-      this.engineFilter.type = 'lowpass';
-      this.engineFilter.frequency.value = 2600;
-      this.engineFilter.Q.value = 0.65;
+      // ==================== WARM LOWPASS-FILTERED SYNTHETIC ENGINE (ZERO EXTERNAL FILES) ====================
+      // Mild warm saturation shaper (rounds transients without harsh clipping/buzz)
+      this.engShaper = this.ctx.createWaveShaper();
+      const curve = new Float32Array(256);
+      for (let i = 0; i < 256; i++) {
+        const x = (i * 2) / 256 - 1;
+        curve[i] = Math.tanh(x * 1.25);
+      }
+      this.engShaper.curve = curve;
 
-      this.engineOut = this.ctx.createGain();
-      this.engineOut.gain.value = 0.78;
+      // Dual cascaded lowpass filters (24 dB/oct roll-off) for deep, smooth, non-buzzy cabin motor tone
+      this.engLp1 = this.ctx.createBiquadFilter();
+      this.engLp1.type = 'lowpass';
+      this.engLp1.frequency.value = 220;
+      this.engLp1.Q.value = 1.1;
 
-      this.engineFilter.connect(this.engineOut);
-      this.engineOut.connect(this.master);
+      this.engLp2 = this.ctx.createBiquadFilter();
+      this.engLp2.type = 'lowpass';
+      this.engLp2.frequency.value = 280;
+      this.engLp2.Q.value = 0.7;
+
+      // Warm low-end cabinet body
+      this.engBody = this.ctx.createBiquadFilter();
+      this.engBody.type = 'lowshelf';
+      this.engBody.frequency.value = 115;
+      this.engBody.gain.value = 6.5;
+
+      this.engOut = this.ctx.createGain();
+      this.engOut.gain.value = 0.0001;
+
+      // 3 Harmonically tuned oscillators (4-cylinder warm combustion character)
+      this.oscSub = this.ctx.createOscillator();
+      this.oscSub.type = 'sine';
+      this.gSub = this.ctx.createGain();
+      this.gSub.gain.value = 0.72;
+
+      this.oscPrimary = this.ctx.createOscillator();
+      this.oscPrimary.type = 'triangle';
+      this.gPrimary = this.ctx.createGain();
+      this.gPrimary.gain.value = 0.56;
+
+      this.oscHarmonic = this.ctx.createOscillator();
+      this.oscHarmonic.type = 'sawtooth';
+      this.gHarmonic = this.ctx.createGain();
+      this.gHarmonic.gain.value = 0.16; // Kept subtle & smooth through 24dB/oct lowpass
+
+      this.oscSub.connect(this.gSub);
+      this.gSub.connect(this.engShaper);
+      this.oscPrimary.connect(this.gPrimary);
+      this.gPrimary.connect(this.engShaper);
+      this.oscHarmonic.connect(this.gHarmonic);
+      this.gHarmonic.connect(this.engShaper);
+
+      // Subtle engine air-intake / exhaust breath under throttle load
+      this.intakeNoise = this.ctx.createBufferSource();
+      this.intakeNoise.buffer = this.noiseBuf;
+      this.intakeNoise.loop = true;
+      this.intakeFilter = this.ctx.createBiquadFilter();
+      this.intakeFilter.type = 'bandpass';
+      this.intakeFilter.frequency.value = 240;
+      this.intakeFilter.Q.value = 1.6;
+      this.intakeGain = this.ctx.createGain();
+      this.intakeGain.gain.value = 0.0001;
+      this.intakeNoise.connect(this.intakeFilter);
+      this.intakeFilter.connect(this.intakeGain);
+      this.intakeGain.connect(this.engLp1);
+
+      this.engShaper.connect(this.engLp1);
+      this.engLp1.connect(this.engLp2);
+      this.engLp2.connect(this.engBody);
+      this.engBody.connect(this.engOut);
+      this.engOut.connect(this.master);
+
+      this.oscSub.start();
+      this.oscPrimary.start();
+      this.oscHarmonic.start();
+      this.intakeNoise.start();
 
       // Continuous Nitro Roar
       this.nitroNoise = this.ctx.createBufferSource();
@@ -145,199 +183,6 @@
       this.acNoise.start();
 
       this.ready = true;
-      this._loadPermanentEngineAsset();
-    }
-
-    // Creates a mathematically click-free seamless looping AudioBuffer slice using equal-power cosine crossfade
-    _sliceSeamlessLoop(rawBuf, startSec, endSec, xfadeSec = 0.10) {
-      const sr = rawBuf.sampleRate;
-      const numCh = rawBuf.numberOfChannels;
-      const dur = rawBuf.duration;
-      const s0 = Math.max(0, Math.min(dur - 0.5, startSec));
-      const s1 = Math.max(s0 + 0.4, Math.min(dur, endSec));
-
-      const rawStart = Math.floor(s0 * sr);
-      const rawEnd = Math.floor(s1 * sr);
-      const xfadeLen = Math.min(Math.floor(xfadeSec * sr), Math.floor((rawEnd - rawStart) * 0.25));
-      const outLen = Math.max(1024, (rawEnd - rawStart) - xfadeLen);
-
-      const outBuf = this.ctx.createBuffer(numCh, outLen, sr);
-      for (let c = 0; c < numCh; c++) {
-        const src = rawBuf.getChannelData(c);
-        const dst = outBuf.getChannelData(c);
-        // Copy core segment
-        for (let i = 0; i < outLen; i++) {
-          dst[i] = src[rawStart + i];
-        }
-        // Equal-power crossfade tail into loop start so wraparound is completely seamless
-        for (let i = 0; i < xfadeLen; i++) {
-          const t = i / xfadeLen;
-          const fadeIn = Math.sin(t * Math.PI * 0.5);
-          const fadeOut = Math.cos(t * Math.PI * 0.5);
-          const headSample = src[rawStart + i];
-          const tailSample = src[rawStart + outLen + i];
-          dst[i] = headSample * fadeIn + tailSample * fadeOut;
-        }
-      }
-      return outBuf;
-    }
-
-    _decodeBase64ToArrayBuffer(b64) {
-      const bin = atob(b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      return bytes.buffer;
-    }
-
-    async _loadPermanentEngineAsset() {
-      if (this._engineLoading || this.engineReady || !this.ctx) return;
-      this._engineLoading = true;
-      let arrBuf = null;
-
-      // 1) Primary permanent asset fetch (http://localhost or deployed web)
-      if (window.location.protocol !== 'file:') {
-        try {
-          const resp = await fetch(ENGINE_ASSET_URL);
-          if (resp.ok) arrBuf = await resp.arrayBuffer();
-        } catch (e) {}
-      }
-
-      // 2) Seamless offline fallback (direct file:// double-click) using permanent embedded asset data
-      if (!arrBuf && CC.EMBEDDED_ENGINE_B64) {
-        try {
-          arrBuf = this._decodeBase64ToArrayBuffer(CC.EMBEDDED_ENGINE_B64);
-          CC.EMBEDDED_ENGINE_B64 = null; // Free RAM immediately after decode
-        } catch (e) {}
-      }
-
-      if (!arrBuf || !this.ctx) {
-        this._engineLoading = false;
-        return;
-      }
-
-      try {
-        const decoded = await this.ctx.decodeAudioData(arrBuf);
-        this.rawEngineBuffer = decoded;
-
-        // Pre-slice all gear loops & idle loop with click-free equal-power crossfades
-        this.gearBuffers.idle = this._sliceSeamlessLoop(decoded, GEAR_SEGMENTS.idle.start, GEAR_SEGMENTS.idle.end, GEAR_SEGMENTS.idle.xfade);
-        for (let g = 1; g <= 6; g++) {
-          const seg = GEAR_SEGMENTS[g];
-          this.gearBuffers[g] = this._sliceSeamlessLoop(decoded, seg.start, seg.end, seg.xfade);
-        }
-
-        this.engineReady = true;
-        this._startIdleAndGearVoices(this.activeGear);
-      } catch (e) {
-        this._engineLoading = false;
-      }
-    }
-
-    _startIdleAndGearVoices(initialGear = 1) {
-      if (!this.engineReady || !this.ctx) return;
-
-      // Start continuous steady idle layer
-      if (this.idleSource) {
-        try { this.idleSource.stop(); this.idleSource.disconnect(); } catch (e) {}
-      }
-      this.idleGain = this.ctx.createGain();
-      this.idleGain.gain.value = 0.55;
-      this.idleSource = this.ctx.createBufferSource();
-      this.idleSource.buffer = this.gearBuffers.idle;
-      this.idleSource.loop = true;
-      this.idleSource.playbackRate.value = 0.96;
-      this.idleSource.connect(this.idleGain);
-      this.idleGain.connect(this.engineFilter);
-      this.idleSource.start(0);
-
-      // Start active gear voice
-      this._crossfadeToGear(Math.max(1, Math.min(6, initialGear)), true);
-    }
-
-    // Natural equal-power crossfade when shifting gears (1 -> 2 -> 3 -> 4 -> 5 -> 6 or downshifting)
-    _crossfadeToGear(newGear, immediate = false) {
-      if (!this.engineReady || !this.ctx) return;
-      const gIdx = Math.max(1, Math.min(6, newGear < 1 ? 1 : newGear));
-      const buf = this.gearBuffers[gIdx];
-      if (!buf) return;
-
-      const now = this.ctx.currentTime;
-      const fadeDur = immediate ? 0.04 : 0.16;
-
-      // Smoothly fade out outgoing gear voice with slight clutch rev-drop
-      if (this.activeVoice) {
-        const old = this.activeVoice;
-        try {
-          old.gain.gain.cancelScheduledValues(now);
-          old.gain.gain.setValueAtTime(Math.max(0.0001, old.gain.gain.value), now);
-          old.gain.gain.exponentialRampToValueAtTime(0.0001, now + fadeDur);
-          old.src.playbackRate.setTargetAtTime(Math.max(0.7, old.src.playbackRate.value * 0.88), now, 0.05);
-          old.src.onended = () => {
-            try { old.src.disconnect(); old.gain.disconnect(); } catch (e) {}
-          };
-          old.src.stop(now + fadeDur + 0.04);
-        } catch (e) {}
-      }
-
-      // Spin up incoming gear voice from the start of that gear's RPM climb
-      const src = this.ctx.createBufferSource();
-      src.buffer = buf;
-      src.loop = true;
-      src.playbackRate.value = GEAR_SEGMENTS[gIdx].minRate + 0.05;
-
-      const gNode = this.ctx.createGain();
-      gNode.gain.setValueAtTime(0.0001, now);
-      gNode.gain.linearRampToValueAtTime(0.50, now + fadeDur);
-
-      src.connect(gNode);
-      gNode.connect(this.engineFilter);
-      src.start(now, 0);
-
-      this.activeGear = gIdx;
-      this.activeVoice = { src, gain: gNode, gear: gIdx };
-    }
-
-    // Plays the real engine ignition crank + startup roar from assets/motor-sesi.mp3 (14.55s..17.15s)
-    playEngineStartup() {
-      if (!this.engineReady || !this.ctx || !this.rawEngineBuffer || this.muted || this.paused) return;
-      const now = this.ctx.currentTime;
-      const seg = GEAR_SEGMENTS.startup;
-      const dur = Math.min(2.6, Math.max(0.5, seg.end - seg.start));
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.rawEngineBuffer;
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.01, now);
-      g.gain.linearRampToValueAtTime(0.75, now + 0.12);
-      g.gain.setValueAtTime(0.72, now + dur - 0.35);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-      src.connect(g);
-      g.connect(this.master);
-      this._autoClean(src, [src, g]);
-      src.start(now, seg.start, dur);
-    }
-
-    // Subtle gear shift transition trigger called directly by transmission logic
-    onGearShift(newGear, isUpshift) {
-      const targetGear = Math.max(1, Math.min(6, newGear < 1 ? 1 : newGear));
-      this.activeGear = targetGear;
-      if (!this.engineReady || !this.ctx) return;
-      this._crossfadeToGear(targetGear, false);
-
-      // Subtle mechanical exhaust burble on crisp upshift/downshift
-      if (!this.muted && !this.paused && this.rawEngineBuffer) {
-        const now = this.ctx.currentTime;
-        const src = this.ctx.createBufferSource();
-        src.buffer = this.rawEngineBuffer;
-        src.playbackRate.value = isUpshift ? 1.05 : 0.92;
-        const g = this.ctx.createGain();
-        const blipStart = isUpshift ? 46.85 : 30.15;
-        g.gain.setValueAtTime(0.001, now);
-        g.gain.linearRampToValueAtTime(0.24, now + 0.03);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
-        src.connect(g); g.connect(this.engineFilter);
-        this._autoClean(src, [src, g]);
-        src.start(now, blipStart, 0.26);
-      }
     }
 
     _effectiveMasterGain() {
@@ -398,41 +243,84 @@
       };
     }
 
-    // Progressive Gear-Synchronized Engine Update (tracks gear, RPM ratio inside gear, speed, throttle & Nitro)
+    // Subtle synthetic ignition startup purr when starting a drive
+    playEngineStartup() {
+      if (!this.ready || !this.ctx || this.muted || this.paused) return;
+      const now = this.ctx.currentTime;
+      const o = this.ctx.createOscillator();
+      const flt = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(42, now);
+      o.frequency.exponentialRampToValueAtTime(118, now + 0.26);
+      o.frequency.exponentialRampToValueAtTime(66, now + 0.62);
+      flt.type = 'lowpass';
+      flt.frequency.value = 320;
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.32, now + 0.14);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.68);
+      o.connect(flt); flt.connect(g); g.connect(this.master);
+      this._autoClean(o, [o, flt, g]);
+      o.start(now); o.stop(now + 0.72);
+    }
+
+    // Smooth mechanical clutch/shift breath & soft volume dip when changing gears
+    onGearShift(newGear, isUpshift) {
+      if (!this.ready || !this.ctx || this.muted || this.paused) return;
+      const now = this.ctx.currentTime;
+      this._shiftDipUntil = now + 0.17;
+
+      // Subtle lowpass-muffled shift whoosh (no harsh pop/backfire)
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(isUpshift ? 360 : 440, now);
+      flt.frequency.exponentialRampToValueAtTime(140, now + 0.14);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.11, now + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+      src.connect(flt); flt.connect(g); g.connect(this.master);
+      this._autoClean(src, [src, flt, g]);
+      src.start(now); src.stop(now + 0.17);
+    }
+
+    // Gear- & RPM-Proportional Warm Lowpass Synthetic Engine
     updateEngine(rpm, speedKmh, throttle, gear, acLevel, nitroActive, screechIntensity) {
       if (!this.ready || !this.ctx) return;
       const now = this.ctx.currentTime;
       const gIdx = Math.max(1, Math.min(6, gear < 1 ? 1 : gear));
-      const rpmNorm = Math.max(0, Math.min(1.12, (rpm - 900) / 5600));
+      const rpmNorm = Math.max(0, Math.min(1.12, (rpm - 850) / 5750));
       const spdNorm = Math.max(0, Math.min(1.25, speedKmh / 235));
 
-      if (this.engineReady) {
-        // Ensure active voice tracks current gear cleanly
-        if (!this.activeVoice || this.activeVoice.gear !== gIdx) {
-          this._crossfadeToGear(gIdx, false);
-        }
+      // Firing frequency directly proportional to engine RPM + subtle progressive gear load depth
+      // Idle (~900 RPM) -> ~64 Hz primary / ~32 Hz sub; Redline (~6400 RPM) -> ~192 Hz primary / ~96 Hz sub
+      const gearPitchFactor = 1.0 + (gIdx - 1) * 0.028;
+      const nitroFactor = nitroActive ? 1.12 : 1.0;
+      const primaryHz = (62 + rpmNorm * 134) * gearPitchFactor * nitroFactor;
 
-        // Crossfade smoothly between Idle rumble (standstill / low speed) and Active Gear pull voice
-        const driveMix = Math.max(0, Math.min(1, (speedKmh / 22) * 0.72 + throttle * 0.45 + rpmNorm * 0.35));
-        const idleTargetGain = Math.max(0.06, (1 - driveMix * 0.85) * 0.62);
-        const gearTargetGain = Math.min(0.95, 0.14 + driveMix * 0.56 + throttle * 0.18 + (nitroActive ? 0.14 : 0));
+      this.oscPrimary.frequency.setTargetAtTime(primaryHz, now, 0.04);
+      this.oscSub.frequency.setTargetAtTime(primaryHz * 0.5, now, 0.04);
+      this.oscHarmonic.frequency.setTargetAtTime(primaryHz * 1.5 + 0.7, now, 0.04);
 
-        if (this.idleGain && this.idleSource) {
-          this.idleGain.gain.setTargetAtTime(idleTargetGain, now, 0.08);
-          this.idleSource.playbackRate.setTargetAtTime(0.92 + rpmNorm * 0.25, now, 0.07);
-        }
+      // Warm 24dB/oct cascaded lowpass filter opens smoothly on throttle & high RPM, closes softly off-throttle
+      const targetCutoff = 175 + rpmNorm * 380 + throttle * 210 + (gIdx - 1) * 24 + (nitroActive ? 220 : 0);
+      this.engLp1.frequency.setTargetAtTime(targetCutoff, now, 0.055);
+      this.engLp2.frequency.setTargetAtTime(targetCutoff * 1.32, now, 0.055);
 
-        if (this.activeVoice) {
-          const seg = GEAR_SEGMENTS[gIdx];
-          const gearPitch = seg.minRate + rpmNorm * (seg.maxRate - seg.minRate) + (nitroActive ? 0.14 : 0) + (gear === -1 ? -0.10 : 0);
-          this.activeVoice.src.playbackRate.setTargetAtTime(Math.max(0.65, Math.min(1.65, gearPitch)), now, 0.05);
-          this.activeVoice.gain.gain.setTargetAtTime(gearTargetGain, now, 0.07);
-        }
+      // Subtle dip during clutch shift transition so gear changes feel tactile & organic (clock-based, refresh-rate independent)
+      const shiftDip = now < this._shiftDipUntil ? 0.72 : 1.0;
 
-        // Dynamic load tone filter: darker rumble when coasting, open roar under throttle/high RPM
-        const cutoff = 1250 + rpmNorm * 4200 + throttle * 2600 + (nitroActive ? 2500 : 0);
-        this.engineFilter.frequency.setTargetAtTime(Math.min(14000, cutoff), now, 0.06);
-      }
+      // Calm quiet idle -> smooth progressive swell with RPM, throttle load & speed
+      const idleVol = 0.13;
+      const loadVol = (Math.pow(Math.min(1.05, rpmNorm), 1.15) * 0.28 + throttle * 0.12 + spdNorm * 0.08 + (nitroActive ? 0.08 : 0));
+      this.engOut.gain.setTargetAtTime(Math.min(0.62, (idleVol + loadVol) * shiftDip), now, 0.055);
+
+      // Soft air-intake texture under throttle
+      const intakeVol = (throttle * 0.045 + rpmNorm * 0.032 + (nitroActive ? 0.04 : 0)) * shiftDip;
+      this.intakeGain.gain.setTargetAtTime(Math.max(0.0001, intakeVol), now, 0.06);
+      this.intakeFilter.frequency.setTargetAtTime(190 + rpmNorm * 420 + throttle * 160, now, 0.06);
 
       // Nitro continuous thrust roar
       this.nitroGain.gain.setTargetAtTime(nitroActive ? 0.20 : 0.0001, now, 0.08);
@@ -454,7 +342,6 @@
       if (!this.ready || !this.ctx || this.muted || this.paused) return;
       const now = this.ctx.currentTime;
 
-      // 1. Quick intense inhale draw + subtle tobacco crackle (0..0.38s)
       const inSrc = this.ctx.createBufferSource();
       inSrc.buffer = this.noiseBuf;
       const inFlt = this.ctx.createBiquadFilter();
@@ -471,7 +358,6 @@
       this._autoClean(inSrc, [inSrc, inFlt, inG]);
       inSrc.start(now); inSrc.stop(now + 0.40);
 
-      // 2. Heavy exhale cloud blow (0.40s..1.25s)
       const tEx = now + 0.40;
       const exSrc = this.ctx.createBufferSource();
       exSrc.buffer = this.noiseBuf;

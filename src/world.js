@@ -94,11 +94,12 @@
       const benchMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.7 });
       const tlHousingMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 });
 
-      // Dynamic day/night shared window & lamp materials (previously unused dead code!)
+      // Dynamic day/night shared window & lamp materials
       this.shopWinMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
-      this.litWinWarmMat = new THREE.MeshBasicMaterial({ color: 0xfde68a });
-      this.litWinCoolMat = new THREE.MeshBasicMaterial({ color: 0xbae6fd });
-      this.darkWinMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+      this.facadeWinMats = [
+        new THREE.MeshBasicMaterial({ map: tf.getFacadeWindowTexture(0, 'sunny'), alphaTest: 0.5 }),
+        new THREE.MeshBasicMaterial({ map: tf.getFacadeWindowTexture(1, 'sunny'), alphaTest: 0.5 })
+      ];
       this.lampBulbMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
       this.reflectorRedMat = new THREE.MeshBasicMaterial({ color: 0xff3b3b });
       this.reflectorWhiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
@@ -112,8 +113,18 @@
         depthWrite: false
       });
 
-      // Shared geometries
-      const winGeo = new THREE.PlaneGeometry(1.7, 1.5);
+      // Shared geometries (cached per floor count so 28 buildings use 28 window planes instead of ~560!)
+      const facadeGeos = new Map();
+      const getFacadeGeo = (floors) => {
+        if (facadeGeos.has(floors)) return facadeGeos.get(floors);
+        const geo = new THREE.PlaneGeometry(16, floors * 3.0);
+        const uv = geo.attributes.uv;
+        for (let k = 0; k < uv.count; k++) {
+          uv.setY(k, uv.getY(k) * (floors / 2));
+        }
+        facadeGeos.set(floors, geo);
+        return geo;
+      };
       const shopWinGeo = new THREE.PlaneGeometry(15, 3.2);
       const signGeo = new THREE.PlaneGeometry(14, 2.0);
       const awningGeo = new THREE.BoxGeometry(2.2, 0.32, 16);
@@ -152,6 +163,7 @@
       const npcHairGeo = new THREE.SphereGeometry(0.135, 10, 10);
       const npcHairTailGeo = new THREE.CylinderGeometry(0.06, 0.085, 0.26, 8);
       const npcTorsoGeo = new THREE.CylinderGeometry(0.12, 0.10, 0.42, 10);
+      const npcTopBandGeo = new THREE.CylinderGeometry(0.128, 0.122, 0.13, 10);
       const npcBustGeo = new THREE.SphereGeometry(0.062, 8, 8);
       const npcHipGeo = new THREE.CylinderGeometry(0.11, 0.145, 0.18, 10);
       const npcLegGeo = new THREE.CylinderGeometry(0.052, 0.038, 0.78, 8);
@@ -192,7 +204,7 @@
         torso.position.y = 1.13;
         root.add(torso);
 
-        const topBand = new THREE.Mesh(new THREE.CylinderGeometry(0.128, 0.122, 0.13, 10), bikiniM);
+        const topBand = new THREE.Mesh(npcTopBandGeo, bikiniM);
         topBand.position.y = 1.21;
         root.add(topBand);
 
@@ -270,16 +282,11 @@
           shopWin.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
           chunk.add(shopWin);
 
-          for (let fy = 5.5; fy < bHeight - 1.5; fy += 3.0) {
-            for (let fz = -6; fz <= 6; fz += 4) {
-              const mod = (i + Math.floor(fy) + fz + 12) % 4;
-              const wMat = mod === 0 ? this.darkWinMat : (mod === 2 ? this.litWinCoolMat : this.litWinWarmMat);
-              const win = new THREE.Mesh(winGeo, wMat);
-              win.position.set(bx - side * (bWidth / 2 + 0.04), fy, fz);
-              win.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
-              chunk.add(win);
-            }
-          }
+          const upperFloors = Math.max(1, Math.floor((bHeight - 6.0) / 3.0));
+          const facadeWin = new THREE.Mesh(getFacadeGeo(upperFloors), this.facadeWinMats[(i + sIdx) & 1]);
+          facadeWin.position.set(bx - side * (bWidth / 2 + 0.04), 6.2 + upperFloors * 1.5, 0);
+          facadeWin.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+          chunk.add(facadeWin);
 
           const awning = new THREE.Mesh(awningGeo, awningMats.get(v.name));
           awning.position.set(bx - side * (bWidth / 2 + 1.0), 3.9, 0);
@@ -460,6 +467,12 @@
       this.snowPoints.visible = (mode === 'snow');
       this.rainLines.visible = (mode === 'storm');
 
+      // Swap cached upper-building window textures cleanly for the selected weather lighting
+      for (let v = 0; v < this.facadeWinMats.length; v++) {
+        this.facadeWinMats[v].map = this.texFactory.getFacadeWindowTexture(v, mode);
+        this.facadeWinMats[v].needsUpdate = true;
+      }
+
       if (mode === 'sunny') {
         this.scene.background.setHex(0x87ceeb);
         this.scene.fog.color.setHex(0x9ec5e8);
@@ -474,8 +487,6 @@
         this.lampHaloMat.opacity = 0.0;
         this.lampBulbMat.color.setHex(0xe2e8f0);
         this.shopWinMat.color.setHex(0xcbd5e1);
-        this.litWinWarmMat.color.setHex(0x64748b);
-        this.litWinCoolMat.color.setHex(0x475569);
         if (playerCar) playerCar.setLighting(0.92, 0.0);
       } else if (mode === 'snow') {
         this.scene.background.setHex(0xcbd5e1);
@@ -491,8 +502,6 @@
         this.lampHaloMat.opacity = 0.28;
         this.lampBulbMat.color.setHex(0xfef08a);
         this.shopWinMat.color.setHex(0xfef3c7);
-        this.litWinWarmMat.color.setHex(0xfde68a);
-        this.litWinCoolMat.color.setHex(0x93c5fd);
         if (playerCar) playerCar.setLighting(0.95, 0.08);
       } else if (mode === 'storm') {
         this.scene.background.setHex(0x111a2c);
@@ -508,8 +517,6 @@
         this.lampHaloMat.opacity = 0.62;
         this.lampBulbMat.color.setHex(0xfef08a);
         this.shopWinMat.color.setHex(0xfef08a);
-        this.litWinWarmMat.color.setHex(0xfcd34d);
-        this.litWinCoolMat.color.setHex(0x7dd3fc);
         if (playerCar) playerCar.setLighting(0.85, 0.14);
       } else if (mode === 'night') {
         this.scene.background.setHex(0x03060f);
@@ -525,8 +532,6 @@
         this.lampHaloMat.opacity = 0.92;
         this.lampBulbMat.color.setHex(0xfffbeb);
         this.shopWinMat.color.setHex(0xfde68a);
-        this.litWinWarmMat.color.setHex(0xfbbf24);
-        this.litWinCoolMat.color.setHex(0x38bdf8);
         if (playerCar) playerCar.setLighting(0.80, 0.19);
       }
     }
@@ -561,9 +566,17 @@
         this.beaconMats[i].color.setHex(beaconOn ? 0xff2222 : 0x450a0a);
       }
 
-      // Animate sidewalk bikini NPCs walking & reactions
+      // Animate sidewalk bikini NPCs walking & reactions (skip distant off-screen chunks to save CPU/GPU matrix updates)
       for (let i = 0; i < this.sidewalkNpcs.length; i++) {
         const npc = this.sidewalkNpcs[i];
+        const worldZ = npc.chunk.position.z + npc.root.position.z;
+        const inViewRange = worldZ > -108 && worldZ < 15;
+        if (!inViewRange) {
+          if (npc.reactTimer > 0) npc.reactTimer = Math.max(0, npc.reactTimer - dt);
+          npc.root.visible = false;
+          continue;
+        }
+        npc.root.visible = true;
         npc.phase += dt * npc.walkSpeed * 4.2;
         npc.root.position.z += npc.dir * npc.walkSpeed * dt;
         if (npc.root.position.z > 10.5) npc.root.position.z = -10.5;
