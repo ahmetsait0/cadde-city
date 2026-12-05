@@ -1,0 +1,11 @@
+# Environment secrets (NEVER commit to GitHub)
+.env
+.env.local
+.env.*.local
+
+# Vercel local cache
+.vercel
+
+# OS / Editor artifacts
+.DS_Store
+Thumbs.db

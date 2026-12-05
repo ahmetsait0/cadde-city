@@ -20,6 +20,7 @@
       this.minimapStreet = document.getElementById('minimap-street');
 
       // HUD telemetry elements
+      this.hudPlayerNick = document.getElementById('hud-player-nick');
       this.hudScore = document.getElementById('hud-score');
       this.hudHigh = document.getElementById('hud-high');
       this.hudDist = document.getElementById('hud-dist');
@@ -34,16 +35,30 @@
       this.hudNitroFill = document.getElementById('hud-nitro-fill');
       this.hudNitroCard = document.getElementById('hud-cluster');
 
-      // Start & End Screen Stats
+      // Start & End Screen Stats + Nickname + Leaderboard Elements
+      this.startBtn = document.getElementById('start-btn');
+      this.nickBox = document.getElementById('nick-box');
+      this.nicknameInput = document.getElementById('nickname-input');
+      this.nicknameCount = document.getElementById('nickname-count');
+      this.nicknameHint = document.getElementById('nickname-hint');
       this.startHighScore = document.getElementById('start-high-score');
+      this.startLbBadge = document.getElementById('start-lb-badge');
+      this.startLbList = document.getElementById('start-lb-list');
+      this.startLbRefresh = document.getElementById('start-lb-refresh');
+
       this.pauseScore = document.getElementById('pause-score');
       this.pauseDist = document.getElementById('pause-dist');
       this.goTitle = document.getElementById('go-title');
       this.goRecordBadge = document.getElementById('go-record-badge');
+      this.goPlayerNick = document.getElementById('go-player-nick');
       this.goScore = document.getElementById('go-score');
       this.goHigh = document.getElementById('go-high');
       this.goMisses = document.getElementById('go-misses');
       this.goMaxSpeed = document.getElementById('go-max-speed');
+      this.goLbBadge = document.getElementById('go-lb-badge');
+      this.goLbStatus = document.getElementById('go-lb-status');
+      this.goLbList = document.getElementById('go-lb-list');
+      this.goLbFooter = document.getElementById('go-lb-footer');
 
       // Controls & Buttons (zero audio file inputs — permanent assets only)
       this.highBeamBtn = document.getElementById('highbeam-btn');
@@ -95,7 +110,23 @@
         });
       });
 
-      document.getElementById('start-btn').addEventListener('click', () => cb.onStartGame());
+      this.startBtn.addEventListener('click', () => cb.onStartGame());
+
+      // Nickname input live validation & persistence
+      if (this.nicknameInput) {
+        this.nicknameInput.addEventListener('input', () => {
+          if (cb.onNicknameInput) cb.onNicknameInput(this.nicknameInput.value);
+        });
+        this.nicknameInput.addEventListener('blur', () => {
+          if (cb.onNicknameCommit) cb.onNicknameCommit(this.nicknameInput.value);
+        });
+      }
+      if (this.startLbRefresh) {
+        this.startLbRefresh.addEventListener('click', e => {
+          if (cb.onRefreshLeaderboard) cb.onRefreshLeaderboard();
+          e.currentTarget.blur();
+        });
+      }
 
       // Pause & GameOver buttons
       document.getElementById('pause-btn').addEventListener('click', e => { cb.onTogglePause(); e.currentTarget.blur(); });
@@ -235,6 +266,181 @@
       this.syncCameraLabel(store.get('camViewMode'));
       this.syncModeButtons(store.get('gameMode'));
       this.syncStartCamButtons(store.get('camViewMode'));
+      this.syncNickname(store.get('nickname') || '', true);
+    }
+
+    getNicknameInputValue() {
+      return this.nicknameInput ? this.nicknameInput.value : '';
+    }
+
+    blurNicknameInput() {
+      if (this.nicknameInput) this.nicknameInput.blur();
+    }
+
+    focusNicknameInput() {
+      if (this.nicknameInput) {
+        try { this.nicknameInput.focus(); } catch (e) {}
+      }
+    }
+
+    syncNickname(rawVal, setInputValue = false) {
+      const check = CC.LeaderboardClient.validateNickname(rawVal);
+      if (setInputValue && this.nicknameInput) {
+        this.nicknameInput.value = check.value || String(rawVal || '').slice(0, 15);
+      }
+      const typedLen = this.nicknameInput ? this.nicknameInput.value.length : check.value.length;
+      if (this.nicknameCount) {
+        this.nicknameCount.textContent = `${typedLen}/15`;
+      }
+      if (this.startBtn) {
+        this.startBtn.disabled = !check.valid;
+      }
+      if (this.nickBox) {
+        this.nickBox.classList.toggle('valid', check.valid);
+        this.nickBox.classList.toggle('invalid', !check.valid && typedLen > 0);
+      }
+      if (this.nicknameHint) {
+        if (check.valid) {
+          this.nicknameHint.textContent = `✓ Hazırsın, ${check.value}!`;
+          this.nicknameHint.className = 'nick-hint ok';
+        } else if (typedLen > 0) {
+          this.nicknameHint.textContent = check.error;
+          this.nicknameHint.className = 'nick-hint err';
+        } else {
+          this.nicknameHint.textContent = 'Başlamak için 2–15 karakterlik bir takma ad gir.';
+          this.nicknameHint.className = 'nick-hint';
+        }
+      }
+      if (check.valid) {
+        if (this.hudPlayerNick) this.hudPlayerNick.textContent = check.value;
+        if (this.goPlayerNick) this.goPlayerNick.textContent = check.value;
+      }
+      return check;
+    }
+
+    nudgeNicknameError(msg) {
+      if (this.nicknameHint) {
+        this.nicknameHint.textContent = msg || 'Geçerli bir takma ad gir (2–15 karakter).';
+        this.nicknameHint.className = 'nick-hint err';
+      }
+      if (this.nickBox) {
+        this.nickBox.classList.add('invalid');
+        this.nickBox.classList.remove('shake');
+        void this.nickBox.offsetWidth;
+        this.nickBox.classList.add('shake');
+      }
+      this.focusNicknameInput();
+    }
+
+    setLeaderboardLoading(target, statusText) {
+      const isGo = target === 'gameover';
+      const badgeEl = isGo ? this.goLbBadge : this.startLbBadge;
+      const listEl = isGo ? this.goLbList : this.startLbList;
+      if (badgeEl) {
+        badgeEl.textContent = isGo ? '⏳ KAYDEDİLİYOR' : '⏳ YÜKLENİYOR';
+        badgeEl.className = 'lb-source-badge loading';
+      }
+      if (isGo && this.goLbStatus) {
+        this.goLbStatus.textContent = statusText || 'Skorun tabloya işleniyor...';
+      }
+      if (isGo && this.goLbFooter) {
+        this.goLbFooter.classList.add('hidden');
+      }
+      if (listEl && listEl.children.length === 0) {
+        listEl.textContent = '';
+        const empty = document.createElement('div');
+        empty.className = 'lb-empty';
+        empty.textContent = statusText || 'Skor tablosu yükleniyor...';
+        listEl.appendChild(empty);
+      }
+    }
+
+    // XSS-safe DOM builder for Top 10 Global/Local Leaderboard
+    renderLeaderboard(target, result, currentNickname, lastRunScore = 0) {
+      const isGo = target === 'gameover';
+      const badgeEl = isGo ? this.goLbBadge : this.startLbBadge;
+      const listEl = isGo ? this.goLbList : this.startLbList;
+      if (!listEl) return;
+
+      const source = (result && result.source === 'online') ? 'online' : 'local';
+      const entries = (result && Array.isArray(result.entries)) ? result.entries.slice(0, 10) : [];
+      const selfNick = CC.LeaderboardClient.sanitizeNickname(currentNickname || '');
+
+      if (badgeEl) {
+        badgeEl.textContent = source === 'online' ? '🌐 ONLINE' : '💾 YEREL';
+        badgeEl.className = `lb-source-badge ${source}`;
+      }
+      if (isGo && this.goLbStatus) {
+        if (source === 'online') {
+          this.goLbStatus.textContent = result && result.submitted
+            ? 'Global skor tablosu güncellendi!'
+            : 'Global skor tablosu (sadece daha yüksek skorlar güncellenir)';
+        } else {
+          this.goLbStatus.textContent = 'Yerel mod — skorlar bu tarayıcıda saklanıyor';
+        }
+      }
+
+      listEl.textContent = '';
+
+      if (entries.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'lb-empty';
+        empty.textContent = 'Henüz skor kaydı yok — ilk rekoru sen kır! 🏁';
+        listEl.appendChild(empty);
+        if (isGo && this.goLbFooter) this.goLbFooter.classList.add('hidden');
+        return;
+      }
+
+      let selfFound = false;
+      const medals = ['🥇', '🥈', '🥉'];
+
+      entries.forEach((entry, idx) => {
+        const rank = idx + 1;
+        const isSelf = !!selfNick && entry.nickname === selfNick;
+        if (isSelf) selfFound = true;
+
+        const row = document.createElement('div');
+        row.className = 'lb-row';
+        if (rank <= 3) row.classList.add(`rank-${rank}`);
+        if (isSelf) row.classList.add('is-self');
+
+        const rankEl = document.createElement('span');
+        rankEl.className = 'lb-rank';
+        rankEl.textContent = rank <= 3 ? medals[rank - 1] : `#${rank}`;
+
+        const nickWrap = document.createElement('span');
+        nickWrap.className = 'lb-nick';
+
+        const nickTxt = document.createElement('span');
+        nickTxt.className = 'lb-nick-text';
+        nickTxt.textContent = entry.nickname;
+        nickWrap.appendChild(nickTxt);
+
+        if (isSelf) {
+          const selfTag = document.createElement('span');
+          selfTag.className = 'lb-self-tag';
+          selfTag.textContent = 'SEN';
+          nickWrap.appendChild(selfTag);
+        }
+
+        const scoreEl = document.createElement('span');
+        scoreEl.className = 'lb-score';
+        scoreEl.textContent = Math.floor(entry.score || 0).toLocaleString('tr-TR');
+
+        row.appendChild(rankEl);
+        row.appendChild(nickWrap);
+        row.appendChild(scoreEl);
+        listEl.appendChild(row);
+      });
+
+      if (isGo && this.goLbFooter) {
+        if (!selfFound && selfNick && lastRunScore > 0) {
+          this.goLbFooter.textContent = `👤 ${selfNick} • Bu tur: ${Math.floor(lastRunScore).toLocaleString('tr-TR')} puan (Top 10 dışı)`;
+          this.goLbFooter.classList.remove('hidden');
+        } else {
+          this.goLbFooter.classList.add('hidden');
+        }
+      }
     }
 
     setHighBeamFlashing(isOn) {
@@ -310,6 +516,7 @@
       if (state === 'gameover') {
         this.goTitle.textContent = info.isNewRecord ? 'YENİ REKOR! 🏆' : 'KAZA YAPTIN! 💥';
         this.goRecordBadge.classList.toggle('hidden', !info.isNewRecord);
+        if (this.goPlayerNick && info.nickname) this.goPlayerNick.textContent = info.nickname;
         this.goScore.textContent = Math.floor(info.score || 0).toLocaleString('tr-TR');
         this.goHigh.textContent = Math.floor(info.highScore || 0).toLocaleString('tr-TR');
         this.goMisses.textContent = `${info.nearMisses || 0} Makas (x${info.maxCombo || 1})`;

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Cadde City — Aksaray Fiat Egea HD 3D Sürüş</title>
-  <link rel="stylesheet" href="styles/main.css">
+  <link rel="stylesheet" href="styles/main.css?v=3">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/three@0.128.0/build/three.min.js';document.head.appendChild(s);"></script>
 </head>
 <body>
@@ -13,8 +13,12 @@
 
   <!-- Minimal Modern Sürüş HUD -->
   <div id="game-hud" class="hidden">
-    <!-- Sol Üst: Skor, High Score, Mesafe, Canlar -->
+    <!-- Sol Üst: Sürücü Adı, Skor, High Score, Mesafe, Canlar -->
     <div id="hud-stats" class="glass-card">
+      <div class="hud-driver-row">
+        <span class="driver-dot"></span>
+        <span id="hud-player-nick">SÜRÜCÜ</span>
+      </div>
       <div class="score-row">
         <span class="score-label">SKOR</span>
         <span id="hud-score">0</span>
@@ -149,48 +153,82 @@
   <div id="gf-bubble" class="speech-bubble"></div>
   <div id="rage-bubble" class="speech-bubble"></div>
 
-  <!-- Başlangıç Ekranı -->
+  <!-- Başlangıç Ekranı & Nickname + Global Skor Tablosu -->
   <div id="start-screen" class="modal-backdrop">
-    <div class="modal-card">
-      <div class="fiat-pill">AKSARAY CADDE • FIAT EGEA HD 3D</div>
-      <h1>Aksaray Bulvar Sürüşü</h1>
-      <p class="modal-sub">
-        Vites ve devire duyarlı dinamik motor sesi, Aksaray navigasyon haritası, yerel cadde mekanları, <b>Selektör [F]</b>, <b>Sigara Nefesi [X]</b>, <b>Laf Atma [L]</b> ve <b>Yakın Geçiş (Makas)</b> komboları!
-      </p>
+    <div class="modal-card modal-wide">
+      <div class="modal-split">
+        <div class="modal-main-col">
+          <div class="fiat-pill">AKSARAY CADDE • FIAT EGEA HD 3D</div>
+          <h1>Aksaray Bulvar Sürüşü</h1>
+          <p class="modal-sub">
+            Vitese duyarlı dinamik motor sesi, Aksaray navigasyonu, <b>Selektör [F]</b>, <b>Sigara [X]</b>, <b>Laf At [L]</b> ve <b>Yakın Geçiş</b> komboları!
+          </p>
 
-      <div class="high-trophy-bar">
-        🏆 En Yüksek Skor: <span id="start-high-score">0</span>
-      </div>
+          <div class="high-trophy-bar">
+            🏆 Kişisel Rekorun: <span id="start-high-score">0</span>
+          </div>
 
-      <div class="mode-picker">
-        <button class="mode-opt active" data-mode="overtake">
-          <b>🏁 Sollama Yarışı</b>
-          <span>3 can, artan zorluk, makas komboları &amp; rekor</span>
-        </button>
-        <button class="mode-opt" data-mode="freeroam">
-          <b>🌆 Serbest Cadde</b>
-          <span>Sınırsız keyif sürüşü, kaza bitirmez</span>
-        </button>
-      </div>
+          <div class="nick-box" id="nick-box">
+            <div class="nick-head">
+              <label for="nickname-input">👤 SÜRÜCÜ TAKMA ADI (NİCKNAME)</label>
+              <span id="nickname-count">0/15</span>
+            </div>
+            <input
+              type="text"
+              id="nickname-input"
+              maxlength="15"
+              autocomplete="nickname"
+              spellcheck="false"
+              placeholder="Takma adını yaz (örn: Aksaray68)"
+            >
+            <div id="nickname-hint" class="nick-hint">Başlamak için 2–15 karakterlik bir takma ad gir.</div>
+          </div>
 
-      <div class="cam-picker">
-        <button class="hud-btn active" data-start-cam="ideal">🎥 1. Şahıs Kokpit</button>
-        <button class="hud-btn" data-start-cam="chase">🚗 3. Şahıs Takip</button>
-      </div>
+          <div class="mode-picker">
+            <button class="mode-opt active" data-mode="overtake">
+              <b>🏁 Sollama Yarışı</b>
+              <span>3 can, artan zorluk, makas komboları &amp; rekor</span>
+            </button>
+            <button class="mode-opt" data-mode="freeroam">
+              <b>🌆 Serbest Cadde</b>
+              <span>Sınırsız keyif sürüşü, kaza bitirmez</span>
+            </button>
+          </div>
 
-      <div class="keys-grid">
-        <div><b>W / S / A / D veya Oklar:</b> Sürüş</div>
-        <div><b>Space / Shift:</b> ⚡ Nitro Boost</div>
-        <div><b>F:</b> 💡 Selektör (Uzun Far Çak)</div>
-        <div><b>X:</b> 🚬 Sigaradan Nefes Çek</div>
-        <div><b>L:</b> 😉 Kaldırıma Laf At</div>
-        <div><b>B / C:</b> Kamera / Ortala</div>
-        <div><b>Esc / R:</b> Duraklat / Hızlı Restart</div>
-        <div><b>H / K / M / J-G:</b> Korna / Klima / Vites</div>
-      </div>
+          <div class="cam-picker">
+            <button class="hud-btn active" data-start-cam="ideal">🎥 1. Şahıs Kokpit</button>
+            <button class="hud-btn" data-start-cam="chase">🚗 3. Şahıs Takip</button>
+          </div>
 
-      <div class="modal-actions">
-        <button class="btn-primary" id="start-btn">🚗 Sürüşe Başla</button>
+          <div class="keys-grid">
+            <div><b>W/S/A/D veya Oklar:</b> Sürüş</div>
+            <div><b>Space / Shift:</b> ⚡ Nitro Boost</div>
+            <div><b>F / X / L:</b> Selektör / Sigara / Laf At</div>
+            <div><b>B / C / Esc / R:</b> Kamera / Pause / Restart</div>
+          </div>
+
+          <div class="modal-actions">
+            <button class="btn-primary" id="start-btn" disabled>🚗 Oyuna Başla</button>
+          </div>
+        </div>
+
+        <div class="modal-lb-col">
+          <div class="lb-panel">
+            <div class="lb-header">
+              <div class="lb-title">🏆 GLOBAL TOP 10</div>
+              <div class="lb-header-right">
+                <span class="lb-source-badge loading" id="start-lb-badge">⏳ YÜKLENİYOR</span>
+                <button class="lb-refresh-btn" id="start-lb-refresh" title="Skor Tablosunu Yenile">↻</button>
+              </div>
+            </div>
+            <div class="lb-cols">
+              <span>#</span>
+              <span>SÜRÜCÜ</span>
+              <span>SKOR</span>
+            </div>
+            <div id="start-lb-list" class="lb-list"></div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -225,48 +263,71 @@
     </div>
   </div>
 
-  <!-- Oyun Sonu (Game Over) Ekranı -->
+  <!-- Oyun Sonu (Game Over) Ekranı & Güncel Skor Tablosu -->
   <div id="gameover-screen" class="modal-backdrop hidden">
-    <div class="modal-card" style="max-width:460px;">
-      <div class="record-badge hidden" id="go-record-badge">🎉 YENİ EN YÜKSEK SKOR!</div>
-      <h2 id="go-title">KAZA YAPTIN! 💥</h2>
-      <div class="stats-grid">
-        <div class="stat-box">
-          <div class="lbl">Final Skor</div>
-          <div class="val gold" id="go-score">0</div>
+    <div class="modal-card modal-wide-go">
+      <div class="modal-split-go">
+        <div class="modal-main-col">
+          <div class="record-badge hidden" id="go-record-badge">🎉 YENİ EN YÜKSEK SKOR!</div>
+          <h2 id="go-title">KAZA YAPTIN! 💥</h2>
+          <div class="go-driver-pill">👤 <span id="go-player-nick">Sürücü</span></div>
+          <div class="stats-grid">
+            <div class="stat-box">
+              <div class="lbl">Final Skor</div>
+              <div class="val gold" id="go-score">0</div>
+            </div>
+            <div class="stat-box">
+              <div class="lbl">En Yüksek Skor</div>
+              <div class="val" id="go-high">0</div>
+            </div>
+            <div class="stat-box">
+              <div class="lbl">Yakın Geçiş &amp; Kombo</div>
+              <div class="val" id="go-misses">0</div>
+            </div>
+            <div class="stat-box">
+              <div class="lbl">Maks. Hız &amp; Mesafe</div>
+              <div class="val" id="go-max-speed">0 km/h</div>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button class="btn-primary" id="go-restart-btn">🔄 Hızlı Tekrar Başla [R]</button>
+            <button class="btn-secondary" id="go-menu-btn">🏠 Ana Menü</button>
+          </div>
         </div>
-        <div class="stat-box">
-          <div class="lbl">En Yüksek Skor</div>
-          <div class="val" id="go-high">0</div>
+
+        <div class="modal-lb-col">
+          <div class="lb-panel">
+            <div class="lb-header">
+              <div class="lb-title">🏆 GLOBAL TOP 10</div>
+              <span class="lb-source-badge loading" id="go-lb-badge">⏳ KAYDEDİLİYOR</span>
+            </div>
+            <div class="lb-status-line" id="go-lb-status">Skorun tabloya işleniyor...</div>
+            <div class="lb-cols">
+              <span>#</span>
+              <span>SÜRÜCÜ</span>
+              <span>SKOR</span>
+            </div>
+            <div id="go-lb-list" class="lb-list"></div>
+            <div id="go-lb-footer" class="lb-footer hidden"></div>
+          </div>
         </div>
-        <div class="stat-box">
-          <div class="lbl">Yakın Geçiş &amp; Kombo</div>
-          <div class="val" id="go-misses">0</div>
-        </div>
-        <div class="stat-box">
-          <div class="lbl">Maks. Hız &amp; Mesafe</div>
-          <div class="val" id="go-max-speed">0 km/h</div>
-        </div>
-      </div>
-      <div class="modal-actions">
-        <button class="btn-primary" id="go-restart-btn">🔄 Hızlı Tekrar Başla [R]</button>
-        <button class="btn-secondary" id="go-menu-btn">🏠 Ana Menü</button>
       </div>
     </div>
   </div>
 
   <!-- Modüler Scriptler (file:// ve http:// uyumlu) -->
-  <script defer src="src/data/embeddedSong.js"></script>
-  <script defer src="src/config.js"></script>
-  <script defer src="src/storage.js"></script>
-  <script defer src="src/audio.js"></script>
-  <script defer src="src/textures.js"></script>
-  <script defer src="src/world.js"></script>
-  <script defer src="src/playerCar.js"></script>
-  <script defer src="src/traffic.js"></script>
-  <script defer src="src/minimap.js"></script>
-  <script defer src="src/fx.js"></script>
-  <script defer src="src/ui.js"></script>
-  <script defer src="src/main.js"></script>
+  <script defer src="src/data/embeddedSong.js?v=3"></script>
+  <script defer src="src/config.js?v=3"></script>
+  <script defer src="src/storage.js?v=3"></script>
+  <script defer src="src/leaderboard.js?v=3"></script>
+  <script defer src="src/audio.js?v=3"></script>
+  <script defer src="src/textures.js?v=3"></script>
+  <script defer src="src/world.js?v=3"></script>
+  <script defer src="src/playerCar.js?v=3"></script>
+  <script defer src="src/traffic.js?v=3"></script>
+  <script defer src="src/minimap.js?v=3"></script>
+  <script defer src="src/fx.js?v=3"></script>
+  <script defer src="src/ui.js?v=3"></script>
+  <script defer src="src/main.js?v=3"></script>
 </body>
 </html>

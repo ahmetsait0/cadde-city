@@ -100,6 +100,7 @@
     const playerCar = new CC.PlayerCar(scene, texFactory);
     const traffic = new CC.TrafficManager(scene, texFactory);
     const fx = new CC.FxOverlay(fxCanvas);
+    const leaderboard = new CC.LeaderboardClient(store);
 
     const audio = new CC.DeepAudioEngine({
       masterVol: store.get('masterVol') / 100,
@@ -603,7 +604,30 @@
       traffic.reset(1);
     }
 
+    function getActiveNickname() {
+      const fromInput = ui.getNicknameInputValue();
+      const check = CC.LeaderboardClient.validateNickname(fromInput || store.get('nickname') || '');
+      return check.valid ? check.value : '';
+    }
+
+    function refreshStartLeaderboard() {
+      ui.setLeaderboardLoading('start', 'Skor tablosu yükleniyor...');
+      const activeNick = getActiveNickname();
+      leaderboard.fetchTop(10).then(res => {
+        ui.renderLeaderboard('start', res, activeNick);
+      });
+    }
+
     function startGame() {
+      const nickCheck = ui.syncNickname(ui.getNicknameInputValue(), false);
+      if (!nickCheck.valid) {
+        ui.nudgeNicknameError(nickCheck.error);
+        return;
+      }
+      store.set('nickname', nickCheck.value);
+      ui.syncNickname(nickCheck.value, true);
+      ui.blurNicknameInput();
+
       audio.init();
       audio.resume();
       audio.attachMediaElement(htmlAudio);
@@ -618,8 +642,8 @@
       scheduleSafe(() => { if (gameState === 'playing') audio.playEngineStartup(); }, 180);
 
       const modeLabel = run.mode === 'overtake'
-        ? '🏁 Aksaray Sollama! Selektör [F], Sigara [X], Laf At [L]!'
-        : '🌆 Aksaray Serbest Cadde — Keyifli Sürüşler!';
+        ? `🏁 İyi sürüşler ${nickCheck.value}! Selektör [F], Sigara [X], Laf At [L]!`
+        : `🌆 Hoş geldin ${nickCheck.value} — Aksaray Serbest Cadde!`;
       ui.showToast(modeLabel, 2600);
 
       scheduleSafe(() => {
@@ -660,6 +684,10 @@
     }
 
     function returnToMenu() {
+      const prevMode = run.mode;
+      const prevScore = Math.floor(run.score);
+      const activeNick = getActiveNickname();
+
       persistBestProgress();
       clearScheduled();
       releaseCarHorn();
@@ -668,6 +696,15 @@
       car.speed = 0;
       car.nitroActive = false;
       ui.setScreenState('menu', { highScore: store.get('highScore') });
+
+      if (prevMode === 'freeroam' && prevScore > 0 && activeNick) {
+        ui.setLeaderboardLoading('start', 'Skor güncelleniyor...');
+        leaderboard.submitScore(activeNick, prevScore, 10).then(res => {
+          ui.renderLeaderboard('start', res, activeNick);
+        });
+      } else {
+        refreshStartLeaderboard();
+      }
     }
 
     function triggerGameOver() {
@@ -676,18 +713,28 @@
       keys.w = keys.s = keys.a = keys.d = keys.nitro = false;
       car.nitroActive = false;
 
+      const finalScore = Math.floor(run.score);
+      const activeNick = getActiveNickname() || 'Sürücü';
       const isNewRecord = persistBestProgress();
 
       scheduleSafe(() => {
         audio.setPaused(true);
         ui.setScreenState('gameover', {
           isNewRecord,
-          score: run.score,
+          nickname: activeNick,
+          score: finalScore,
           highScore: store.get('highScore'),
           nearMisses: run.nearMisses,
           maxCombo: run.maxCombo,
           maxSpeed: run.maxSpeed,
           trip: car.trip
+        });
+
+        ui.setLeaderboardLoading('gameover', 'Skorun tabloya kaydediliyor...');
+        leaderboard.submitScore(activeNick, finalScore, 10).then(res => {
+          if (gameState === 'gameover') {
+            ui.renderLeaderboard('gameover', res, activeNick, finalScore);
+          }
         });
       }, 480);
     }
@@ -696,6 +743,19 @@
     const ui = new CC.UIManager({
       onSelectMode: (m) => { run.mode = m; store.set('gameMode', m); },
       onSelectCamera: (c) => setCameraMode(c, false),
+      onNicknameInput: (val) => {
+        const res = ui.syncNickname(val, false);
+        if (res.valid) store.set('nickname', res.value);
+      },
+      onNicknameCommit: (val) => {
+        const res = ui.syncNickname(val, true);
+        if (res.valid) {
+          store.set('nickname', res.value);
+          // Re-highlight player's row on start leaderboard immediately when nickname changes
+          leaderboard.fetchTop(10).then(lb => ui.renderLeaderboard('start', lb, res.value));
+        }
+      },
+      onRefreshLeaderboard: refreshStartLeaderboard,
       onStartGame: startGame,
       onTogglePause: togglePause,
       onRestart: restartGame,
@@ -766,8 +826,12 @@
     }
     window.addEventListener('resize', resizeAll);
 
-    // Apply persisted preferences
+    // Apply persisted preferences & load initial Top 10 Global/Local Leaderboard
     ui.syncInitialSettings(store);
+    refreshStartLeaderboard();
+    if (!store.get('nickname')) {
+      setTimeout(() => { if (gameState === 'menu') ui.focusNicknameInput(); }, 120);
+    }
     setCameraMode(camViewMode, false);
     applyWeather(weatherMode, false);
     playerCar.updateAcScreen(0);
@@ -854,6 +918,15 @@
 
     window.addEventListener('keydown', e => {
       const code = e.code;
+      const activeTag = document.activeElement && document.activeElement.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
+        if (code === 'Enter' && !e.repeat && gameState === 'menu') {
+          e.preventDefault();
+          startGame();
+        }
+        return;
+      }
+
       if (code === 'Space' || code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight') {
         e.preventDefault();
       }

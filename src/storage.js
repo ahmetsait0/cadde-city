@@ -15,12 +15,14 @@
     gameMode: 'overtake', // 'overtake' | 'freeroam'
     weatherMode: 'sunny',
     manualMode: false,
-    mouseLook: true
+    mouseLook: true,
+    nickname: '',
+    localLeaderboard: []
   };
 
   class StorageManager {
     constructor() {
-      this.data = Object.assign({}, DEFAULTS);
+      this.data = Object.assign({}, DEFAULTS, { localLeaderboard: [] });
       this.load();
     }
 
@@ -31,7 +33,18 @@
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
           for (const k of Object.keys(DEFAULTS)) {
-            if (parsed[k] !== undefined && typeof parsed[k] === typeof DEFAULTS[k]) {
+            if (k === 'localLeaderboard') {
+              if (Array.isArray(parsed.localLeaderboard)) {
+                this.data.localLeaderboard = parsed.localLeaderboard
+                  .filter(item => item && typeof item.nickname === 'string' && Number.isFinite(Number(item.score)) && Number(item.score) > 0)
+                  .map(item => ({
+                    nickname: item.nickname.slice(0, 15),
+                    score: Math.floor(Number(item.score))
+                  }))
+                  .sort((a, b) => b.score - a.score)
+                  .slice(0, 15);
+              }
+            } else if (parsed[k] !== undefined && typeof parsed[k] === typeof DEFAULTS[k]) {
               this.data[k] = parsed[k];
             }
           }
@@ -56,6 +69,46 @@
     set(key, val) {
       this.data[key] = val;
       this.save();
+    }
+
+    // Mirrors Redis `ZADD leaderboard GT score nickname` locally for seamless offline fallback
+    saveLocalScore(nickname, rawScore) {
+      const nick = String(nickname || '').trim().slice(0, 15);
+      const score = Math.floor(Number(rawScore) || 0);
+      if (nick.length < 2 || score <= 0) return false;
+
+      const list = Array.isArray(this.data.localLeaderboard) ? this.data.localLeaderboard : [];
+      const existing = list.find(e => e.nickname === nick);
+      let updated = false;
+
+      if (existing) {
+        if (score > existing.score) {
+          existing.score = score;
+          updated = true;
+        }
+      } else {
+        list.push({ nickname: nick, score });
+        updated = true;
+      }
+
+      list.sort((a, b) => b.score - a.score);
+      this.data.localLeaderboard = list.slice(0, 15);
+      this.save();
+      return updated;
+    }
+
+    getLocalLeaderboard(limit = 10) {
+      let list = Array.isArray(this.data.localLeaderboard) ? this.data.localLeaderboard.slice() : [];
+      // Seed from legacy personal highScore if user already played before leaderboard was added
+      if (list.length === 0 && this.data.highScore > 0 && this.data.nickname && this.data.nickname.length >= 2) {
+        list.push({ nickname: this.data.nickname, score: Math.floor(this.data.highScore) });
+      }
+      list.sort((a, b) => b.score - a.score);
+      return list.slice(0, limit).map((item, idx) => ({
+        rank: idx + 1,
+        nickname: item.nickname,
+        score: Math.floor(item.score)
+      }));
     }
 
     recordRun(stats) {
