@@ -1970,7 +1970,6 @@ body.is-mobile-device.is-portrait-lock .rotate-card {
   max-width: 270px;
 }
 
-
 /* ==================== CADDE CITY v2: GARAGE, MISSIONS, POLICE, WRONG-WAY, DAILY LB & BADGES ==================== */
 .cash-pill {
   color: #4ade80;
@@ -2426,4 +2425,43 @@ body.is-mobile-device #police-hud {
 }
 @media (max-width: 680px) {
   .garage-cars-grid, .mod-grid, .badges-grid { grid-template-columns: 1fr; }
+}
+
+/* Spotify player in the Araç drawer */
+.spotify-embed {
+  min-height: 152px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.25);
+}
+.spotify-embed iframe {
+  display: block;
+  border: 0;
+  border-radius: 12px;
+}
+.spotify-url-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.spotify-url-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(15, 23, 42, 0.6);
+  color: #f1f5f9;
+  font-size: 12px;
+}
+.spotify-url-row .hud-btn {
+  flex: none;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+.spotify-status {
+  margin-top: 6px;
+  font-size: 11px;
+  color: rgba(226, 232, 240, 0.7);
+  line-height: 1.35;
 }

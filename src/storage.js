@@ -24,6 +24,7 @@
     mouseLook: true,
     graphicsQuality: 'auto', // 'auto' | 'low' | 'high'
     nickname: '',
+    spotifyUri: '',
     localLeaderboard: [],
     localDailyLeaderboard: { date: '', entries: [] },
     // Garage, Economy & Customization
