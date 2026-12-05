@@ -300,6 +300,11 @@ body.radio-hover, body.radio-hover * { cursor: pointer !important; }
   background: linear-gradient(135deg, #475569, #1e293b);
   border-color: #cbd5e1;
 }
+.hud-btn.monster-btn {
+  background: linear-gradient(135deg, #e2e8f0, #64748b);
+  border-color: #f8fafc;
+  color: #0f172a;
+}
 .hud-btn.smoke-btn.puffing {
   background: linear-gradient(135deg, #ea580c, #9a3412);
   border-color: #fdba74;
@@ -1208,6 +1213,10 @@ body.is-mobile-device .touch-sec-btn {
 body.is-mobile-device .touch-sec-btn.smoke {
   background: rgba(71, 85, 105, 0.54);
   border-color: rgba(203, 213, 225, 0.68);
+}
+body.is-mobile-device .touch-sec-btn.monster {
+  background: rgba(226, 232, 240, 0.50);
+  border-color: rgba(248, 250, 252, 0.80);
 }
 body.is-mobile-device .touch-sec-btn.horn {
   background: rgba(217, 119, 6, 0.54);
