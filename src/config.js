@@ -243,6 +243,13 @@
       'Rüzgar sesi uçak gibi, yavaşla biraz aşkım! 💨💓'
     ],
 
+    GF_DRINK_REACT: [
+      'Aşkım bir yudum da bana ver o Monster\'dan! 🥤💕',
+      'Yine mi Monster? Kalbin pır pır edecek aşkım! 😅',
+      'Beyaz Monster mı o? Zevkine hayran kaldım 😏🤍',
+      'Gözünü yoldan ayırma, içerken bile! 🙄🚗'
+    ],
+
     GF_SMOKE_REACT: [
       'Aşkım dumanı camdan dışarı üfle parfümüm gitti! 💨😤',
       'Of bütün araba duman oldu, aç şu klimayı! 🚬😅',
