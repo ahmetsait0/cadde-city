@@ -9,7 +9,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="manifest" href="manifest.json">
   <title>Cadde City — Aksaray Fiat Egea HD 3D Sürüş</title>
-  <link rel="stylesheet" href="styles/main.css?v=7">
+  <link rel="stylesheet" href="styles/main.css?v=8">
   <script src="lib/three.min.js?v=128" onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';document.head.appendChild(s);"></script>
   <script src="lib/GLTFLoader.js?v=128" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js';document.head.appendChild(s);"></script>
 </head>
@@ -31,16 +31,41 @@
       </div>
       <div class="meta-row">
         <span class="high-pill">🏆 <span id="hud-high">0</span></span>
+        <span class="cash-pill">₺ <span id="hud-cash">0</span></span>
         <span id="hud-dist">0.00 km</span>
         <span class="level-badge" id="hud-level">SVY 1</span>
       </div>
       <div id="hud-lives"></div>
     </div>
 
-    <!-- Orta Üst: Dinamik Kombo Sayacı -->
-    <div id="combo-wrap" class="glass-card">
-      <div id="combo-val">x2 KOMBO</div>
-      <div class="combo-bar"><div id="combo-bar-fill"></div></div>
+    <!-- Sol Orta Üst: Canlı Dinamik Mini Görev Kartı -->
+    <div id="mission-card" class="glass-card hidden">
+      <div class="mission-head">
+        <span id="mission-title">🎯 Görev</span>
+        <span id="mission-prog-txt">0/5</span>
+      </div>
+      <div class="mission-bar"><div id="mission-bar-fill"></div></div>
+    </div>
+
+    <!-- Orta Üst: Dinamik Kombo + Ters Şerit + Polis Takibi -->
+    <div id="center-alerts">
+      <div id="combo-wrap" class="glass-card">
+        <div id="combo-val">x2 KOMBO</div>
+        <div class="combo-bar"><div id="combo-bar-fill"></div></div>
+      </div>
+      <div id="wrongway-badge" class="glass-card hidden">
+        <span class="ww-icon">⚡</span>
+        <span id="wrongway-text">TERS ŞERİT x2.0</span>
+        <span id="wrongway-dist">0m</span>
+      </div>
+      <div id="police-hud" class="glass-card hidden">
+        <div class="police-head">
+          <span class="police-siren-dot red"></span>
+          <span>🚨 POLİS TAKİBİ — KAÇ!</span>
+          <span class="police-siren-dot blue"></span>
+        </div>
+        <div class="police-bar"><div id="police-bar-fill"></div></div>
+      </div>
     </div>
 
     <!-- Sağ Üst: Hızlı Eylem Çubuğu -->
@@ -109,12 +134,14 @@
       </div>
 
       <div class="drawer-section">
-        <div class="drawer-section-title">Kasetçalar</div>
+        <div class="drawer-section-title">Kasetçalar &amp; Kendi Müziğin</div>
         <div class="drawer-row">
           <button class="hud-btn" id="tape-eject-btn">⏏ Tak/Çıkar<span class="kbd-hint"> [T]</span></button>
           <button class="hud-btn" id="tape-play-btn">⏯ Çal/Dur<span class="kbd-hint"> [O]</span></button>
           <button class="hud-btn" id="tape-next-btn">⏭<span class="kbd-hint"> [N]</span></button>
         </div>
+        <button class="hud-btn mp3-upload-btn" id="tape-upload-btn" style="width:100%;margin-top:6px;">📼 Kendi MP3'ünü Tak (veya Sürükle)</button>
+        <input type="file" id="tape-file-input" accept="audio/*,.mp3,.wav,.ogg,.m4a" multiple hidden>
       </div>
 
       <div class="drawer-section">
@@ -187,8 +214,16 @@
     </div>
   </div>
 
-  <!-- Bildirimler & Konuşma Balonları -->
+  <!-- Bildirimler, Başarım Rozeti & Konuşma Balonları -->
   <div id="toast"></div>
+  <div id="badge-popup" class="hidden">
+    <span class="badge-pop-icon" id="badge-pop-icon">🏆</span>
+    <div class="badge-pop-body">
+      <div class="badge-pop-kicker">ROZET AÇILDI!</div>
+      <div class="badge-pop-name" id="badge-pop-name">Jilet Makasçı</div>
+      <div class="badge-pop-sub" id="badge-pop-sub">+300 ₺</div>
+    </div>
+  </div>
   <div id="gf-bubble" class="speech-bubble"></div>
   <div id="rage-bubble" class="speech-bubble"></div>
 
@@ -204,7 +239,11 @@
           </p>
 
           <div class="high-trophy-bar">
-            🏆 Kişisel Rekorun: <span id="start-high-score">0</span>
+            <span>🏆 Rekor: <b id="start-high-score">0</b></span>
+            <span class="bar-sep">•</span>
+            <span>💰 Cüzdan: <b id="start-cash" class="cash-val">500 ₺</b></span>
+            <span class="bar-sep">•</span>
+            <span>🏅 <b id="start-badges-count">0/10</b></span>
           </div>
 
           <div class="nick-box" id="nick-box">
@@ -246,19 +285,27 @@
             <div><b>B / C / Esc / R:</b> Kamera / Pause / Restart</div>
           </div>
 
-          <div class="modal-actions">
+          <div class="modal-actions start-actions-grid">
             <button class="btn-primary" id="start-btn" disabled>🚗 Oyuna Başla</button>
+            <div class="start-sub-actions">
+              <button class="btn-secondary" id="open-garage-btn">🔧 Garaj &amp; Modifiye</button>
+              <button class="btn-secondary" id="open-badges-btn">🏅 Rozetler</button>
+            </div>
           </div>
         </div>
 
         <div class="modal-lb-col">
           <div class="lb-panel">
             <div class="lb-header">
-              <div class="lb-title">🏆 GLOBAL TOP 10</div>
+              <div class="lb-title" id="start-lb-title">🏆 GLOBAL TOP 10</div>
               <div class="lb-header-right">
                 <span class="lb-source-badge loading" id="start-lb-badge">⏳ YÜKLENİYOR</span>
                 <button class="lb-refresh-btn" id="start-lb-refresh" title="Skor Tablosunu Yenile">↻</button>
               </div>
+            </div>
+            <div class="lb-scope-tabs" role="tablist">
+              <button class="lb-scope-btn active" data-lb-target="start" data-lb-scope="all">🌍 Tüm Zamanlar</button>
+              <button class="lb-scope-btn" data-lb-target="start" data-lb-scope="daily">📅 Günlük Rekor</button>
             </div>
             <div class="lb-cols">
               <span>#</span>
@@ -340,15 +387,22 @@
           </div>
           <div class="modal-actions">
             <button class="btn-primary" id="go-restart-btn">🔄 Hızlı Tekrar Başla<span class="kbd-hint"> [R]</span></button>
-            <button class="btn-secondary" id="go-menu-btn">🏠 Ana Menü</button>
+            <div class="start-sub-actions">
+              <button class="btn-secondary" id="go-garage-btn">🔧 Garaj</button>
+              <button class="btn-secondary" id="go-menu-btn">🏠 Ana Menü</button>
+            </div>
           </div>
         </div>
 
         <div class="modal-lb-col">
           <div class="lb-panel">
             <div class="lb-header">
-              <div class="lb-title">🏆 GLOBAL TOP 10</div>
+              <div class="lb-title" id="go-lb-title">🏆 GLOBAL TOP 10</div>
               <span class="lb-source-badge loading" id="go-lb-badge">⏳ KAYDEDİLİYOR</span>
+            </div>
+            <div class="lb-scope-tabs" role="tablist">
+              <button class="lb-scope-btn active" data-lb-target="gameover" data-lb-scope="all">🌍 Tüm Zamanlar</button>
+              <button class="lb-scope-btn" data-lb-target="gameover" data-lb-scope="daily">📅 Günlük Rekor</button>
             </div>
             <div class="lb-status-line" id="go-lb-status">Skorun tabloya işleniyor...</div>
             <div class="lb-cols">
@@ -360,6 +414,71 @@
             <div id="go-lb-footer" class="lb-footer hidden"></div>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Garaj, Modifiye & Başarım Rozetleri Modalı -->
+  <div id="garage-modal" class="modal-backdrop hidden">
+    <div class="modal-card garage-card">
+      <div class="garage-top">
+        <div>
+          <div class="fiat-pill">AKSARAY CADDE GARAJ &amp; MODİFİYE</div>
+          <h2 class="garage-heading">🔧 Garaj, Modifiye &amp; Rozetler</h2>
+        </div>
+        <div class="garage-top-right">
+          <div class="garage-cash-badge">💰 <span id="garage-cash">500</span> ₺</div>
+          <button class="hud-btn" id="garage-close-btn">✕ Kapat</button>
+        </div>
+      </div>
+
+      <div class="garage-tabs" role="tablist">
+        <button class="garage-tab active" data-garage-tab="cars">🚗 Araçlar</button>
+        <button class="garage-tab" data-garage-tab="mods">🔧 Modifiye</button>
+        <button class="garage-tab" data-garage-tab="badges">🏅 Rozetler (<span id="garage-badges-count">0/10</span>)</button>
+      </div>
+
+      <!-- Sekme 1: Araç Seçimi -->
+      <div class="garage-pane" id="garage-pane-cars">
+        <div id="garage-cars-grid" class="garage-cars-grid"></div>
+      </div>
+
+      <!-- Sekme 2: Modifiye (Boya, Plaka, LED, Tesbih, Jant, Pop-Bang) -->
+      <div class="garage-pane hidden" id="garage-pane-mods">
+        <div class="mod-grid">
+          <div class="mod-box">
+            <div class="mod-label">🎨 Boya Rengi</div>
+            <div id="mod-paint-list" class="swatch-row"></div>
+          </div>
+          <div class="mod-box">
+            <div class="mod-label">✨ Kabin Ambiyans LED (RGB)</div>
+            <div id="mod-led-list" class="swatch-row"></div>
+          </div>
+          <div class="mod-box">
+            <div class="mod-label">📿 Dikiz Tesbih Rengi</div>
+            <div id="mod-tesbih-list" class="swatch-row"></div>
+          </div>
+          <div class="mod-box">
+            <div class="mod-label">🛞 Jant Stili (3. Şahıs)</div>
+            <div id="mod-rim-list" class="chip-row"></div>
+          </div>
+          <div class="mod-box">
+            <div class="mod-label">🪪 Özel 68 Plaka</div>
+            <div class="plate-editor-row">
+              <div class="tr-plate-preview"><span class="tr-blue">TR</span><input type="text" id="garage-plate-input" maxlength="11" value="68 AKS 068" spellcheck="false"></div>
+              <button class="hud-btn active" id="garage-plate-save">Kaydet</button>
+            </div>
+          </div>
+          <div class="mod-box">
+            <div class="mod-label">🔥 Egzoz Pop-Bang (Vites Düşürme Patlatma)</div>
+            <button class="hud-btn" id="mod-popbang-btn" style="width:100%;">🔒 Aç — 1.200 ₺</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sekme 3: Başarım Rozetleri -->
+      <div class="garage-pane hidden" id="garage-pane-badges">
+        <div id="garage-badges-grid" class="badges-grid"></div>
       </div>
     </div>
   </div>
@@ -396,17 +515,17 @@
 
   <!-- Modüler Scriptler (file:// ve http:// uyumlu) -->
   <script defer src="src/data/embeddedSong.js?v=4"></script>
-  <script defer src="src/config.js?v=5"></script>
-  <script defer src="src/storage.js?v=5"></script>
-  <script defer src="src/leaderboard.js?v=4"></script>
-  <script defer src="src/audio.js?v=4"></script>
-  <script defer src="src/textures.js?v=16"></script>
-  <script defer src="src/world.js?v=15"></script>
-  <script defer src="src/playerCar.js?v=20"></script>
-  <script defer src="src/traffic.js?v=5"></script>
+  <script defer src="src/config.js?v=6"></script>
+  <script defer src="src/storage.js?v=6"></script>
+  <script defer src="src/leaderboard.js?v=5"></script>
+  <script defer src="src/audio.js?v=5"></script>
+  <script defer src="src/textures.js?v=17"></script>
+  <script defer src="src/world.js?v=16"></script>
+  <script defer src="src/playerCar.js?v=21"></script>
+  <script defer src="src/traffic.js?v=6"></script>
   <script defer src="src/minimap.js?v=5"></script>
-  <script defer src="src/fx.js?v=6"></script>
-  <script defer src="src/ui.js?v=6"></script>
-  <script defer src="src/main.js?v=17"></script>
+  <script defer src="src/fx.js?v=7"></script>
+  <script defer src="src/ui.js?v=7"></script>
+  <script defer src="src/main.js?v=18"></script>
 </body>
 </html>

@@ -3,6 +3,12 @@
 
   const STORAGE_KEY = 'caddeCity_egea_v2';
 
+  function getTodayKey() {
+    // Turkey UTC+3 daily date bucket so local & online daily leaderboards align
+    const trMs = Date.now() + 3 * 3600 * 1000;
+    return new Date(trMs).toISOString().slice(0, 10);
+  }
+
   const DEFAULTS = {
     highScore: 0,
     bestCombo: 0,
@@ -18,12 +24,58 @@
     mouseLook: true,
     graphicsQuality: 'auto', // 'auto' | 'low' | 'high'
     nickname: '',
-    localLeaderboard: []
+    localLeaderboard: [],
+    localDailyLeaderboard: { date: '', entries: [] },
+    // Garage, Economy & Customization
+    cash: 500,
+    carModel: 'egea',
+    ownedCars: ['egea'],
+    paintColor: 'red',
+    ownedPaints: ['red'],
+    ledColor: 'red',
+    ownedLeds: ['red'],
+    tesbihColor: 'amber',
+    ownedTesbihs: ['amber'],
+    rimStyle: 'sport',
+    ownedRims: ['sport'],
+    popBangOwned: false,
+    popBangEnabled: false,
+    plateText: '68 AKS 068',
+    // Progression & Badges
+    achievements: [],
+    totalMissionsDone: 0,
+    totalPoliceEscapes: 0,
+    totalRadarsTriggered: 0
   };
+
+  function cloneDefaults() {
+    return Object.assign({}, DEFAULTS, {
+      localLeaderboard: [],
+      localDailyLeaderboard: { date: getTodayKey(), entries: [] },
+      ownedCars: ['egea'],
+      ownedPaints: ['red'],
+      ownedLeds: ['red'],
+      ownedTesbihs: ['amber'],
+      ownedRims: ['sport'],
+      achievements: []
+    });
+  }
+
+  function sanitizeLbArray(arr) {
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter(item => item && typeof item.nickname === 'string' && Number.isFinite(Number(item.score)) && Number(item.score) > 0)
+      .map(item => ({
+        nickname: item.nickname.slice(0, 15),
+        score: Math.floor(Number(item.score))
+      }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 15);
+  }
 
   class StorageManager {
     constructor() {
-      this.data = Object.assign({}, DEFAULTS, { localLeaderboard: [] });
+      this.data = cloneDefaults();
       this.load();
     }
 
@@ -33,22 +85,38 @@
         if (!raw) return;
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
+          const stringArrays = ['ownedCars', 'ownedPaints', 'ownedLeds', 'ownedTesbihs', 'ownedRims', 'achievements'];
           for (const k of Object.keys(DEFAULTS)) {
             if (k === 'localLeaderboard') {
-              if (Array.isArray(parsed.localLeaderboard)) {
-                this.data.localLeaderboard = parsed.localLeaderboard
-                  .filter(item => item && typeof item.nickname === 'string' && Number.isFinite(Number(item.score)) && Number(item.score) > 0)
-                  .map(item => ({
-                    nickname: item.nickname.slice(0, 15),
-                    score: Math.floor(Number(item.score))
-                  }))
-                  .sort((a, b) => b.score - a.score)
-                  .slice(0, 15);
+              this.data.localLeaderboard = sanitizeLbArray(parsed.localLeaderboard);
+            } else if (k === 'localDailyLeaderboard') {
+              const today = getTodayKey();
+              if (parsed.localDailyLeaderboard && parsed.localDailyLeaderboard.date === today) {
+                this.data.localDailyLeaderboard = {
+                  date: today,
+                  entries: sanitizeLbArray(parsed.localDailyLeaderboard.entries)
+                };
+              } else {
+                this.data.localDailyLeaderboard = { date: today, entries: [] };
+              }
+            } else if (stringArrays.includes(k)) {
+              if (Array.isArray(parsed[k])) {
+                const clean = parsed[k].filter(x => typeof x === 'string');
+                if (clean.length > 0 || k === 'achievements') {
+                  this.data[k] = Array.from(new Set(clean));
+                }
               }
             } else if (parsed[k] !== undefined && typeof parsed[k] === typeof DEFAULTS[k]) {
               this.data[k] = parsed[k];
             }
           }
+          // Guarantee default items are always owned
+          if (!this.data.ownedCars.includes('egea')) this.data.ownedCars.unshift('egea');
+          if (!this.data.ownedPaints.includes('red')) this.data.ownedPaints.unshift('red');
+          if (!this.data.ownedLeds.includes('red')) this.data.ownedLeds.unshift('red');
+          if (!this.data.ownedTesbihs.includes('amber')) this.data.ownedTesbihs.unshift('amber');
+          if (!this.data.ownedRims.includes('sport')) this.data.ownedRims.unshift('sport');
+          if (!Number.isFinite(this.data.cash) || this.data.cash < 0) this.data.cash = 0;
         }
       } catch (e) {
         // localStorage unavailable (private browsing / sandboxed file)
@@ -72,37 +140,99 @@
       this.save();
     }
 
-    // Mirrors Redis `ZADD leaderboard GT score nickname` locally for seamless offline fallback
+    addCash(amount) {
+      const add = Math.floor(Number(amount) || 0);
+      if (add === 0) return this.data.cash;
+      this.data.cash = Math.max(0, Math.floor((this.data.cash || 0) + add));
+      this.save();
+      return this.data.cash;
+    }
+
+    spendCash(amount) {
+      const cost = Math.max(0, Math.floor(Number(amount) || 0));
+      if ((this.data.cash || 0) < cost) return false;
+      this.data.cash = Math.floor(this.data.cash - cost);
+      this.save();
+      return true;
+    }
+
+    hasAchievement(id) {
+      return Array.isArray(this.data.achievements) && this.data.achievements.includes(id);
+    }
+
+    unlockAchievement(id) {
+      if (!id || this.hasAchievement(id)) return false;
+      this.data.achievements.push(id);
+      this.save();
+      return true;
+    }
+
+    addOwnedItem(listKey, itemId) {
+      if (!Array.isArray(this.data[listKey])) this.data[listKey] = [];
+      if (!this.data[listKey].includes(itemId)) {
+        this.data[listKey].push(itemId);
+        this.save();
+      }
+    }
+
+    getGarageConfig() {
+      return {
+        carModel: this.data.carModel || 'egea',
+        paintColor: this.data.paintColor || 'red',
+        ledColor: this.data.ledColor || 'red',
+        tesbihColor: this.data.tesbihColor || 'amber',
+        rimStyle: this.data.rimStyle || 'sport',
+        popBangEnabled: !!(this.data.popBangOwned && this.data.popBangEnabled),
+        plateText: this.data.plateText || '68 AKS 068'
+      };
+    }
+
+    // Mirrors Redis `ZADD leaderboard GT score nickname` locally for both all-time and daily boards
     saveLocalScore(nickname, rawScore) {
       const nick = String(nickname || '').trim().slice(0, 15);
       const score = Math.floor(Number(rawScore) || 0);
       if (nick.length < 2 || score <= 0) return false;
 
-      const list = Array.isArray(this.data.localLeaderboard) ? this.data.localLeaderboard : [];
-      const existing = list.find(e => e.nickname === nick);
-      let updated = false;
-
-      if (existing) {
-        if (score > existing.score) {
-          existing.score = score;
-          updated = true;
+      const upsert = (list) => {
+        const existing = list.find(e => e.nickname === nick);
+        let changed = false;
+        if (existing) {
+          if (score > existing.score) { existing.score = score; changed = true; }
+        } else {
+          list.push({ nickname: nick, score });
+          changed = true;
         }
-      } else {
-        list.push({ nickname: nick, score });
-        updated = true;
-      }
+        list.sort((a, b) => b.score - a.score);
+        return { list: list.slice(0, 15), changed };
+      };
 
-      list.sort((a, b) => b.score - a.score);
-      this.data.localLeaderboard = list.slice(0, 15);
+      const allRes = upsert(Array.isArray(this.data.localLeaderboard) ? this.data.localLeaderboard : []);
+      this.data.localLeaderboard = allRes.list;
+
+      const today = getTodayKey();
+      if (!this.data.localDailyLeaderboard || this.data.localDailyLeaderboard.date !== today) {
+        this.data.localDailyLeaderboard = { date: today, entries: [] };
+      }
+      const dailyRes = upsert(this.data.localDailyLeaderboard.entries);
+      this.data.localDailyLeaderboard.entries = dailyRes.list;
+
       this.save();
-      return updated;
+      return allRes.changed || dailyRes.changed;
     }
 
-    getLocalLeaderboard(limit = 10) {
-      let list = Array.isArray(this.data.localLeaderboard) ? this.data.localLeaderboard.slice() : [];
-      // Seed from legacy personal highScore if user already played before leaderboard was added
-      if (list.length === 0 && this.data.highScore > 0 && this.data.nickname && this.data.nickname.length >= 2) {
-        list.push({ nickname: this.data.nickname, score: Math.floor(this.data.highScore) });
+    getLocalLeaderboard(limit = 10, scope = 'all') {
+      let list;
+      if (scope === 'daily') {
+        const today = getTodayKey();
+        if (!this.data.localDailyLeaderboard || this.data.localDailyLeaderboard.date !== today) {
+          this.data.localDailyLeaderboard = { date: today, entries: [] };
+        }
+        list = this.data.localDailyLeaderboard.entries.slice();
+      } else {
+        list = Array.isArray(this.data.localLeaderboard) ? this.data.localLeaderboard.slice() : [];
+        if (list.length === 0 && this.data.highScore > 0 && this.data.nickname && this.data.nickname.length >= 2) {
+          list.push({ nickname: this.data.nickname, score: Math.floor(this.data.highScore) });
+        }
       }
       list.sort((a, b) => b.score - a.score);
       return list.slice(0, limit).map((item, idx) => ({
@@ -134,5 +264,6 @@
     }
   }
 
+  StorageManager.getTodayKey = getTodayKey;
   CC.StorageManager = StorageManager;
 })(window.CaddeCity = window.CaddeCity || {});

@@ -5,6 +5,24 @@ const TOP_LIMIT = 15;
 const MIN_NICK_LEN = 2;
 const MAX_NICK_LEN = 15;
 const MAX_VALID_SCORE = 100000000;
+const DAILY_TTL_SEC = 60 * 60 * 48; // 48 hours
+
+function getTurkeyDateKey() {
+  const trMs = Date.now() + 3 * 3600 * 1000;
+  return new Date(trMs).toISOString().slice(0, 10);
+}
+
+function getDailyKey() {
+  return `leaderboard:daily:${getTurkeyDateKey()}`;
+}
+
+function getRequestedScope(req) {
+  try {
+    if (req.query && req.query.scope === 'daily') return 'daily';
+    if (typeof req.url === 'string' && req.url.includes('scope=daily')) return 'daily';
+  } catch (e) {}
+  return 'all';
+}
 
 function getRedisConfig() {
   const rawUrl = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '';
@@ -101,7 +119,6 @@ function sendJson(res, statusCode, payload) {
 }
 
 module.exports = async function handler(req, res) {
-  // CORS headers for safe browser access
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -121,17 +138,22 @@ module.exports = async function handler(req, res) {
     return;
   }
 
+  const scope = getRequestedScope(req);
+  const dateKey = getTurkeyDateKey();
+  const dailyRedisKey = getDailyKey();
+
   if (req.method === 'GET') {
     try {
+      const targetKey = scope === 'daily' ? dailyRedisKey : LEADERBOARD_KEY;
       const raw = await redisCommand(redis, [
         'ZREVRANGE',
-        LEADERBOARD_KEY,
+        targetKey,
         0,
         TOP_LIMIT - 1,
         'WITHSCORES'
       ]);
       const entries = parseTopEntries(raw);
-      sendJson(res, 200, { ok: true, entries });
+      sendJson(res, 200, { ok: true, scope, date: dateKey, entries });
     } catch (err) {
       console.error('[leaderboard GET]', err);
       sendJson(res, 502, { ok: false, error: 'Skor tablosu alınamadı.' });
@@ -172,30 +194,30 @@ module.exports = async function handler(req, res) {
     }
 
     try {
-      // ZADD leaderboard GT score nickname:
-      // Adds new player OR updates existing player ONLY if new score is strictly greater!
-      await redisCommand(redis, [
-        'ZADD',
-        LEADERBOARD_KEY,
-        'GT',
-        String(rawScore),
-        nickname
+      // Update BOTH All-Time and Today's Daily Leaderboard (strictly greater scores only via GT)
+      await Promise.all([
+        redisCommand(redis, ['ZADD', LEADERBOARD_KEY, 'GT', String(rawScore), nickname]),
+        redisCommand(redis, ['ZADD', dailyRedisKey, 'GT', String(rawScore), nickname])
       ]);
+      // Ensure daily key expires cleanly after 48h
+      redisCommand(redis, ['EXPIRE', dailyRedisKey, String(DAILY_TTL_SEC)]).catch(() => {});
 
-      // Fetch fresh top 15 immediately so client can render updated rankings in one round-trip
-      const raw = await redisCommand(redis, [
-        'ZREVRANGE',
-        LEADERBOARD_KEY,
-        0,
-        TOP_LIMIT - 1,
-        'WITHSCORES'
+      const respScope = body.scope === 'daily' ? 'daily' : scope;
+      const [rawAll, rawDaily] = await Promise.all([
+        redisCommand(redis, ['ZREVRANGE', LEADERBOARD_KEY, 0, TOP_LIMIT - 1, 'WITHSCORES']),
+        redisCommand(redis, ['ZREVRANGE', dailyRedisKey, 0, TOP_LIMIT - 1, 'WITHSCORES'])
       ]);
-      const entries = parseTopEntries(raw);
+      const allEntries = parseTopEntries(rawAll);
+      const dailyEntries = parseTopEntries(rawDaily);
 
       sendJson(res, 200, {
         ok: true,
+        scope: respScope,
+        date: dateKey,
         submitted: { nickname, score: rawScore },
-        entries
+        entries: respScope === 'daily' ? dailyEntries : allEntries,
+        allEntries,
+        dailyEntries
       });
     } catch (err) {
       console.error('[leaderboard POST]', err);

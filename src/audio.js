@@ -19,6 +19,8 @@
 
       this._lastCurbSound = 0;
       this._shiftDipUntil = 0;
+      this._engineProfile = { pitch: 1.0, grit: 0.16, cutoff: 1.0 };
+      this._sirenNodes = null;
     }
 
     init() {
@@ -182,6 +184,26 @@
       this.acGain.connect(this.master);
       this.acNoise.start();
 
+      // Persistent Zero-GC Traffic Police Two-Tone / Wail Siren (muted until police chase triggers)
+      this.sirenOsc = this.ctx.createOscillator();
+      this.sirenOsc.type = 'sawtooth';
+      this.sirenOsc.frequency.value = 680;
+      this.sirenFilter = this.ctx.createBiquadFilter();
+      this.sirenFilter.type = 'bandpass';
+      this.sirenFilter.frequency.value = 960;
+      this.sirenFilter.Q.value = 2.2;
+      this.sirenGain = this.ctx.createGain();
+      this.sirenGain.gain.value = 0.0001;
+      this.sirenOsc.connect(this.sirenFilter);
+      this.sirenFilter.connect(this.sirenGain);
+      this.sirenGain.connect(this.master);
+      this.sirenOsc.start();
+
+      // Apply any car profile selected before audio.init()
+      if (this.gHarmonic && this._engineProfile) {
+        this.gHarmonic.gain.value = this._engineProfile.grit;
+      }
+
       this.ready = true;
     }
 
@@ -286,6 +308,18 @@
       src.start(now); src.stop(now + 0.17);
     }
 
+    setEngineProfile(carDef) {
+      if (!carDef) return;
+      this._engineProfile = {
+        pitch: carDef.enginePitch || 1.0,
+        grit: carDef.engineGrit !== undefined ? carDef.engineGrit : 0.16,
+        cutoff: carDef.engineCutoff || 1.0
+      };
+      if (this.ready && this.ctx && this.gHarmonic) {
+        this.gHarmonic.gain.setTargetAtTime(this._engineProfile.grit, this.ctx.currentTime, 0.06);
+      }
+    }
+
     // Gear- & RPM-Proportional Warm Lowpass Synthetic Engine
     updateEngine(rpm, speedKmh, throttle, gear, acLevel, nitroActive, screechIntensity) {
       if (!this.ready || !this.ctx) return;
@@ -293,19 +327,19 @@
       const gIdx = Math.max(1, Math.min(6, gear < 1 ? 1 : gear));
       const rpmNorm = Math.max(0, Math.min(1.12, (rpm - 850) / 5750));
       const spdNorm = Math.max(0, Math.min(1.25, speedKmh / 235));
+      const prof = this._engineProfile || { pitch: 1.0, grit: 0.16, cutoff: 1.0 };
 
-      // Firing frequency directly proportional to engine RPM + subtle progressive gear load depth
-      // Idle (~900 RPM) -> ~64 Hz primary / ~32 Hz sub; Redline (~6400 RPM) -> ~192 Hz primary / ~96 Hz sub
+      // Firing frequency directly proportional to engine RPM + per-vehicle character
       const gearPitchFactor = 1.0 + (gIdx - 1) * 0.028;
       const nitroFactor = nitroActive ? 1.12 : 1.0;
-      const primaryHz = (62 + rpmNorm * 134) * gearPitchFactor * nitroFactor;
+      const primaryHz = (62 + rpmNorm * 134) * gearPitchFactor * nitroFactor * prof.pitch;
 
       this.oscPrimary.frequency.setTargetAtTime(primaryHz, now, 0.04);
       this.oscSub.frequency.setTargetAtTime(primaryHz * 0.5, now, 0.04);
       this.oscHarmonic.frequency.setTargetAtTime(primaryHz * 1.5 + 0.7, now, 0.04);
 
       // Warm 24dB/oct cascaded lowpass filter opens smoothly on throttle & high RPM, closes softly off-throttle
-      const targetCutoff = 175 + rpmNorm * 380 + throttle * 210 + (gIdx - 1) * 24 + (nitroActive ? 220 : 0);
+      const targetCutoff = (175 + rpmNorm * 380 + throttle * 210 + (gIdx - 1) * 24 + (nitroActive ? 220 : 0)) * prof.cutoff;
       this.engLp1.frequency.setTargetAtTime(targetCutoff, now, 0.055);
       this.engLp2.frequency.setTargetAtTime(targetCutoff * 1.32, now, 0.055);
 
@@ -335,6 +369,125 @@
       const acTarget = acLevel === 0 ? 0.0001 : (0.028 + acLevel * 0.04);
       this.acGain.gain.setTargetAtTime(acTarget, now, 0.12);
       this.acFilter.frequency.setTargetAtTime(420 + acLevel * 220, now, 0.12);
+    }
+
+    // Continuous zero-GC Turkish Traffic Police siren modulation
+    updatePoliceSiren(active, proximity, nowSec) {
+      if (!this.ready || !this.ctx || !this.sirenGain || !this.sirenOsc) return;
+      const now = this.ctx.currentTime;
+      if (!active || this.muted || this.paused) {
+        this.sirenGain.gain.setTargetAtTime(0.0001, now, 0.08);
+        return;
+      }
+      const prox = Math.max(0.18, Math.min(1.0, proximity || 0.5));
+      // Alternate hi-lo two-tone (640Hz / 880Hz) with occasional Yelp modulation
+      const cycle = (nowSec * 2.4) % 2;
+      const freq = cycle < 1 ? 650 : 910;
+      this.sirenOsc.frequency.setTargetAtTime(freq, now, 0.035);
+      this.sirenFilter.frequency.setTargetAtTime(freq * 1.25, now, 0.04);
+      this.sirenGain.gain.setTargetAtTime(0.045 + prox * 0.085, now, 0.07);
+    }
+
+    // Exhaust Pop-Bang crackle on downshift / throttle lift (when Pop-Bang upgrade enabled)
+    playPopBang(burstCount = 3) {
+      if (!this.ready || !this.ctx || this.muted || this.paused) return;
+      const now = this.ctx.currentTime;
+      const n = Math.max(1, Math.min(4, burstCount));
+      for (let i = 0; i < n; i++) {
+        const delay = i * 0.072 + Math.random() * 0.028;
+        const t0 = now + delay;
+        // Low exhaust thump
+        const o = this.ctx.createOscillator();
+        const og = this.ctx.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(165 + Math.random() * 45, t0);
+        o.frequency.exponentialRampToValueAtTime(38, t0 + 0.075);
+        og.gain.setValueAtTime(0.34 - i * 0.05, t0);
+        og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.085);
+        o.connect(og); og.connect(this.master);
+        this._autoClean(o, [o, og]);
+        o.start(t0); o.stop(t0 + 0.09);
+
+        // Crisp backfire crackle burst
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuf;
+        const flt = this.ctx.createBiquadFilter();
+        flt.type = 'bandpass';
+        flt.frequency.value = 680 + Math.random() * 420;
+        flt.Q.value = 1.6;
+        const ng = this.ctx.createGain();
+        ng.gain.setValueAtTime(0.32 - i * 0.04, t0);
+        ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.068);
+        src.connect(flt); flt.connect(ng); ng.connect(this.master);
+        this._autoClean(src, [src, flt, ng]);
+        src.start(t0); src.stop(t0 + 0.075);
+      }
+    }
+
+    // EDS Speed Camera shutter click + warning double-beep
+    playRadarFlash() {
+      if (!this.ready || !this.ctx || this.muted || this.paused) return;
+      const now = this.ctx.currentTime;
+      // Camera shutter snap
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'highpass';
+      flt.frequency.value = 2400;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.38, now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+      src.connect(flt); flt.connect(g); g.connect(this.master);
+      this._autoClean(src, [src, flt, g]);
+      src.start(now); src.stop(now + 0.065);
+
+      // Alert double beep
+      [0.05, 0.16].forEach((d, idx) => {
+        const o = this.ctx.createOscillator();
+        const og = this.ctx.createGain();
+        o.type = 'square';
+        o.frequency.value = idx === 0 ? 1180 : 940;
+        og.gain.setValueAtTime(0.11, now + d);
+        og.gain.exponentialRampToValueAtTime(0.0001, now + d + 0.085);
+        o.connect(og); og.connect(this.master);
+        this._autoClean(o, [o, og]);
+        o.start(now + d); o.stop(now + d + 0.095);
+      });
+    }
+
+    // Uplifting arpeggio chime for Missions, Police Escapes & Achievement Badges
+    playRewardChime(isBadge = false) {
+      if (!this.ready || !this.ctx || this.muted || this.paused) return;
+      const now = this.ctx.currentTime;
+      const notes = isBadge ? [523.25, 659.25, 783.99, 1046.5] : [587.33, 739.99, 880.0];
+      notes.forEach((freq, i) => {
+        const t0 = now + i * 0.075;
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o.type = 'triangle';
+        o.frequency.value = freq;
+        g.gain.setValueAtTime(0.001, t0);
+        g.gain.linearRampToValueAtTime(0.22, t0 + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.28);
+        o.connect(g); g.connect(this.master);
+        this._autoClean(o, [o, g]);
+        o.start(t0); o.stop(t0 + 0.30);
+      });
+    }
+
+    playGarageClick() {
+      if (!this.ready || !this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(620, now);
+      o.frequency.exponentialRampToValueAtTime(240, now + 0.06);
+      g.gain.setValueAtTime(0.18, now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
+      o.connect(g); g.connect(this.master);
+      this._autoClean(o, [o, g]);
+      o.start(now); o.stop(now + 0.08);
     }
 
     // Cigarette deep inhale crackle + heavy exhale whoosh ('X' key)

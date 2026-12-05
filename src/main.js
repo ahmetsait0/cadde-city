@@ -296,6 +296,223 @@
     const chaseCam = { x: CFG.LANES[2], fov: 72 };
     let flirtCooldown = 0;
 
+    // ==================== 3b. GARAGE, WRONG-WAY, MISSIONS, POLICE & BADGES STATE ====================
+    let activeCarDef = (CFG.PLAYER_CARS || []).find(c => c.id === store.get('carModel')) || (CFG.PLAYER_CARS && CFG.PLAYER_CARS[0]);
+    const lbScopes = { start: 'all', gameover: 'all' };
+    const wrongWayState = { active: false, dist: 0, time: 0, mult: 2.0, warnCooldown: 0 };
+    const missionState = { current: null, lastId: '', completedThisRun: 0 };
+    let popBangCooldown = 0;
+    let prevThrottleKey = false;
+    let bankedScoreForCash = 0;
+
+    function checkUnlockBadge(id) {
+      if (!store.unlockAchievement(id)) return false;
+      const badge = (CFG.ACHIEVEMENTS || []).find(b => b.id === id);
+      if (!badge) return false;
+      if (badge.rewardCash > 0) store.addCash(badge.rewardCash);
+      audio.playRewardChime(true);
+      ui.showBadgeUnlock(badge);
+      ui.syncEconomySummary(store);
+      return true;
+    }
+
+    function pickNextMission() {
+      const pool = CFG.MISSIONS || [];
+      if (!pool.length) return null;
+      const candidates = pool.filter(m => m.id !== missionState.lastId);
+      const picked = (candidates.length ? candidates : pool)[Math.floor(Math.random() * (candidates.length || pool.length))];
+      missionState.lastId = picked.id;
+      missionState.current = Object.assign({}, picked, { progress: 0 });
+      return missionState.current;
+    }
+
+    function advanceMission(type, amount) {
+      const m = missionState.current;
+      if (!m || m.type !== type || amount <= 0) return;
+      m.progress += amount;
+      if (m.progress >= m.target) {
+        const rewardScore = m.rewardScore || 1000;
+        const rewardCash = m.rewardCash || 250;
+        run.score += rewardScore;
+        store.addCash(rewardCash);
+        missionState.completedThisRun++;
+        const totalDone = (store.get('totalMissionsDone') || 0) + 1;
+        store.set('totalMissionsDone', totalDone);
+        audio.playRewardChime(false);
+        fx.spawnNearMissPopup(`+${rewardScore}`, `🎯 GÖREV TAMAM! +${rewardCash} ₺`, 0, true);
+        ui.showToast(`🎯 Görev Tamamlandı: ${m.title} (+${rewardScore} puan, +${rewardCash} ₺)`, 2600);
+        if (gfState.angryTimer <= 0) speakGf(CFG.GF_MISSION_REACT, 2300, false, false);
+        if (totalDone >= 3) checkUnlockBadge('gorev_ustasi');
+        ui.syncEconomySummary(store);
+        pickNextMission();
+      }
+    }
+
+    function triggerPoliceChase(reasonText) {
+      if (!traffic.startPoliceChase(car.x)) return;
+      audio.playRadarFlash();
+      ui.showToast(reasonText || '🚨 TRAFİK POLİSİ PEŞİNDE! Hızlanıp atlat!', 2800);
+      gfState.shockTimer = 1.25;
+      speakGf(CFG.GF_POLICE_START, 2600, false, true);
+    }
+
+    function triggerPopBangEffect(burstCount = 3) {
+      if (!store.get('popBangOwned') || !store.get('popBangEnabled')) return;
+      if (popBangCooldown > 0) return;
+      popBangCooldown = 0.75;
+      audio.playPopBang(burstCount);
+      playerCar.triggerPopBangFlame();
+    }
+
+    function applyGarageToGame() {
+      const gCfg = store.getGarageConfig();
+      activeCarDef = (CFG.PLAYER_CARS || []).find(c => c.id === gCfg.carModel) || (CFG.PLAYER_CARS && CFG.PLAYER_CARS[0]);
+      playerCar.applyGarageConfig(gCfg);
+      audio.setEngineProfile(activeCarDef);
+      ui.syncEconomySummary(store);
+    }
+
+    function handleSelectGarageItem(itemType, itemId) {
+      audio.init();
+      audio.resume();
+      const hiScore = Math.floor(store.get('highScore') || 0);
+      let list = [], ownedKey = '', activeKey = '', label = '';
+
+      if (itemType === 'car') { list = CFG.PLAYER_CARS; ownedKey = 'ownedCars'; activeKey = 'carModel'; label = 'Araç'; }
+      else if (itemType === 'paint') { list = CFG.PAINT_COLORS; ownedKey = 'ownedPaints'; activeKey = 'paintColor'; label = 'Boya'; }
+      else if (itemType === 'led') { list = CFG.LED_COLORS; ownedKey = 'ownedLeds'; activeKey = 'ledColor'; label = 'Ambiyans LED'; }
+      else if (itemType === 'tesbih') { list = CFG.TESBIH_COLORS; ownedKey = 'ownedTesbihs'; activeKey = 'tesbihColor'; label = 'Tesbih'; }
+      else if (itemType === 'rim') { list = CFG.RIM_STYLES; ownedKey = 'ownedRims'; activeKey = 'rimStyle'; label = 'Jant'; }
+      else return;
+
+      const item = (list || []).find(x => x.id === itemId);
+      if (!item) return;
+
+      const owned = store.get(ownedKey) || [];
+      const freeByScore = itemType === 'car' && item.unlockScore > 0 && hiScore >= item.unlockScore;
+      let isOwned = owned.includes(item.id) || item.cost === 0 || freeByScore;
+
+      if (!isOwned) {
+        if (!store.spendCash(item.cost)) {
+          ui.showToast(`💰 Yetersiz bakiye! ${item.cost.toLocaleString('tr-TR')} ₺ gerekiyor.`, 2200);
+          return;
+        }
+        store.addOwnedItem(ownedKey, item.id);
+        ui.showToast(`✅ Satın alındı & takıldı: ${item.name}`, 2100);
+        audio.playRewardChime(false);
+      } else {
+        if (freeByScore && !owned.includes(item.id)) store.addOwnedItem(ownedKey, item.id);
+        audio.playGarageClick();
+        ui.showToast(`🔧 ${label} seçildi: ${item.name}`, 1600);
+      }
+
+      store.set(activeKey, item.id);
+      applyGarageToGame();
+      ui.renderGarage(store);
+      checkUnlockBadge('modifiyeci');
+    }
+
+    function handleSavePlate(rawPlate) {
+      audio.init();
+      audio.resume();
+      const clean = String(rawPlate || '').toUpperCase().replace(/[^A-Z0-9 ]/g, '').replace(/\s+/g, ' ').trim().slice(0, 11);
+      if (clean.length < 4) {
+        ui.showToast('🪪 Geçerli bir plaka yaz (örn: 68 AKS 068)', 2000);
+        return;
+      }
+      store.set('plateText', clean);
+      applyGarageToGame();
+      audio.playGarageClick();
+      ui.renderGarage(store);
+      ui.showToast(`🪪 Özel plaka takıldı: ${clean}`, 1900);
+      checkUnlockBadge('modifiyeci');
+    }
+
+    function handleTogglePopBang() {
+      audio.init();
+      audio.resume();
+      if (!store.get('popBangOwned')) {
+        const cost = CFG.POPBANG_COST || 1200;
+        if (!store.spendCash(cost)) {
+          ui.showToast(`💰 Yetersiz bakiye! Egzoz Pop-Bang için ${cost.toLocaleString('tr-TR')} ₺ gerek.`, 2200);
+          return;
+        }
+        store.set('popBangOwned', true);
+        store.set('popBangEnabled', true);
+        audio.playPopBang(3);
+        ui.showToast('🔥 Egzoz Pop-Bang takıldı ve açıldı!', 2200);
+        checkUnlockBadge('modifiyeci');
+      } else {
+        const next = !store.get('popBangEnabled');
+        store.set('popBangEnabled', next);
+        if (next) audio.playPopBang(2);
+        else audio.playGarageClick();
+        ui.showToast(next ? '🔥 Egzoz Pop-Bang: AÇIK' : '🔇 Egzoz Pop-Bang: KAPALI', 1600);
+      }
+      applyGarageToGame();
+      ui.renderGarage(store);
+    }
+
+    function handleCustomMp3Files(fileList) {
+      const files = Array.from(fileList || []).filter(f =>
+        (f.type && f.type.startsWith('audio/')) || /\.(mp3|wav|ogg|m4a|flac|aac)$/i.test(f.name)
+      );
+      if (!files.length) {
+        ui.showToast('⚠️ Geçerli bir MP3/ses dosyası seç', 2000);
+        return;
+      }
+      const palette = [
+        ['#f59e0b', '#b45309'], ['#ec4899', '#7c3aed'],
+        ['#06b6d4', '#1d4ed8'], ['#22c55e', '#0f766e']
+      ];
+      let firstNewIdx = -1;
+      files.forEach((file, idx) => {
+        const blobUrl = URL.createObjectURL(file);
+        createdBlobUrls.push(blobUrl);
+        const cleanName = file.name.replace(/\.[^/.]+$/, '').trim();
+        let artist = 'SENİN KASETİN';
+        let title = cleanName.toUpperCase();
+        if (cleanName.includes(' - ')) {
+          const parts = cleanName.split(' - ');
+          artist = parts[0].trim().toUpperCase().slice(0, 20) || artist;
+          title = parts.slice(1).join(' - ').trim().toUpperCase().slice(0, 24) || title;
+        } else {
+          title = title.slice(0, 24) || 'ÖZEL PARÇA';
+        }
+        const cols = palette[(tapeState.tracks.length + idx) % palette.length];
+        const trackObj = {
+          title,
+          artist,
+          sub: 'ÖZEL MP3 KASET',
+          type: 'mp3',
+          url: blobUrl,
+          pos: 0,
+          color: cols[0],
+          color2: cols[1]
+        };
+        const newIdx = tapeState.tracks.length;
+        tapeState.tracks.push(trackObj);
+        if (firstNewIdx === -1) firstNewIdx = newIdx;
+      });
+
+      if (firstNewIdx !== -1) {
+        pauseTrackPlayback();
+        tapeState.trackIndex = firstNewIdx;
+        const tr = currentTrack();
+        playerCar.drawCassetteLabel(tr);
+        if (!tapeState.inserted) {
+          tapeState.inserted = true;
+          tapeState.animState = 'idle';
+          playerCar.cassetteMesh.visible = false;
+        }
+        if (gameState === 'playing') {
+          startTrackPlayback(true);
+        }
+        ui.showToast(`📼 Kasete takıldı (${files.length} parça): ${trackName(tr)}`, 2600);
+        checkUnlockBadge('dj_kaset');
+      }
+    }
+
     // ==================== 4. BUILT-IN CASSETTE PLAYER (PERMANENT ASSETS) ====================
     const htmlAudio = new Audio();
     htmlAudio.loop = false;
@@ -505,12 +722,14 @@
 
       const res = traffic.reactToHighBeam(car.x);
       if (res.reaction === 'yield_right') {
+        advanceMission('high_beam', 1);
         ui.showToast('💡 Selektör! Öndeki araç sağ şeride geçiyor', 1650);
         if (gfState.highBeamCooldown <= 0) {
           gfState.highBeamCooldown = 11;
           scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_HIGHBEAM_REACT, 2200, false, false); }, 420);
         }
       } else if (res.reaction === 'yield_left') {
+        advanceMission('high_beam', 1);
         ui.showToast('💡 Selektör! Öndeki araç yol veriyor', 1650);
         if (gfState.highBeamCooldown <= 0) {
           gfState.highBeamCooldown = 11;
@@ -566,6 +785,7 @@
         audio.playAngryScold();
         fx.spawnJealousIcons();
         speakGf(CFG.GF_JEALOUS_LINES, 3400, true, true);
+        checkUnlockBadge('kiskanclik_krizi');
       }, 360);
     }
 
@@ -594,6 +814,7 @@
         car.shiftClutch = 0.22;
         triggerShiftAnim(car.gear);
         audio.onGearShift(car.gear, nextG > prevG);
+        if (nextG < prevG && car.speed > 55) triggerPopBangEffect(3);
         ui.showToast('⚙️ Vites: ' + car.gear, 1200);
       }
     }
@@ -687,6 +908,15 @@
     }
 
     function persistBestProgress() {
+      const scoreNow = Math.floor(run.score || 0);
+      if (scoreNow > bankedScoreForCash) {
+        const deltaCash = Math.floor((scoreNow - bankedScoreForCash) / 25);
+        if (deltaCash > 0) {
+          bankedScoreForCash += deltaCash * 25;
+          store.addCash(deltaCash);
+          ui.syncEconomySummary(store);
+        }
+      }
       if (run.score > 0 || run.nearMisses > 0 || run.maxSpeed > 0) {
         return store.recordRun({
           score: run.score,
@@ -762,7 +992,18 @@
       fx.reset();
       ui.clearBubbles();
       ui.setSmokePuffing(false);
+      world.resetEds();
       traffic.reset(1);
+      audio.updatePoliceSiren(false, 0, 0);
+      wrongWayState.active = false;
+      wrongWayState.dist = 0;
+      wrongWayState.time = 0;
+      wrongWayState.mult = 2.0;
+      wrongWayState.warnCooldown = 0;
+      missionState.completedThisRun = 0;
+      bankedScoreForCash = 0;
+      popBangCooldown = 0;
+      pickNextMission();
     }
 
     function getActiveNickname() {
@@ -771,11 +1012,27 @@
       return check.valid ? check.value : '';
     }
 
-    function refreshStartLeaderboard() {
-      ui.setLeaderboardLoading('start', 'Skor tablosu yükleniyor...');
+    function refreshStartLeaderboard(scopeOverride) {
+      const scope = scopeOverride || lbScopes.start || 'all';
+      lbScopes.start = scope;
+      ui.syncLeaderboardScope('start', scope);
+      ui.setLeaderboardLoading('start', scope === 'daily' ? 'Günlük skor tablosu yükleniyor...' : 'Skor tablosu yükleniyor...');
       const activeNick = getActiveNickname();
-      leaderboard.fetchTop(10).then(res => {
+      leaderboard.fetchTop(10, scope).then(res => {
         ui.renderLeaderboard('start', res, activeNick);
+      });
+    }
+
+    function refreshGameOverLeaderboard(scopeOverride) {
+      const scope = scopeOverride || lbScopes.gameover || 'all';
+      lbScopes.gameover = scope;
+      ui.syncLeaderboardScope('gameover', scope);
+      ui.setLeaderboardLoading('gameover', scope === 'daily' ? 'Günlük skor tablosu yükleniyor...' : 'Skor tablosu yükleniyor...');
+      const activeNick = getActiveNickname() || 'Sürücü';
+      leaderboard.fetchTop(10, scope).then(res => {
+        if (gameState === 'gameover') {
+          ui.renderLeaderboard('gameover', res, activeNick, Math.floor(run.score));
+        }
       });
     }
 
@@ -802,7 +1059,12 @@
       gameState = 'playing';
       pausedByPortrait = false;
       ui.setScreenState('playing');
-      ui.updateHud(run, car, store.get('highScore'));
+      ui.updateHud(run, car, store.get('highScore'), {
+        cash: store.get('cash'),
+        wrongWay: wrongWayState,
+        policeState: traffic.getPoliceState(),
+        mission: missionState.current
+      });
       requestAnimationFrame(() => {
         if (!ui.minimapCollapsed) {
           minimap.resize();
@@ -863,7 +1125,12 @@
       audio.onGearShift(1, false);
       gameState = 'playing';
       ui.setScreenState('playing');
-      ui.updateHud(run, car, store.get('highScore'));
+      ui.updateHud(run, car, store.get('highScore'), {
+        cash: store.get('cash'),
+        wrongWay: wrongWayState,
+        policeState: traffic.getPoliceState(),
+        mission: missionState.current
+      });
       ui.showToast('🔄 Yeni Tur Başladı!', 1400);
     }
 
@@ -880,10 +1147,12 @@
       car.speed = 0;
       car.nitroActive = false;
       ui.setScreenState('menu', { highScore: store.get('highScore') });
+      ui.syncEconomySummary(store);
+      audio.updatePoliceSiren(false, 0, 0);
 
       if (prevMode === 'freeroam' && prevScore > 0 && activeNick) {
         ui.setLeaderboardLoading('start', 'Skor güncelleniyor...');
-        leaderboard.submitScore(activeNick, prevScore, 10).then(res => {
+        leaderboard.submitScore(activeNick, prevScore, 10, lbScopes.start).then(res => {
           ui.renderLeaderboard('start', res, activeNick);
         });
       } else {
@@ -894,6 +1163,8 @@
     function triggerGameOver() {
       gameState = 'gameover';
       releaseCarHorn();
+      traffic.stopPoliceChase();
+      audio.updatePoliceSiren(false, 0, 0);
       keys.w = keys.s = keys.a = keys.d = keys.nitro = false;
       car.nitroActive = false;
 
@@ -915,7 +1186,8 @@
         });
 
         ui.setLeaderboardLoading('gameover', 'Skorun tabloya kaydediliyor...');
-        leaderboard.submitScore(activeNick, finalScore, 10).then(res => {
+        ui.syncLeaderboardScope('gameover', lbScopes.gameover);
+        leaderboard.submitScore(activeNick, finalScore, 10, lbScopes.gameover).then(res => {
           if (gameState === 'gameover') {
             ui.renderLeaderboard('gameover', res, activeNick, finalScore);
           }
@@ -985,10 +1257,23 @@
         if (res.valid) {
           store.set('nickname', res.value);
           // Re-highlight player's row on start leaderboard immediately when nickname changes
-          leaderboard.fetchTop(10).then(lb => ui.renderLeaderboard('start', lb, res.value));
+          leaderboard.fetchTop(10, lbScopes.start).then(lb => ui.renderLeaderboard('start', lb, res.value));
         }
       },
-      onRefreshLeaderboard: refreshStartLeaderboard,
+      onRefreshLeaderboard: () => refreshStartLeaderboard(lbScopes.start),
+      onLeaderboardScopeChange: (target, scope) => {
+        if (target === 'gameover') refreshGameOverLeaderboard(scope);
+        else refreshStartLeaderboard(scope);
+      },
+      onOpenGarage: (tab) => {
+        audio.init();
+        audio.resume();
+        ui.openGarage(store, tab);
+      },
+      onSelectGarageItem: handleSelectGarageItem,
+      onSavePlate: handleSavePlate,
+      onTogglePopBang: handleTogglePopBang,
+      onCustomMp3Files: handleCustomMp3Files,
       onStartGame: startGame,
       onTogglePause: togglePause,
       onRestart: restartGame,
@@ -1259,6 +1544,7 @@
 
     // Apply persisted preferences & load initial Top 10 Global/Local Leaderboard
     ui.syncInitialSettings(store);
+    applyGarageToGame();
     refreshStartLeaderboard();
     if (!isMobileDevice && !store.get('nickname')) {
       setTimeout(() => { if (gameState === 'menu') ui.focusNicknameInput(); }, 120);
@@ -1353,7 +1639,7 @@
       const code = e.code;
       const activeTag = document.activeElement && document.activeElement.tagName;
       if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
-        if (code === 'Enter' && !e.repeat && gameState === 'menu') {
+        if (code === 'Enter' && !e.repeat && gameState === 'menu' && document.activeElement.id === 'nickname-input') {
           e.preventDefault();
           startGame();
         }
@@ -1365,6 +1651,10 @@
       }
 
       if ((code === 'Escape' || code === 'KeyP') && !e.repeat) {
+        if (code === 'Escape' && ui.garageModal && !ui.garageModal.classList.contains('hidden')) {
+          ui.closeGarage();
+          return;
+        }
         if (gameState === 'playing' || gameState === 'paused') togglePause();
         return;
       }
@@ -1546,7 +1836,17 @@
       car.wasNitroActive = car.nitroActive;
 
       car.throttle = (keys.w || car.nitroActive) ? 1 : 0;
+      if (popBangCooldown > 0) popBangCooldown = Math.max(0, popBangCooldown - dt);
+      if (prevThrottleKey && !keys.w && !car.nitroActive && car.rpm > 4700 && car.speed > 75) {
+        triggerPopBangEffect(2);
+      }
+      prevThrottleKey = !!keys.w;
       if (car.shiftClutch > 0) car.shiftClutch = Math.max(0, car.shiftClutch - dt);
+
+      const cSpdMult = activeCarDef ? activeCarDef.speedMult : 1.0;
+      const cAccMult = activeCarDef ? activeCarDef.accelMult : 1.0;
+      const cNitMult = activeCarDef ? activeCarDef.nitroMult : 1.0;
+      const cStrMult = activeCarDef ? activeCarDef.steerMult : 1.0;
 
       if (keys.w || car.nitroActive) {
         if (car.gear === -1 && car.speed < 2) {
@@ -1555,13 +1855,14 @@
           audio.onGearShift(1, true);
         }
         const gInfo = CFG.GEARS[car.gear] || CFG.GEARS[1];
-        const maxAllowed = gInfo.max + (car.nitroActive ? CFG.NITRO_SPEED_BONUS : 0);
-        const accelMult = car.nitroActive ? CFG.NITRO_ACCEL_MULT : 1.0;
+        const gearMax = gInfo.max * cSpdMult;
+        const maxAllowed = gearMax + (car.nitroActive ? CFG.NITRO_SPEED_BONUS * cNitMult : 0);
+        const accelMult = (car.nitroActive ? CFG.NITRO_ACCEL_MULT : 1.0) * cAccMult;
         const accelPower = (car.shiftClutch > 0 ? gInfo.accel * 0.3 : gInfo.accel) * accelMult;
         if (car.speed < maxAllowed) {
           car.speed = Math.min(maxAllowed, car.speed + accelPower * grip * dt);
-        } else if (!car.nitroActive && car.speed > gInfo.max) {
-          car.speed = M.expDamp(car.speed, gInfo.max, 1.35, dt);
+        } else if (!car.nitroActive && car.speed > gearMax) {
+          car.speed = M.expDamp(car.speed, gearMax, 1.35, dt);
         }
       } else if (keys.s) {
         if (car.speed > 1.5) car.speed = Math.max(0, car.speed - 78 * grip * dt);
@@ -1571,18 +1872,19 @@
         else if (car.speed < 0) car.speed = Math.min(0, car.speed + 16 * dt);
       }
 
-      // Automatic 6-Speed Shifting — synchronized directly with Web Audio synthetic engine
+      // Automatic 6-Speed Shifting — synchronized directly with Web Audio synthetic engine + Pop-Bang on downshift
       if (!manualMode && car.gear >= 1) {
         const gInfo = CFG.GEARS[car.gear] || CFG.GEARS[1];
-        if (car.speed >= gInfo.max - 1 && car.gear < 6 && (keys.w || car.nitroActive)) {
+        if (car.speed >= (gInfo.max * cSpdMult) - 1 && car.gear < 6 && (keys.w || car.nitroActive)) {
           car.gear++;
           car.shiftClutch = 0.20;
           triggerShiftAnim(car.gear);
           audio.onGearShift(car.gear, true);
-        } else if (car.speed < gInfo.min && car.gear > 1) {
+        } else if (car.speed < (gInfo.min * cSpdMult) && car.gear > 1) {
           car.gear--;
           triggerShiftAnim(car.gear);
           audio.onGearShift(car.gear, false);
+          if (car.speed > 55) triggerPopBangEffect(3);
         }
       }
 
@@ -1605,7 +1907,7 @@
       car.steer = M.expDamp(car.steer, steerTarget, 11.5, dt);
       const steerFactor = M.clamp(Math.abs(car.speed) / 20, 0, 1);
       const highSpeedBoost = 1 + M.clamp((car.speed - 90) / 180, 0, 0.32);
-      car.x += car.steer * steerFactor * (7.9 * grip * highSpeedBoost) * dt;
+      car.x += car.steer * steerFactor * (7.9 * grip * highSpeedBoost * cStrMult) * dt;
 
       // Symmetric Fair Curb Physics
       const curbLim = CFG.CURB_LIMIT_X;
@@ -1629,18 +1931,53 @@
       const hardSwerve = Math.abs(car.steer) > 0.72 && car.speed > 105;
       const screech = hardBrake ? 0.85 : (hardSwerve ? M.clamp((car.speed - 100) / 120, 0, 0.65) : 0);
 
-      // Distance, Score & Difficulty
+      // Distance, Score, Wrong-Way Risk Bonus, Missions & Difficulty
       const moveZ = (car.speed / 3.6) * dt;
+      if (wrongWayState.warnCooldown > 0) wrongWayState.warnCooldown = Math.max(0, wrongWayState.warnCooldown - dt);
+
       if (car.speed > 0) {
         const kmStep = (car.speed / 3600) * dt;
         car.odo += kmStep;
         car.trip += kmStep;
         if (car.speed > run.maxSpeed) run.maxSpeed = car.speed;
 
-        const oncomingMult = car.x < -0.5 ? 1.85 : 1.0;
+        // Wrong-Way Risk Multiplier (driving fast in oncoming left lanes x < -0.55)
+        if (car.x < -0.55 && car.speed > 65) {
+          wrongWayState.active = true;
+          wrongWayState.dist += moveZ;
+          wrongWayState.time += dt;
+          wrongWayState.mult = M.clamp(2.0 + wrongWayState.dist / 350, 2.0, 3.5);
+          car.nitro = Math.min(CFG.NITRO_MAX, car.nitro + dt * 4.5);
+          advanceMission('wrong_way', moveZ);
+          if (wrongWayState.dist > 130 && wrongWayState.warnCooldown <= 0 && gfState.angryTimer <= 0) {
+            wrongWayState.warnCooldown = 16;
+            speakGf(CFG.GF_WRONGWAY_REACT, 2300, false, false);
+          }
+          if (wrongWayState.dist >= 500) checkUnlockBadge('ters_serit_delisi');
+        } else if (wrongWayState.active) {
+          if (wrongWayState.dist >= 120) {
+            const wwBonus = Math.round(wrongWayState.dist * 1.4);
+            const wwCash = Math.round(wrongWayState.dist * 0.14);
+            run.score += wwBonus;
+            store.addCash(wwCash);
+            fx.spawnNearMissPopup(`+${wwBonus}`, `⚡ TERS ŞERİT BONUSU (${Math.floor(wrongWayState.dist)}m) • +${wwCash} ₺`, -1, true);
+          }
+          wrongWayState.active = false;
+          wrongWayState.dist = 0;
+          wrongWayState.time = 0;
+          wrongWayState.mult = 2.0;
+        }
+
+        // Dynamic mission tracking for high speed & nitro distance
+        if (car.speed >= 175) advanceMission('high_speed', dt);
+        if (car.nitroActive) advanceMission('nitro_dist', moveZ);
+        if (car.speed >= 200) checkUnlockBadge('roket_200');
+
+        const oncomingMult = wrongWayState.active ? wrongWayState.mult : (car.x < -0.5 ? 1.85 : 1.0);
         const speedBonus = car.speed > 120 ? 1.4 : 1.0;
         const nitroMult = car.nitroActive ? 1.5 : 1.0;
         run.score += moveZ * 0.85 * oncomingMult * speedBonus * nitroMult;
+        if (run.score >= 30000) checkUnlockBadge('aksaray_krali');
       }
 
       if (run.comboTimer > 0) {
@@ -1650,8 +1987,44 @@
 
       run.difficulty = M.clamp(1 + Math.floor(car.trip / 0.55 + run.score / 1800), 1, 10);
 
-      world.update(dt, nowSec, car.x, moveZ, audio, true);
+      const worldEvents = world.update(dt, nowSec, car.x, moveZ, audio, true);
       const tEvents = traffic.update(dt, nowSec, car, run.difficulty, true);
+
+      // EDS Speed Radar Detection & Police Chase Trigger
+      if (worldEvents && worldEvents.edsPassed) {
+        const spdInt = Math.round(Math.abs(car.speed));
+        const limit = CFG.EDS_SPEED_LIMIT || 115;
+        if (spdInt > limit) {
+          worldEvents.edsPassed.flashTimer = 0.28;
+          fx.triggerRadarFlash();
+          audio.playRadarFlash();
+          store.set('totalRadarsTriggered', (store.get('totalRadarsTriggered') || 0) + 1);
+          fx.spawnNearMissPopup('📸 EDS RADAR!', `${spdInt} km/h (Limit ${limit})`, 0, true);
+          gfState.shockTimer = 1.05;
+          speakGf(CFG.GF_RADAR_REACT, 2400, false, true);
+          if (spdInt >= 160) checkUnlockBadge('radar_avcisi');
+          if (!traffic.police.active && traffic.police.cooldown <= 0 && spdInt >= limit + 15) {
+            triggerPoliceChase(`🚨 EDS RADAR (${spdInt} km/h)! Trafik Polisi peşine düştü!`);
+          }
+        }
+      }
+
+      // Police Chase Update (Escape reward vs Caught fine)
+      const polRes = traffic.updatePolice(dt, nowSec, car, true);
+      if (polRes.escaped) {
+        run.score += 1800;
+        store.addCash(380);
+        store.set('totalPoliceEscapes', (store.get('totalPoliceEscapes') || 0) + 1);
+        audio.playRewardChime(false);
+        fx.spawnNearMissPopup('+1800', '🚨 POLİS ATLATILDI! • +380 ₺', 0, true);
+        ui.showToast('🚨 Trafik Polisini atlattın! +1.800 Puan, +380 ₺', 2800);
+        speakGf(CFG.GF_POLICE_ESCAPE, 2500, false, true);
+        advanceMission('police_escape', 1);
+        checkUnlockBadge('polis_atlatan');
+      } else if (polRes.caught) {
+        store.spendCash(150);
+        ui.showToast('🚨 Trafik Polisi yakaladı! Hız cezası: -150 ₺', 2800);
+      }
 
       // Near-Misses
       for (let i = 0; i < tEvents.nearMisses.length; i++) {
@@ -1660,6 +2033,11 @@
         run.combo = Math.min(CFG.MAX_COMBO, run.combo + 1);
         run.comboTimer = CFG.COMBO_TIMEOUT;
         if (run.combo > run.maxCombo) run.maxCombo = run.combo;
+        advanceMission('near_miss', 1);
+        if (run.combo >= 5) checkUnlockBadge('jilet_makasci');
+        if (run.combo >= 6 && car.speed > 155 && !traffic.police.active && traffic.police.cooldown <= 0) {
+          triggerPoliceChase('🚨 Çılgın makas serisi! Trafik Polisi peşine takıldı!');
+        }
 
         let basePts = nm.isUltra ? 240 : 130;
         if (nm.isOncoming) basePts += 110;
@@ -1851,10 +2229,11 @@
         }
         screenRefreshAccum = 0;
       }
+      const polState = traffic.getPoliceState();
       mirrorRefreshAccum += dt;
       if (mirrorRefreshAccum >= mirrorInterval) {
         if (camViewMode !== 'chase' && lookState.yaw > -0.75 && lookState.yaw < 1.15) {
-          playerCar.updateMirror(car.x, weatherMode, traffic.pool);
+          playerCar.updateMirror(car.x, weatherMode, traffic.pool, polState);
         }
         mirrorRefreshAccum = 0;
       }
@@ -1866,9 +2245,15 @@
         minimapRefreshAccum = 0;
       }
 
-      // Update gear- & RPM-responsive warm lowpass Web Audio synthetic engine
+      // Update gear- & RPM-responsive warm lowpass Web Audio synthetic engine + Police Siren
       audio.updateEngine(car.rpm, Math.abs(car.speed), car.throttle, car.gear, acState.level, car.nitroActive, screech);
-      ui.updateHud(run, car, store.get('highScore'));
+      audio.updatePoliceSiren(polState.active, polState.proximity, nowSec);
+      ui.updateHud(run, car, store.get('highScore'), {
+        cash: store.get('cash'),
+        wrongWay: wrongWayState,
+        policeState: polState,
+        mission: missionState.current
+      });
     }
 
     function updateCamera(dt, nowSec) {
@@ -2008,6 +2393,8 @@
       }
 
       renderer.render(scene, camera);
+      const curPolState = traffic.getPoliceState();
+      const wwInt = wrongWayState.active ? M.clamp(0.45 + wrongWayState.dist / 450, 0.45, 1.0) : 0;
       fx.render(dt, {
         car,
         weatherMode,
@@ -2015,7 +2402,9 @@
         gameMode: run.mode,
         hp: run.hp,
         nowSec,
-        isPlaying: gameState === 'playing' || gameState === 'gameover'
+        isPlaying: gameState === 'playing' || gameState === 'gameover',
+        policeState: curPolState,
+        wrongWayIntensity: wwInt
       });
     }
     requestAnimationFrame(animate);

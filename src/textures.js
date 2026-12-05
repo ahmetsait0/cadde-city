@@ -19,6 +19,7 @@
       this._contactShadowTex = null;
       this._asphaltBumpTex = null;
       this._wheelRimTex = null;
+      this._rimCache = new Map();
       this._lampHaloTex = null;
       this._smokePuffTex = null;
     }
@@ -825,8 +826,9 @@
       return this._contactShadowTex;
     }
 
-    getWheelRimTexture() {
-      if (this._wheelRimTex) return this._wheelRimTex;
+    getWheelRimTexture(style = 'sport') {
+      const key = style || 'sport';
+      if (this._rimCache.has(key)) return this._rimCache.get(key);
       const c = document.createElement('canvas');
       c.width = 128; c.height = 128;
       const g = c.getContext('2d');
@@ -834,23 +836,87 @@
       g.fillRect(0, 0, 128, 128);
       // Tire outer sidewall
       g.beginPath(); g.arc(64, 64, 62, 0, Math.PI * 2); g.fillStyle = '#0f131a'; g.fill();
-      // Alloy rim circle
-      g.beginPath(); g.arc(64, 64, 42, 0, Math.PI * 2); g.fillStyle = '#334155'; g.fill();
-      g.strokeStyle = '#cbd5e1'; g.lineWidth = 4; g.stroke();
-      // 5 sport spokes
-      g.strokeStyle = '#e2e8f0'; g.lineWidth = 7; g.lineCap = 'round';
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * Math.PI * 2;
+      // Rim styling per garage selection
+      const rimBg = key === 'black' ? '#111827' : (key === 'gold' ? '#451a03' : (key === 'chrome' ? '#475569' : '#334155'));
+      const lipCol = key === 'black' ? '#ef4444' : (key === 'gold' ? '#fde047' : (key === 'chrome' ? '#ffffff' : '#cbd5e1'));
+      const spokeCol = key === 'black' ? '#1f2937' : (key === 'gold' ? '#f59e0b' : (key === 'chrome' ? '#f8fafc' : '#e2e8f0'));
+      const spokeCount = key === 'gold' ? 10 : (key === 'chrome' ? 8 : 5);
+      const spokeW = key === 'gold' ? 4 : (key === 'chrome' ? 5 : 7);
+
+      g.beginPath(); g.arc(64, 64, 42, 0, Math.PI * 2); g.fillStyle = rimBg; g.fill();
+      g.strokeStyle = lipCol; g.lineWidth = key === 'gold' ? 5 : 4; g.stroke();
+      g.strokeStyle = spokeCol; g.lineWidth = spokeW; g.lineCap = 'round';
+      for (let i = 0; i < spokeCount; i++) {
+        const a = (i / spokeCount) * Math.PI * 2;
         g.beginPath();
         g.moveTo(64, 64);
         g.lineTo(64 + Math.cos(a) * 38, 64 + Math.sin(a) * 38);
         g.stroke();
       }
-      // Red brake caliper / center hub
-      g.beginPath(); g.arc(64, 64, 11, 0, Math.PI * 2); g.fillStyle = '#dc2626'; g.fill();
-      g.beginPath(); g.arc(64, 64, 5, 0, Math.PI * 2); g.fillStyle = '#f8fafc'; g.fill();
-      this._wheelRimTex = this.crisp(new THREE.CanvasTexture(c));
-      return this._wheelRimTex;
+      // Brake caliper / center hub
+      g.beginPath(); g.arc(64, 64, 11, 0, Math.PI * 2); g.fillStyle = key === 'gold' ? '#111827' : '#dc2626'; g.fill();
+      g.beginPath(); g.arc(64, 64, 5, 0, Math.PI * 2); g.fillStyle = key === 'gold' ? '#facc15' : '#f8fafc'; g.fill();
+      const tex = this.crisp(new THREE.CanvasTexture(c));
+      this._rimCache.set(key, tex);
+      if (key === 'sport') this._wheelRimTex = tex;
+      return tex;
+    }
+
+    makeDolmusSignTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 64;
+      const g = c.getContext('2d');
+      g.fillStyle = '#0284c7';
+      g.fillRect(0, 0, 256, 64);
+      g.strokeStyle = '#f8fafc'; g.lineWidth = 4; g.strokeRect(3, 3, 250, 58);
+      g.fillStyle = '#ffffff';
+      g.font = '900 22px "Segoe UI", sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('68 AKSARAY', 128, 23);
+      g.fillStyle = '#fde047';
+      g.font = 'bold 16px "Segoe UI", sans-serif';
+      g.fillText('ATATÜRK BULVARI • MERKEZ', 128, 46);
+      return this.crisp(new THREE.CanvasTexture(c));
+    }
+
+    makePoliceSignTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 64;
+      const g = c.getContext('2d');
+      g.fillStyle = '#0f172a';
+      g.fillRect(0, 0, 256, 64);
+      g.fillStyle = '#2563eb';
+      g.fillRect(4, 4, 248, 56);
+      g.fillStyle = '#ffffff';
+      g.font = '900 26px "Segoe UI", sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('TRAFİK POLİSİ', 128, 34);
+      return this.crisp(new THREE.CanvasTexture(c));
+    }
+
+    makeEdsSignTexture(limit = 115) {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 128;
+      const g = c.getContext('2d');
+      g.fillStyle = '#0f172a';
+      g.fillRect(0, 0, 512, 128);
+      g.strokeStyle = '#facc15'; g.lineWidth = 6; g.strokeRect(5, 5, 502, 118);
+      // Left red speed-limit circle
+      g.beginPath(); g.arc(76, 64, 44, 0, Math.PI * 2); g.fillStyle = '#ffffff'; g.fill();
+      g.lineWidth = 10; g.strokeStyle = '#dc2626'; g.stroke();
+      g.fillStyle = '#0f172a';
+      g.font = '900 34px "Segoe UI", sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(String(limit), 76, 66);
+      // Right EDS warning text
+      g.fillStyle = '#facc15';
+      g.font = '900 34px "Segoe UI", sans-serif';
+      g.textAlign = 'left';
+      g.fillText('📸 EDS RADAR', 142, 48);
+      g.fillStyle = '#f8fafc';
+      g.font = 'bold 22px "Segoe UI", sans-serif';
+      g.fillText('AKSARAY HIZ KONTROL KORİDORU', 142, 88);
+      return this.crisp(new THREE.CanvasTexture(c));
     }
 
     getLampHaloTexture() {

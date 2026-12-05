@@ -50,6 +50,8 @@
       this.amberMarkerMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, toneMapped: false });
       this.shadowMat = new THREE.MeshBasicMaterial({ map: texFactory.getShadowTexture(), transparent: true, depthWrite: false });
       this.taxiSignMat = new THREE.MeshBasicMaterial({ map: texFactory.makeTaxiSignTexture(), toneMapped: false });
+      this.dolmusSignMat = new THREE.MeshBasicMaterial({ map: texFactory.makeDolmusSignTexture(), toneMapped: false });
+      this.policeSignMat = new THREE.MeshBasicMaterial({ map: texFactory.makePoliceSignTexture(), toneMapped: false });
       this.truckRearMat = new THREE.MeshBasicMaterial({ map: texFactory.makeTruckRearTexture() });
       this.cargoMat = new THREE.MeshStandardMaterial({ color: 0xeef2f6, roughness: 0.52, metalness: 0.12 });
       this.minibusStripeMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.38, metalness: 0.18 });
@@ -111,6 +113,27 @@
           [-2.40, 1.20], [-1.92, 1.88], [2.46, 1.88], [2.52, 1.20]
         ], 2.01, 0.02),
 
+        // Fiat Doblo (Tall Turkish Commercial MPV Silhouette)
+        dobloBody: makeVehicleProfileGeo([
+          [-2.20, 0.34], [-2.16, 0.72], [-1.86, 0.96], [-1.18, 1.72],
+          [2.06, 1.74], [2.20, 1.56], [2.20, 0.36]
+        ], 1.86, 0.055),
+        dobloGlass: makeVehicleProfileGeo([
+          [-1.68, 1.00], [-1.16, 1.62], [1.96, 1.62], [2.04, 1.00]
+        ], 1.88, 0.02),
+
+        // Tofaş Şahin (Iconic 90s Boxy Turkish Sedan Silhouette)
+        sahinBody: makeVehicleProfileGeo([
+          [-2.10, 0.30], [-2.08, 0.72], [-1.10, 0.80],
+          [1.36, 0.82], [2.08, 0.78], [2.10, 0.32]
+        ], 1.78, 0.035),
+        sahinGlass: makeVehicleProfileGeo([
+          [-1.06, 0.80], [-0.66, 1.32], [0.78, 1.32], [1.26, 0.82]
+        ], 1.48, 0.025),
+        sahinRoof: makeVehicleProfileGeo([
+          [-0.66, 1.31], [-0.60, 1.38], [0.72, 1.38], [0.78, 1.31]
+        ], 1.46, 0.02),
+
         // European Cab-Over Semi-Truck / TIR Tractor Cab + Aero Roof Fairing
         truckCab: makeVehicleProfileGeo([
           [-4.02, 0.56], [-4.02, 1.64], [-3.88, 2.58], [-3.54, 2.74],
@@ -122,7 +145,216 @@
       };
 
       this._buildPool();
+      this._buildPoliceCruiser();
       this.reset(1);
+    }
+
+    _buildPoliceCruiser() {
+      const root = new THREE.Group();
+      const bodyTilt = new THREE.Group();
+      root.add(bodyTilt);
+
+      const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.45, roughness: 0.25, envMapIntensity: 0.9 });
+      const policeBlueMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, metalness: 0.52, roughness: 0.28 });
+      const tailMat = new THREE.MeshBasicMaterial({ color: 0xdc2626, toneMapped: false });
+
+      const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 5.1), this.shadowMat);
+      sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02;
+      root.add(sh);
+
+      bodyTilt.add(new THREE.Mesh(this.geos.sedanBody, whiteMat));
+      bodyTilt.add(new THREE.Mesh(this.geos.sedanGlass, this.glassMat));
+      bodyTilt.add(new THREE.Mesh(this.geos.sedanRoof, whiteMat));
+
+      // Blue Traffic Police livery stripe along sides & hood
+      const sideStripe = new THREE.Mesh(new THREE.BoxGeometry(1.90, 0.18, 3.65), policeBlueMat);
+      sideStripe.position.set(0, 0.62, 0.04);
+      bodyTilt.add(sideStripe);
+
+      const hoodStripe = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.04, 1.10), policeBlueMat);
+      hoodStripe.position.set(0, 0.87, -1.42);
+      hoodStripe.rotation.x = 0.08;
+      bodyTilt.add(hoodStripe);
+
+      // Rooftop Red & Blue Çakar Lightbar + TRAFİK POLİSİ center badge
+      const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.06, 0.24), this.darkTrimMat);
+      barBase.position.set(0, 1.44, 0.08);
+      bodyTilt.add(barBase);
+
+      const redLightMat = new THREE.MeshBasicMaterial({ color: 0xff1e1e, toneMapped: false });
+      const blueLightMat = new THREE.MeshBasicMaterial({ color: 0x2563eb, toneMapped: false });
+      const redBar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.20), redLightMat);
+      redBar.position.set(-0.34, 1.50, 0.08);
+      bodyTilt.add(redBar);
+      const blueBar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.20), blueLightMat);
+      blueBar.position.set(0.34, 1.50, 0.08);
+      bodyTilt.add(blueBar);
+
+      const signBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.22), [
+        this.darkTrimMat, this.darkTrimMat, this.darkTrimMat, this.darkTrimMat, this.policeSignMat, this.policeSignMat
+      ]);
+      signBox.position.set(0, 1.50, 0.08);
+      bodyTilt.add(signBox);
+
+      // Additive Red & Blue glow halos
+      const redHaloMat = new THREE.SpriteMaterial({
+        map: this.tf.getLampHaloTexture(), color: 0xff2222, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false
+      });
+      const blueHaloMat = new THREE.SpriteMaterial({
+        map: this.tf.getLampHaloTexture(), color: 0x3b82f6, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false
+      });
+      const redHalo = new THREE.Sprite(redHaloMat);
+      redHalo.position.set(-0.38, 1.56, 0.08); redHalo.scale.set(2.4, 2.4, 1);
+      bodyTilt.add(redHalo);
+      const blueHalo = new THREE.Sprite(blueHaloMat);
+      blueHalo.position.set(0.38, 1.56, 0.08); blueHalo.scale.set(2.4, 2.4, 1);
+      bodyTilt.add(blueHalo);
+
+      // Headlights, taillights & police plates (68 A 1550)
+      const plateMat = new THREE.MeshBasicMaterial({ map: this.tf.getLicensePlateTexture('68 A 1550') });
+      const plateGeo = new THREE.PlaneGeometry(0.54, 0.13);
+      const fp = new THREE.Mesh(plateGeo, plateMat);
+      fp.rotation.y = Math.PI; fp.position.set(0, 0.38, -2.19);
+      bodyTilt.add(fp);
+      const rp = new THREE.Mesh(plateGeo, plateMat);
+      rp.position.set(0, 0.48, 2.19);
+      bodyTilt.add(rp);
+
+      [-0.66, 0.66].forEach(lx => {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.13, 0.07), this.headMat);
+        hl.position.set(lx, 0.63, -2.16);
+        bodyTilt.add(hl);
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.13, 0.07), tailMat);
+        tl.position.set(lx, 0.72, 2.16);
+        bodyTilt.add(tl);
+      });
+
+      const wheels = [];
+      [[-0.93, -1.34], [0.93, -1.34], [-0.93, 1.34], [0.93, 1.34]].forEach(([wx, wz]) => {
+        const w = new THREE.Mesh(this.carWheelGeo, [this.treadMat, this.rimMat, this.rimMat]);
+        w.position.set(wx, 0.34, wz);
+        root.add(w);
+        wheels.push(w);
+      });
+
+      root.visible = false;
+      this.scene.add(root);
+      this.police = {
+        active: false,
+        mesh: root,
+        bodyTilt,
+        wheels,
+        redLightMat,
+        blueLightMat,
+        redHaloMat,
+        blueHaloMat,
+        x: CFG.LANES[2],
+        z: 22,
+        escapeDist: 0,
+        escapeTarget: CFG.POLICE_CHASE_ESCAPE_DIST || 850,
+        strobeRed: true,
+        cooldown: 0,
+        caughtTimer: 0
+      };
+    }
+
+    startPoliceChase(playerX) {
+      if (!this.police || this.police.active) return false;
+      this.police.active = true;
+      this.police.x = playerX;
+      this.police.z = 16.5;
+      this.police.escapeDist = 0;
+      this.police.caughtTimer = 0;
+      this.police.mesh.position.set(this.police.x, 0, this.police.z);
+      this.police.mesh.visible = true;
+      return true;
+    }
+
+    stopPoliceChase() {
+      if (!this.police) return;
+      this.police.active = false;
+      this.police.mesh.visible = false;
+      this.police.escapeDist = 0;
+      this.police.caughtTimer = 0;
+    }
+
+    getPoliceState() {
+      const p = this.police;
+      if (!p || !p.active) {
+        return { active: false, x: 0, z: 99, strobeRed: true, escapeRatio: 0, proximity: 0 };
+      }
+      const proximity = M.clamp(1 - (p.z - 6) / 26, 0.15, 1.0);
+      return {
+        active: true,
+        x: p.x,
+        z: p.z,
+        strobeRed: p.strobeRed,
+        escapeRatio: M.clamp(p.escapeDist / p.escapeTarget, 0, 1),
+        proximity
+      };
+    }
+
+    updatePolice(dt, nowSec, car, isPlaying) {
+      const p = this.police;
+      if (!p) return { escaped: false, caught: false };
+      if (p.cooldown > 0) p.cooldown = Math.max(0, p.cooldown - dt);
+      if (!p.active) return { escaped: false, caught: false };
+
+      // Strobe lights alternate at 9 Hz
+      p.strobeRed = Math.floor(nowSec * 9) % 2 === 0;
+      p.redLightMat.color.setHex(p.strobeRed ? 0xff1e1e : 0x450a0a);
+      p.blueLightMat.color.setHex(p.strobeRed ? 0x172554 : 0x38bdf8);
+      p.redHaloMat.opacity = p.strobeRed ? 0.92 : 0.08;
+      p.blueHaloMat.opacity = p.strobeRed ? 0.08 : 0.92;
+
+      if (!isPlaying) return { escaped: false, caught: false };
+
+      // Police smoothly mirrors player's lane with slight pursuit sway
+      const desiredX = M.clamp(car.x + Math.sin(nowSec * 1.4) * 0.45, -CFG.CURB_LIMIT_X + 0.3, CFG.CURB_LIMIT_X - 0.3);
+      const prevX = p.x;
+      p.x = M.expDamp(p.x, desiredX, 3.2, dt);
+      p.bodyTilt.rotation.z = M.expDamp(p.bodyTilt.rotation.z, -(p.x - prevX) * 0.6, 8, dt);
+
+      // Chase speed vs player speed determines distance & escape progress
+      const spd = Math.max(0, car.speed);
+      const policeCruiseSpd = 128;
+      const relKmh = spd - policeCruiseSpd; // positive = pulling away, negative = police closing in
+      const moveM = (spd / 3.6) * dt;
+
+      if (spd >= 132) {
+        const fastBoost = spd > 175 ? 1.55 : (spd > 155 ? 1.25 : 1.0);
+        p.escapeDist += moveM * fastBoost;
+      } else if (spd < 95) {
+        p.escapeDist = Math.max(0, p.escapeDist - dt * 32);
+      }
+
+      const targetZ = M.clamp(11.5 + relKmh * 0.14 + (p.escapeDist / p.escapeTarget) * 14, 6.2, 30);
+      p.z = M.expDamp(p.z, targetZ, 2.2, dt);
+      p.mesh.position.set(p.x, 0, p.z);
+
+      const spin = (Math.max(40, spd) / 3.6) * dt / 0.34;
+      for (let i = 0; i < p.wheels.length; i++) p.wheels[i].rotation.x -= spin;
+
+      // Caught check: if player practically stops (< 25 km/h) for > 2.2s while chased
+      if (spd < 28 && p.z < 9.5) {
+        p.caughtTimer += dt;
+        if (p.caughtTimer >= 2.2) {
+          this.stopPoliceChase();
+          p.cooldown = 16;
+          return { escaped: false, caught: true };
+        }
+      } else {
+        p.caughtTimer = Math.max(0, p.caughtTimer - dt * 2);
+      }
+
+      // Escaped check!
+      if (p.escapeDist >= p.escapeTarget) {
+        this.stopPoliceChase();
+        p.cooldown = 22;
+        return { escaped: true, caught: false };
+      }
+
+      return { escaped: false, caught: false };
     }
 
     _makeTaxiCheckerTex() {
@@ -142,12 +374,12 @@
     }
 
     _pickTypeByIndex(index) {
-      // Deterministic balanced mix across the 16-vehicle pool
+      // Deterministic balanced authentic Turkish street mix across the 16-vehicle pool
       const blueprint = [
-        'sedan', 'taxi', 'truck', 'sedan',
-        'coupe', 'minibus', 'sedan', 'taxi',
-        'sedan', 'truck', 'coupe', 'minibus',
-        'sedan', 'coupe', 'sedan', 'minibus'
+        'sahin', 'taxi', 'doblo', 'minibus',
+        'sedan', 'truck', 'coupe', 'sahin',
+        'doblo', 'taxi', 'minibus', 'sedan',
+        'truck', 'coupe', 'sahin', 'doblo'
       ];
       const id = blueprint[index % blueprint.length];
       return CFG.TRAFFIC_TYPES.find(t => t.id === id) || CFG.TRAFFIC_TYPES[0];
@@ -308,13 +540,19 @@
         bodyTilt.add(new THREE.Mesh(this.geos.vanBody, bodyMat));
         bodyTilt.add(new THREE.Mesh(this.geos.vanGlass, this.glassMat));
 
-        // Signature blue city dolmuş livery stripe + roof ventilation hatch
+        // Signature Aksaray Dolmuş livery stripe + glowing 68 AKSARAY roof route board + ventilation hatch
         const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.22, 5.42), this.minibusStripeMat);
         stripe.position.set(0, 0.88, 0.04);
         bodyTilt.add(stripe);
 
+        const dolmusBoard = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.24, 0.16), [
+          this.darkTrimMat, this.darkTrimMat, this.darkTrimMat, this.darkTrimMat, this.dolmusSignMat, this.dolmusSignMat
+        ]);
+        dolmusBoard.position.set(0, 2.11, -1.78);
+        bodyTilt.add(dolmusBoard);
+
         const roofHatch = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.09, 0.68), this.darkTrimMat);
-        roofHatch.position.set(0, 2.05, 0.15);
+        roofHatch.position.set(0, 2.05, 0.35);
         bodyTilt.add(roofHatch);
 
         // Molded dark front/rear bumpers & front radiator grille with chrome strip
@@ -373,6 +611,114 @@
         const srF = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.09), sigRightMat);
         srF.position.set(0.94, 0.78, -2.77);
         bodyTilt.add(srF);
+      } else if (typeDef.id === 'doblo') {
+        // ---- Authentic Turkish Fiat Doblo Commercial MPV ----
+        bodyTilt.add(new THREE.Mesh(this.geos.dobloBody, bodyMat));
+        bodyTilt.add(new THREE.Mesh(this.geos.dobloGlass, this.glassMat));
+
+        // Roof luggage rails + matte black commercial side rubbing strips
+        [-0.74, 0.74].forEach(rx => {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 2.45), this.darkTrimMat);
+          rail.position.set(rx, 1.80, 0.45);
+          bodyTilt.add(rail);
+        });
+        const sideRub = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.18, 4.36), this.darkTrimMat);
+        sideRub.position.set(0, 0.44, 0);
+        bodyTilt.add(sideRub);
+
+        // Twin rear cargo door center seam + front bumper grille
+        const rearSeam = new THREE.Mesh(new THREE.BoxGeometry(0.03, 1.24, 0.04), this.darkTrimMat);
+        rearSeam.position.set(0, 1.04, 2.22);
+        bodyTilt.add(rearSeam);
+        const grille = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.28, 0.08), this.darkTrimMat);
+        grille.position.set(0, 0.62, -2.22);
+        bodyTilt.add(grille);
+
+        addSideMirrors(1.04, 1.18, -1.16, 0.16, 0.22, 0.12);
+
+        [[-0.94, -1.36], [0.94, -1.36], [-0.94, 1.38], [0.94, 1.38]].forEach(([wx, wz]) => {
+          const w = new THREE.Mesh(this.carWheelGeo, [this.treadMat, this.rimMat, this.rimMat]);
+          w.position.set(wx, 0.34, wz);
+          root.add(w);
+          wheels.push(w);
+          const arch = new THREE.Mesh(this.carArchGeo, this.darkTrimMat);
+          arch.position.set(Math.sign(wx) * 0.94, 0.36, wz);
+          bodyTilt.add(arch);
+        });
+
+        const rp = new THREE.Mesh(plateGeo, plateMat);
+        rp.position.set(0, 0.56, 2.25);
+        bodyTilt.add(rp);
+        const fp = new THREE.Mesh(plateGeo, plateMat);
+        fp.rotation.y = Math.PI; fp.position.set(0, 0.42, -2.26);
+        bodyTilt.add(fp);
+
+        // Tall vertical Doblo taillights + large swept headlights
+        [-0.80, 0.80].forEach(lx => {
+          const tl = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.52, 0.08), tailMat);
+          tl.position.set(lx, 1.02, 2.23);
+          bodyTilt.add(tl);
+          const hlm = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.20, 0.08), this.headMat);
+          hlm.position.set(lx, 0.72, -2.21);
+          bodyTilt.add(hlm);
+        });
+        const slR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.09), sigLeftMat);
+        slR.position.set(-0.80, 0.68, 2.23); bodyTilt.add(slR);
+        const srR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.09), sigRightMat);
+        srR.position.set(0.80, 0.68, 2.23); bodyTilt.add(srR);
+        const slF = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.09), sigLeftMat);
+        slF.position.set(-0.88, 0.68, -2.21); bodyTilt.add(slF);
+        const srF = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.09), sigRightMat);
+        srF.position.set(0.88, 0.68, -2.21); bodyTilt.add(srF);
+      } else if (typeDef.id === 'sahin') {
+        // ---- Iconic 90s Turkish Tofaş Şahin Boxy Sedan ----
+        bodyTilt.add(new THREE.Mesh(this.geos.sahinBody, bodyMat));
+        bodyTilt.add(new THREE.Mesh(this.geos.sahinGlass, this.glassMat));
+        bodyTilt.add(new THREE.Mesh(this.geos.sahinRoof, bodyMat));
+
+        // Signature chunky black plastic front/rear bumpers & thin side beltline trim
+        const fBump = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.16, 0.20), this.darkTrimMat);
+        fBump.position.set(0, 0.36, -2.11); bodyTilt.add(fBump);
+        const rBump = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.16, 0.20), this.darkTrimMat);
+        rBump.position.set(0, 0.36, 2.11); bodyTilt.add(rBump);
+        const sideStrip = new THREE.Mesh(new THREE.BoxGeometry(1.84, 0.06, 3.82), this.darkTrimMat);
+        sideStrip.position.set(0, 0.56, 0); bodyTilt.add(sideStrip);
+
+        // Classic horizontal-slat black Tofaş grille + chrome badge center
+        const grille = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.24, 0.06), this.darkTrimMat);
+        grille.position.set(0, 0.58, -2.11); bodyTilt.add(grille);
+        const tBadge = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.10, 0.08), this.chromeMat);
+        tBadge.position.set(0, 0.58, -2.12); bodyTilt.add(tBadge);
+
+        addSideMirrors(0.94, 0.90, -0.68, 0.17, 0.10, 0.10);
+
+        [[-0.89, -1.28], [0.89, -1.28], [-0.89, 1.28], [0.89, 1.28]].forEach(([wx, wz]) => {
+          const w = new THREE.Mesh(this.carWheelGeo, [this.treadMat, this.rimMat, this.rimMat]);
+          w.position.set(wx, 0.33, wz);
+          root.add(w);
+          wheels.push(w);
+        });
+
+        const rp = new THREE.Mesh(plateGeo, plateMat);
+        rp.position.set(0, 0.52, 2.13); bodyTilt.add(rp);
+        const fp = new THREE.Mesh(plateGeo, plateMat);
+        fp.rotation.y = Math.PI; fp.position.set(0, 0.36, -2.22); bodyTilt.add(fp);
+
+        // Boxy rectangular headlights & classic wrap-around Şahin taillights
+        [-0.68, 0.68].forEach(lx => {
+          const hlm = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.06), this.headMat);
+          hlm.position.set(lx, 0.58, -2.11); bodyTilt.add(hlm);
+          const tl = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.18, 0.06), tailMat);
+          tl.position.set(lx, 0.60, 2.12); bodyTilt.add(tl);
+        });
+        const slR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.07), sigLeftMat);
+        slR.position.set(-0.84, 0.60, 2.12); bodyTilt.add(slR);
+        const srR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.07), sigRightMat);
+        srR.position.set(0.84, 0.60, 2.12); bodyTilt.add(srR);
+        const slF = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.07), sigLeftMat);
+        slF.position.set(-0.86, 0.58, -2.11); bodyTilt.add(slF);
+        const srF = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.07), sigRightMat);
+        srF.position.set(0.86, 0.58, -2.11); bodyTilt.add(srF);
       } else {
         // ---- Sculpted Low-Poly Sedan, Sarı Taksi, or Fastback Sport Coupe ----
         const isCoupe = typeDef.id === 'coupe';
@@ -549,6 +895,8 @@
     }
 
     reset(difficultyLevel = 1) {
+      this.stopPoliceChase();
+      if (this.police) this.police.cooldown = 6;
       const want = this._targetActiveCount(difficultyLevel);
       for (let i = 0; i < this.pool.length; i++) {
         const tc = this.pool[i];

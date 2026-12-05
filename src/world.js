@@ -11,6 +11,7 @@
 
       this.cityChunks = [];
       this.crosswalks = [];
+      this.edsGantries = [];
       this.trafficLightBulbs = [];
       this.beaconMats = [];
       this.lampHalos = [];
@@ -36,9 +37,75 @@
 
       this._buildSkyAndClouds();
       this._buildRoadAndSidewalks();
+      this._buildEdsGantries();
       this._buildCityChunks();
       this._buildSkyline();
       this._buildWeatherParticles();
+    }
+
+    _buildEdsGantries() {
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.34 });
+      const darkCamMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.52, metalness: 0.35 });
+      const limit = (CC.CONFIG && CC.CONFIG.EDS_SPEED_LIMIT) ? CC.CONFIG.EDS_SPEED_LIMIT : 115;
+      const signMat = new THREE.MeshBasicMaterial({ map: this.texFactory.makeEdsSignTexture(limit) });
+      const signBackMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+
+      const pillarGeo = new THREE.BoxGeometry(0.36, 6.2, 0.36);
+      const beamGeo = new THREE.BoxGeometry(17.8, 0.34, 0.34);
+      const camBoxGeo = new THREE.BoxGeometry(0.38, 0.28, 0.56);
+      const lensGeo = new THREE.CircleGeometry(0.095, 12);
+
+      // 2 EDS speed-camera gantries spaced 210m apart along Atatürk Boulevard
+      [-155, -365].forEach(startZ => {
+        const grp = new THREE.Group();
+        [-8.6, 8.6].forEach(px => {
+          const p = new THREE.Mesh(pillarGeo, poleMat);
+          p.position.set(px, 3.1, 0);
+          grp.add(p);
+        });
+        const beam = new THREE.Mesh(beamGeo, poleMat);
+        beam.position.set(0, 5.95, 0);
+        grp.add(beam);
+
+        // Overhead glowing EDS sign facing incoming driver (+Z face)
+        const board = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.35, 0.14), [
+          signBackMat, signBackMat, signBackMat, signBackMat, signMat, signBackMat
+        ]);
+        board.position.set(0, 5.95, 0.24);
+        grp.add(board);
+
+        // Twin camera pods with live strobe flash lens
+        const flashMat = new THREE.MeshBasicMaterial({ color: 0xef4444, toneMapped: false });
+        [-3.4, 3.4].forEach(cx => {
+          const cam = new THREE.Mesh(camBoxGeo, darkCamMat);
+          cam.position.set(cx, 5.48, 0.20);
+          cam.rotation.x = 0.28;
+          grp.add(cam);
+          const lens = new THREE.Mesh(lensGeo, flashMat);
+          lens.position.set(cx, 5.42, 0.49);
+          grp.add(lens);
+        });
+
+        grp.position.z = startZ;
+        this.scene.add(grp);
+        this.edsGantries.push({
+          group: grp,
+          flashMat,
+          triggered: false,
+          flashTimer: 0
+        });
+      });
+    }
+
+    resetEds() {
+      const starts = [-155, -365];
+      for (let i = 0; i < this.edsGantries.length; i++) {
+        const g = this.edsGantries[i];
+        g.group.position.z = starts[i % starts.length];
+        g.triggered = false;
+        g.flashTimer = 0;
+        g.flashMat.color.setHex(0xef4444);
+      }
     }
 
     _addContactShadow(parent, x, z, sx, sz = sx, y = 0.188) {
@@ -1066,6 +1133,34 @@
         if (cw.position.z < -320) cw.position.z += 340;
       }
 
+      // EDS Speed Radar Gantries: scroll & detect player crossing z = 0
+      let edsPassed = null;
+      for (let i = 0; i < this.edsGantries.length; i++) {
+        const eds = this.edsGantries[i];
+        const prevZ = eds.group.position.z;
+        eds.group.position.z += moveZ;
+        if (isPlaying && !eds.triggered && prevZ < -1.0 && eds.group.position.z >= -1.0) {
+          eds.triggered = true;
+          edsPassed = eds;
+        }
+        if (eds.flashTimer > 0) {
+          eds.flashTimer = Math.max(0, eds.flashTimer - dt);
+          eds.flashMat.color.setHex(eds.flashTimer > 0.08 ? 0xffffff : 0xef4444);
+        } else {
+          const irPulse = Math.floor(nowSec * 3) % 2 === 0;
+          eds.flashMat.color.setHex(irPulse ? 0xff2222 : 0x7f1d1d);
+        }
+        if (eds.group.position.z > 28) {
+          eds.group.position.z -= 420;
+          eds.triggered = false;
+          eds.flashTimer = 0;
+        }
+        if (eds.group.position.z < -400) {
+          eds.group.position.z += 420;
+          eds.triggered = false;
+        }
+      }
+
       const isGreen = Math.floor(nowSec / 6) % 2 === 0;
       for (let i = 0; i < this.trafficLightBulbs.length; i++) {
         const tl = this.trafficLightBulbs[i];
@@ -1157,6 +1252,8 @@
         this.hemiLight.intensity = 0.56 + this.lightningFlash * 2.2;
         this.sunLight.intensity = 0.42 + this.lightningFlash * 2.8;
       }
+
+      return { edsPassed };
     }
 
     // Trigger reaction on nearby sidewalk bikini NPCs when player flirts ('L')

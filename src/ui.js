@@ -26,12 +26,22 @@
       this.hudPlayerNick = document.getElementById('hud-player-nick');
       this.hudScore = document.getElementById('hud-score');
       this.hudHigh = document.getElementById('hud-high');
+      this.hudCash = document.getElementById('hud-cash');
       this.hudDist = document.getElementById('hud-dist');
       this.hudLevel = document.getElementById('hud-level');
       this.hudLives = document.getElementById('hud-lives');
       this.comboWrap = document.getElementById('combo-wrap');
       this.comboVal = document.getElementById('combo-val');
       this.comboBarFill = document.getElementById('combo-bar-fill');
+      this.wrongWayBadge = document.getElementById('wrongway-badge');
+      this.wrongWayText = document.getElementById('wrongway-text');
+      this.wrongWayDist = document.getElementById('wrongway-dist');
+      this.policeHud = document.getElementById('police-hud');
+      this.policeBarFill = document.getElementById('police-bar-fill');
+      this.missionCard = document.getElementById('mission-card');
+      this.missionTitle = document.getElementById('mission-title');
+      this.missionProgTxt = document.getElementById('mission-prog-txt');
+      this.missionBarFill = document.getElementById('mission-bar-fill');
       this.hudSpeed = document.getElementById('hud-speed');
       this.hudGear = document.getElementById('hud-gear');
       this.hudRpmFill = document.getElementById('hud-rpm-fill');
@@ -45,9 +55,36 @@
       this.nicknameCount = document.getElementById('nickname-count');
       this.nicknameHint = document.getElementById('nickname-hint');
       this.startHighScore = document.getElementById('start-high-score');
+      this.startCash = document.getElementById('start-cash');
+      this.startBadgesCount = document.getElementById('start-badges-count');
+      this.startLbTitle = document.getElementById('start-lb-title');
       this.startLbBadge = document.getElementById('start-lb-badge');
       this.startLbList = document.getElementById('start-lb-list');
       this.startLbRefresh = document.getElementById('start-lb-refresh');
+
+      this.goLbTitle = document.getElementById('go-lb-title');
+      this.garageModal = document.getElementById('garage-modal');
+      this.garageCash = document.getElementById('garage-cash');
+      this.garageBadgesCount = document.getElementById('garage-badges-count');
+      this.garageCarsGrid = document.getElementById('garage-cars-grid');
+      this.modPaintList = document.getElementById('mod-paint-list');
+      this.modLedList = document.getElementById('mod-led-list');
+      this.modTesbihList = document.getElementById('mod-tesbih-list');
+      this.modRimList = document.getElementById('mod-rim-list');
+      this.garagePlateInput = document.getElementById('garage-plate-input');
+      this.garagePlateSave = document.getElementById('garage-plate-save');
+      this.modPopBangBtn = document.getElementById('mod-popbang-btn');
+      this.garageBadgesGrid = document.getElementById('garage-badges-grid');
+      this.tapeUploadBtn = document.getElementById('tape-upload-btn');
+      this.tapeFileInput = document.getElementById('tape-file-input');
+
+      // Badge Popup
+      this.badgePopup = document.getElementById('badge-popup');
+      this.badgePopIcon = document.getElementById('badge-pop-icon');
+      this.badgePopName = document.getElementById('badge-pop-name');
+      this.badgePopSub = document.getElementById('badge-pop-sub');
+      this._badgeTid = null;
+      this._garageActiveTab = 'cars';
 
       this.pauseScore = document.getElementById('pause-score');
       this.pauseDist = document.getElementById('pause-dist');
@@ -93,9 +130,10 @@
       this._rageTid = null;
 
       this._last = {
-        score: -1, high: -1, dist: '', level: -1, hp: -99, mode: '',
+        score: -1, high: -1, cash: -1, dist: '', level: -1, hp: -99, mode: '',
         combo: -1, comboPct: -1, speed: -1, gear: '', rpmPct: -1, redline: false,
-        nitroPct: -1, nitroActive: false
+        nitroPct: -1, nitroActive: false, wwOn: false, wwDist: -1, wwMult: '',
+        policeOn: false, policePct: -1, missionKey: '', missionPct: -1
       };
 
       this._bindControls();
@@ -225,6 +263,79 @@
       document.getElementById('tape-eject-btn').addEventListener('click', e => { cb.onTapeEject(); e.currentTarget.blur(); });
       document.getElementById('tape-play-btn').addEventListener('click', e => { cb.onTapePlay(); e.currentTarget.blur(); });
       document.getElementById('tape-next-btn').addEventListener('click', e => { cb.onTapeNext(); e.currentTarget.blur(); });
+
+      // Custom MP3 upload + drag-and-drop onto page
+      if (this.tapeUploadBtn && this.tapeFileInput) {
+        this.tapeUploadBtn.addEventListener('click', e => {
+          this.tapeFileInput.value = '';
+          this.tapeFileInput.click();
+          e.currentTarget.blur();
+        });
+        this.tapeFileInput.addEventListener('change', e => {
+          if (e.target.files && e.target.files.length > 0 && cb.onCustomMp3Files) {
+            cb.onCustomMp3Files(e.target.files);
+          }
+        });
+      }
+      window.addEventListener('dragover', e => {
+        if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+          e.preventDefault();
+        }
+      });
+      window.addEventListener('drop', e => {
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          const audioFiles = Array.from(e.dataTransfer.files).filter(f =>
+            (f.type && f.type.startsWith('audio/')) || /\.(mp3|wav|ogg|m4a|flac|aac)$/i.test(f.name)
+          );
+          if (audioFiles.length > 0) {
+            e.preventDefault();
+            if (cb.onCustomMp3Files) cb.onCustomMp3Files(audioFiles);
+          }
+        }
+      });
+
+      // Daily / All-Time Leaderboard Scope Tabs
+      document.querySelectorAll('[data-lb-scope]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.lbTarget;
+          const scope = btn.dataset.lbScope;
+          this.syncLeaderboardScope(target, scope);
+          if (cb.onLeaderboardScopeChange) cb.onLeaderboardScopeChange(target, scope);
+          btn.blur();
+        });
+      });
+
+      // Garage & Badges Modal Triggers
+      const openGarageBtn = document.getElementById('open-garage-btn');
+      const openBadgesBtn = document.getElementById('open-badges-btn');
+      const goGarageBtn = document.getElementById('go-garage-btn');
+      const garageCloseBtn = document.getElementById('garage-close-btn');
+      if (openGarageBtn) openGarageBtn.addEventListener('click', () => { if (cb.onOpenGarage) cb.onOpenGarage('cars'); });
+      if (openBadgesBtn) openBadgesBtn.addEventListener('click', () => { if (cb.onOpenGarage) cb.onOpenGarage('badges'); });
+      if (goGarageBtn) goGarageBtn.addEventListener('click', () => { if (cb.onOpenGarage) cb.onOpenGarage('cars'); });
+      if (garageCloseBtn) garageCloseBtn.addEventListener('click', () => this.closeGarage());
+      if (this.garageModal) {
+        this.garageModal.addEventListener('click', e => {
+          if (e.target === this.garageModal) this.closeGarage();
+        });
+      }
+      document.querySelectorAll('[data-garage-tab]').forEach(btn => {
+        btn.addEventListener('click', () => this.switchGarageTab(btn.dataset.garageTab));
+      });
+      if (this.garagePlateSave && this.garagePlateInput) {
+        const commitPlate = () => {
+          if (cb.onSavePlate) cb.onSavePlate(this.garagePlateInput.value);
+        };
+        this.garagePlateSave.addEventListener('click', commitPlate);
+        this.garagePlateInput.addEventListener('keydown', e => {
+          if (e.key === 'Enter') { e.preventDefault(); commitPlate(); }
+        });
+      }
+      if (this.modPopBangBtn) {
+        this.modPopBangBtn.addEventListener('click', () => {
+          if (cb.onTogglePopBang) cb.onTogglePopBang();
+        });
+      }
 
       // Horn hold button
       this.hornBtn.addEventListener('pointerdown', e => { e.preventDefault(); cb.onHornPress(); });
@@ -429,6 +540,7 @@
 
     syncInitialSettings(store) {
       this.startHighScore.textContent = store.get('highScore').toLocaleString('tr-TR');
+      this.syncEconomySummary(store);
       this.masterVol.value = store.get('masterVol');
       this.pauseMasterVol.value = store.get('masterVol');
       this.tapeVol.value = store.get('tapeVol');
@@ -725,7 +837,228 @@
       }
     }
 
-    updateHud(run, car, highScore) {
+    syncEconomySummary(store) {
+      if (!store) return;
+      const cash = Math.floor(store.get('cash') || 0);
+      const unlocked = (store.get('achievements') || []).length;
+      const total = (CFG.ACHIEVEMENTS || []).length;
+      if (this.startCash) this.startCash.textContent = `${cash.toLocaleString('tr-TR')} ₺`;
+      if (this.startBadgesCount) this.startBadgesCount.textContent = `${unlocked}/${total}`;
+      if (this.garageCash) this.garageCash.textContent = cash.toLocaleString('tr-TR');
+      if (this.garageBadgesCount) this.garageBadgesCount.textContent = `${unlocked}/${total}`;
+    }
+
+    syncLeaderboardScope(target, scope) {
+      const safeScope = scope === 'daily' ? 'daily' : 'all';
+      document.querySelectorAll(`[data-lb-target="${target}"]`).forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.lbScope === safeScope);
+      });
+      const titleEl = target === 'gameover' ? this.goLbTitle : this.startLbTitle;
+      if (titleEl) {
+        titleEl.textContent = safeScope === 'daily' ? '📅 GÜNLÜK TOP 10' : '🏆 GLOBAL TOP 10';
+      }
+    }
+
+    openGarage(store, tab = 'cars') {
+      if (!this.garageModal) return;
+      this.renderGarage(store);
+      this.switchGarageTab(tab || 'cars');
+      this.garageModal.classList.remove('hidden');
+    }
+
+    closeGarage() {
+      if (this.garageModal) this.garageModal.classList.add('hidden');
+    }
+
+    switchGarageTab(tab) {
+      this._garageActiveTab = tab;
+      document.querySelectorAll('[data-garage-tab]').forEach(b => b.classList.toggle('active', b.dataset.garageTab === tab));
+      ['cars', 'mods', 'badges'].forEach(id => {
+        const pane = document.getElementById(`garage-pane-${id}`);
+        if (pane) pane.classList.toggle('hidden', id !== tab);
+      });
+    }
+
+    renderGarage(store) {
+      if (!store) return;
+      this.syncEconomySummary(store);
+      const cb = this.cb;
+      const cash = Math.floor(store.get('cash') || 0);
+      const hiScore = Math.floor(store.get('highScore') || 0);
+      const ownedCars = store.get('ownedCars') || ['egea'];
+      const curCar = store.get('carModel') || 'egea';
+
+      // 1. Cars Grid
+      if (this.garageCarsGrid) {
+        this.garageCarsGrid.textContent = '';
+        (CFG.PLAYER_CARS || []).forEach(c => {
+          const unlockedByScore = c.unlockScore > 0 && hiScore >= c.unlockScore;
+          const isOwned = ownedCars.includes(c.id) || unlockedByScore;
+          const isEquipped = curCar === c.id;
+
+          const card = document.createElement('div');
+          card.className = 'car-card' + (isEquipped ? ' selected' : '');
+
+          const head = document.createElement('div');
+          head.className = 'car-card-head';
+          const name = document.createElement('div');
+          name.className = 'car-card-name';
+          name.textContent = c.name;
+          const tag = document.createElement('span');
+          tag.className = 'car-card-tag';
+          tag.textContent = c.clusterSub;
+          head.appendChild(name); head.appendChild(tag);
+
+          const desc = document.createElement('div');
+          desc.className = 'car-card-desc';
+          desc.textContent = c.desc;
+
+          const stats = document.createElement('div');
+          stats.className = 'car-stats';
+          [['Hız', c.stats.speed], ['İvme', c.stats.accel], ['Yol Tut.', c.stats.handling]].forEach(([lbl, val]) => {
+            const row = document.createElement('div');
+            row.className = 'car-stat-row';
+            const l = document.createElement('span'); l.textContent = lbl;
+            const trk = document.createElement('div'); trk.className = 'car-stat-track';
+            const fill = document.createElement('div'); fill.className = 'car-stat-fill';
+            fill.style.width = `${Math.min(100, val)}%`;
+            trk.appendChild(fill); row.appendChild(l); row.appendChild(trk);
+            stats.appendChild(row);
+          });
+
+          const btn = document.createElement('button');
+          btn.className = 'car-card-btn ' + (isEquipped ? 'equipped' : (isOwned ? '' : 'buy'));
+          if (isEquipped) {
+            btn.textContent = '✓ Seçili Araç';
+          } else if (isOwned) {
+            btn.textContent = '🚗 Bu Aracı Seç';
+          } else {
+            btn.textContent = `🔓 Satın Al: ${c.cost.toLocaleString('tr-TR')} ₺ (veya ${c.unlockScore.toLocaleString('tr-TR')} Rekor)`;
+            if (cash < c.cost) btn.style.opacity = '0.68';
+          }
+          btn.addEventListener('click', () => {
+            if (cb.onSelectGarageItem) cb.onSelectGarageItem('car', c.id);
+          });
+
+          card.appendChild(head);
+          card.appendChild(desc);
+          card.appendChild(stats);
+          card.appendChild(btn);
+          this.garageCarsGrid.appendChild(card);
+        });
+      }
+
+      // Helper for swatch lists (Paint, LED, Tesbih)
+      const renderSwatches = (container, items, ownedKey, activeKey, itemType) => {
+        if (!container) return;
+        container.textContent = '';
+        const owned = store.get(ownedKey) || [];
+        const active = store.get(activeKey);
+        items.forEach(item => {
+          const isOwned = owned.includes(item.id) || item.cost === 0;
+          const isActive = active === item.id;
+          const btn = document.createElement('button');
+          btn.className = 'swatch-btn' + (isActive ? ' active' : '');
+          const dot = document.createElement('span');
+          dot.className = 'swatch-dot';
+          dot.style.background = item.css;
+          const lbl = document.createElement('span');
+          lbl.textContent = item.name;
+          btn.appendChild(dot); btn.appendChild(lbl);
+          if (!isOwned) {
+            const pr = document.createElement('span');
+            pr.className = 'swatch-price';
+            pr.textContent = `${item.cost}₺`;
+            btn.appendChild(pr);
+          }
+          btn.addEventListener('click', () => {
+            if (cb.onSelectGarageItem) cb.onSelectGarageItem(itemType, item.id);
+          });
+          container.appendChild(btn);
+        });
+      };
+
+      renderSwatches(this.modPaintList, CFG.PAINT_COLORS || [], 'ownedPaints', 'paintColor', 'paint');
+      renderSwatches(this.modLedList, CFG.LED_COLORS || [], 'ownedLeds', 'ledColor', 'led');
+      renderSwatches(this.modTesbihList, CFG.TESBIH_COLORS || [], 'ownedTesbihs', 'tesbihColor', 'tesbih');
+
+      // Wheel rims
+      if (this.modRimList) {
+        this.modRimList.textContent = '';
+        const ownedRims = store.get('ownedRims') || ['sport'];
+        const curRim = store.get('rimStyle') || 'sport';
+        (CFG.RIM_STYLES || []).forEach(r => {
+          const isOwned = ownedRims.includes(r.id) || r.cost === 0;
+          const btn = document.createElement('button');
+          btn.className = 'swatch-btn' + (curRim === r.id ? ' active' : '');
+          btn.textContent = isOwned ? r.name : `${r.name} (${r.cost}₺)`;
+          btn.addEventListener('click', () => {
+            if (cb.onSelectGarageItem) cb.onSelectGarageItem('rim', r.id);
+          });
+          this.modRimList.appendChild(btn);
+        });
+      }
+
+      // Plate input
+      if (this.garagePlateInput) {
+        this.garagePlateInput.value = store.get('plateText') || '68 AKS 068';
+      }
+
+      // Exhaust Pop-Bang button
+      if (this.modPopBangBtn) {
+        const owned = !!store.get('popBangOwned');
+        const enabled = !!store.get('popBangEnabled');
+        this.modPopBangBtn.classList.toggle('active', owned && enabled);
+        if (!owned) {
+          this.modPopBangBtn.textContent = `🔒 Satın Al & Tak — ${(CFG.POPBANG_COST || 1200).toLocaleString('tr-TR')} ₺`;
+        } else {
+          this.modPopBangBtn.textContent = enabled ? '🔥 Egzoz Pop-Bang: AÇIK (Kapat)' : '🔇 Egzoz Pop-Bang: KAPALI (Aç)';
+        }
+      }
+
+      // 3. Badges Grid
+      if (this.garageBadgesGrid) {
+        this.garageBadgesGrid.textContent = '';
+        const unlocked = store.get('achievements') || [];
+        (CFG.ACHIEVEMENTS || []).forEach(b => {
+          const isDone = unlocked.includes(b.id);
+          const card = document.createElement('div');
+          card.className = 'badge-card' + (isDone ? ' unlocked' : '');
+          const icon = document.createElement('div');
+          icon.className = 'badge-card-icon';
+          icon.textContent = isDone ? b.icon : '🔒';
+          const body = document.createElement('div');
+          const name = document.createElement('div');
+          name.className = 'badge-card-name';
+          name.textContent = b.name;
+          const desc = document.createElement('div');
+          desc.className = 'badge-card-desc';
+          desc.textContent = b.desc;
+          const state = document.createElement('div');
+          state.className = 'badge-card-state';
+          state.textContent = isDone ? `✓ AÇILDI (+${b.rewardCash} ₺)` : `Ödül: +${b.rewardCash} ₺`;
+          body.appendChild(name); body.appendChild(desc); body.appendChild(state);
+          card.appendChild(icon); card.appendChild(body);
+          this.garageBadgesGrid.appendChild(card);
+        });
+      }
+    }
+
+    showBadgeUnlock(badge) {
+      if (!this.badgePopup || !badge) return;
+      this.badgePopIcon.textContent = badge.icon || '🏆';
+      this.badgePopName.textContent = badge.name;
+      this.badgePopSub.textContent = `+${badge.rewardCash || 0} ₺ • ${badge.desc}`;
+      this.badgePopup.classList.remove('hidden');
+      requestAnimationFrame(() => this.badgePopup.classList.add('show'));
+      clearTimeout(this._badgeTid);
+      this._badgeTid = setTimeout(() => {
+        this.badgePopup.classList.remove('show');
+        setTimeout(() => this.badgePopup.classList.add('hidden'), 300);
+      }, 3600);
+    }
+
+    updateHud(run, car, highScore, extra = {}) {
       const scoreInt = Math.floor(run.score);
       const hiInt = Math.max(scoreInt, Math.floor(highScore));
       if (this._last.score !== scoreInt) {
@@ -735,6 +1068,13 @@
       if (this._last.high !== hiInt) {
         this._last.high = hiInt;
         this.hudHigh.textContent = hiInt.toLocaleString('tr-TR');
+      }
+      if (this.hudCash && extra.cash !== undefined) {
+        const cInt = Math.floor(extra.cash);
+        if (this._last.cash !== cInt) {
+          this._last.cash = cInt;
+          this.hudCash.textContent = cInt.toLocaleString('tr-TR');
+        }
       }
       const distStr = car.trip.toFixed(2) + ' km';
       if (this._last.dist !== distStr) {
@@ -808,6 +1148,67 @@
       if (this._last.nitroActive !== car.nitroActive) {
         this._last.nitroActive = car.nitroActive;
         this.hudNitroCard.classList.toggle('nitro-active', car.nitroActive);
+      }
+
+      // Wrong-Way Risk Bonus Pill
+      const ww = extra.wrongWay;
+      const wwOn = !!(ww && ww.active);
+      if (this.wrongWayBadge) {
+        if (this._last.wwOn !== wwOn) {
+          this._last.wwOn = wwOn;
+          this.wrongWayBadge.classList.toggle('hidden', !wwOn);
+        }
+        if (wwOn) {
+          const multStr = `TERS ŞERİT x${ww.mult.toFixed(1)}`;
+          const distInt = Math.floor(ww.dist);
+          if (this._last.wwMult !== multStr) {
+            this._last.wwMult = multStr;
+            this.wrongWayText.textContent = multStr;
+          }
+          if (this._last.wwDist !== distInt) {
+            this._last.wwDist = distInt;
+            this.wrongWayDist.textContent = `${distInt}m`;
+          }
+        }
+      }
+
+      // Police Chase Escape Bar
+      const ps = extra.policeState;
+      const polOn = !!(ps && ps.active);
+      if (this.policeHud) {
+        if (this._last.policeOn !== polOn) {
+          this._last.policeOn = polOn;
+          this.policeHud.classList.toggle('hidden', !polOn);
+        }
+        if (polOn) {
+          const pQ = Math.round(Math.max(0, Math.min(100, (ps.escapeRatio || 0) * 100)));
+          if (this._last.policePct !== pQ) {
+            this._last.policePct = pQ;
+            this.policeBarFill.style.transform = `scaleX(${(pQ * 0.01).toFixed(2)})`;
+          }
+        }
+      }
+
+      // Active Dynamic Mission Card
+      const m = extra.mission;
+      if (this.missionCard) {
+        if (!m) {
+          this.missionCard.classList.add('hidden');
+        } else {
+          this.missionCard.classList.remove('hidden');
+          const key = `${m.id}:${Math.floor(m.progress)}/${m.target}`;
+          if (this._last.missionKey !== key) {
+            this._last.missionKey = key;
+            this.missionTitle.textContent = `${m.icon} ${m.title}`;
+            const unit = (m.type === 'wrong_way' || m.type === 'nitro_dist') ? 'm' : (m.type === 'high_speed' ? 'sn' : '');
+            this.missionProgTxt.textContent = `${Math.min(m.target, Math.floor(m.progress))}/${m.target}${unit}`;
+          }
+          const mQ = Math.round(Math.max(0, Math.min(100, (m.progress / Math.max(1, m.target)) * 100)));
+          if (this._last.missionPct !== mQ) {
+            this._last.missionPct = mQ;
+            this.missionBarFill.style.transform = `scaleX(${(mQ * 0.01).toFixed(2)})`;
+          }
+        }
       }
     }
 

@@ -1183,6 +1183,7 @@
       const amberMat = new THREE.MeshStandardMaterial({
         color: 0xd9730b, emissive: 0x7c2d12, emissiveIntensity: 0.45, roughness: 0.14, metalness: 0.2
       });
+      this.tesbihBeadMat = amberMat;
       const beadGeo = new THREE.SphereGeometry(0.0095, 8, 8);
       for (let b = 0; b < 9; b++) {
         const t = b / 8;
@@ -2279,6 +2280,7 @@
       const bt = this.extBodyTilt;
 
       const paintMat = new THREE.MeshStandardMaterial({ color: 0xb01418, metalness: 0.62, roughness: 0.24, envMapIntensity: 0.72 });
+      this.extPaintMat = paintMat;
       const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x0b0e14, roughness: 0.68, metalness: 0.22, envMapIntensity: 0.35 });
       const glassMat = new THREE.MeshStandardMaterial({ color: 0x060b14, metalness: 0.88, roughness: 0.08, envMapIntensity: 0.65 });
       const diffuserMat = new THREE.MeshStandardMaterial({ color: 0x0f141e, roughness: 0.75, metalness: 0.2, envMapIntensity: 0.25 });
@@ -2311,6 +2313,7 @@
       spoiler.position.set(0, 0.935, 2.09);
       spoiler.rotation.x = -0.15;
       bt.add(spoiler);
+      this.extSpoiler = spoiler;
 
       // Sleek Flush Greenhouse + Tapered Roof + Integrated Rear Glass & C-Pillars (no awkward step!)
       const greenhouse = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.44, 1.88), glassMat);
@@ -2362,8 +2365,9 @@
       rearBadge.position.set(0, 0.78, 2.205);
       bt.add(rearBadge);
 
-      // Turkish license plates (34 EGE 26)
-      const plateMat = new THREE.MeshBasicMaterial({ map: tf.getLicensePlateTexture('34 EGE 26') });
+      // Turkish license plates (customizable 68 AKS 068)
+      const plateMat = new THREE.MeshBasicMaterial({ map: tf.getLicensePlateTexture('68 AKS 068') });
+      this.extPlateMat = plateMat;
       const plateGeo = new THREE.PlaneGeometry(0.56, 0.13);
       const rearPlate = new THREE.Mesh(plateGeo, plateMat);
       rearPlate.position.set(0, 0.48, 2.228);
@@ -2448,7 +2452,11 @@
       this.extWheels = [];
       this.extFrontWheelPivots = [];
       const treadMat = new THREE.MeshStandardMaterial({ color: 0x11151d, roughness: 0.92 });
-      const rimMat = new THREE.MeshBasicMaterial({ map: tf.getWheelRimTexture() });
+      const rimMat = new THREE.MeshBasicMaterial({ map: tf.getWheelRimTexture('sport') });
+      this.extRimMat = rimMat;
+      this.popBangFlameTimer = 0;
+      this._ledRgbMode = false;
+      this._carDef = (CFG.PLAYER_CARS && CFG.PLAYER_CARS[0]) || { id: 'egea', clusterName: 'FIAT EGEA', clusterSub: '1.6 MULTIJET' };
       const wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.25, 18);
       wheelGeo.rotateZ(Math.PI / 2);
 
@@ -2466,6 +2474,69 @@
         this.extWheels.push(mesh);
         if (w.front) this.extFrontWheelPivots.push(piv);
       });
+    }
+
+    // Apply live Garage customizations (vehicle model, paint, plate, cabin RGB LED, tesbih, rims)
+    applyGarageConfig(cfg) {
+      if (!cfg) return;
+      const carDef = (CFG.PLAYER_CARS || []).find(c => c.id === cfg.carModel) || (CFG.PLAYER_CARS && CFG.PLAYER_CARS[0]);
+      if (carDef) {
+        this._carDef = carDef;
+        // Distinct exterior proportions & spoiler style per vehicle model
+        if (this.extBodyTilt) {
+          if (carDef.id === 'sahin') {
+            this.extBodyTilt.scale.set(0.95, 1.03, 0.96);
+            if (this.extSpoiler) this.extSpoiler.visible = false;
+          } else if (carDef.id === 'civic') {
+            this.extBodyTilt.scale.set(1.02, 0.95, 1.01);
+            if (this.extSpoiler) { this.extSpoiler.visible = true; this.extSpoiler.scale.set(1.06, 2.2, 1.4); }
+          } else if (carDef.id === 'passat') {
+            this.extBodyTilt.scale.set(1.04, 0.99, 1.07);
+            if (this.extSpoiler) { this.extSpoiler.visible = true; this.extSpoiler.scale.set(0.98, 0.8, 0.9); }
+          } else {
+            this.extBodyTilt.scale.set(1, 1, 1);
+            if (this.extSpoiler) { this.extSpoiler.visible = true; this.extSpoiler.scale.set(1, 1, 1); }
+          }
+        }
+      }
+
+      // Paint color (synced between cockpit hood and 3rd-person exterior body)
+      const paintDef = (CFG.PAINT_COLORS || []).find(p => p.id === cfg.paintColor);
+      if (paintDef) {
+        if (this.egeaRedMat) this.egeaRedMat.color.setHex(paintDef.hex);
+        if (this.extPaintMat) this.extPaintMat.color.setHex(paintDef.hex);
+      }
+
+      // Cabin Ambient LED (static color or animated rainbow RGB)
+      const ledDef = (CFG.LED_COLORS || []).find(l => l.id === cfg.ledColor);
+      this._ledRgbMode = !!(ledDef && ledDef.animated);
+      if (ledDef && !this._ledRgbMode && this.ambientLedMat) {
+        this.ambientLedMat.color.setHex(ledDef.hex);
+      }
+
+      // Tesbih bead color
+      const tesbihDef = (CFG.TESBIH_COLORS || []).find(t => t.id === cfg.tesbihColor);
+      if (tesbihDef && this.tesbihBeadMat) {
+        this.tesbihBeadMat.color.setHex(tesbihDef.hex);
+        this.tesbihBeadMat.emissive.setHex(tesbihDef.emissive || 0x111111);
+      }
+
+      // Wheel rim texture
+      if (this.extRimMat && cfg.rimStyle) {
+        this.extRimMat.map = this.tf.getWheelRimTexture(cfg.rimStyle);
+        this.extRimMat.needsUpdate = true;
+      }
+
+      // Custom 68 license plate
+      if (this.extPlateMat && cfg.plateText) {
+        const cleanPlate = String(cfg.plateText).toUpperCase().replace(/[^A-Z0-9 ]/g, '').trim().slice(0, 11) || '68 AKS 068';
+        this.extPlateMat.map = this.tf.getLicensePlateTexture(cleanPlate);
+        this.extPlateMat.needsUpdate = true;
+      }
+    }
+
+    triggerPopBangFlame() {
+      this.popBangFlameTimer = 0.24;
     }
 
     // ==================== CANVAS SCREEN UPDATES ====================
@@ -2845,7 +2916,7 @@
 
       g.textAlign = 'center';
       g.fillStyle = car.nitroActive ? '#22d3ee' : '#38bdf8'; g.font = 'bold 15px "Segoe UI", sans-serif';
-      g.fillText(car.nitroActive ? '⚡ NITRO BOOST' : 'FIAT EGEA', px + pw / 2, py + 42);
+      g.fillText(car.nitroActive ? '⚡ NITRO BOOST' : (this._carDef ? this._carDef.clusterName : 'FIAT EGEA'), px + pw / 2, py + 42);
 
       g.fillStyle = car.nitroActive ? '#67e8f9' : '#ffffff'; g.font = '200 112px "Segoe UI", sans-serif';
       g.fillText(String(Math.round(spd)), px + pw / 2, py + 158);
@@ -2873,7 +2944,7 @@
       } else {
         g.fillStyle = '#64748b';
         g.textAlign = 'left';
-        g.fillText('EGEA 1.4', px + 22, gy + 38);
+        g.fillText(this._carDef ? this._carDef.clusterSub : 'EGEA 1.6', px + 22, gy + 38);
       }
       g.fillStyle = acLevel > 0 ? '#7dd3fc' : '#475569';
       g.textAlign = 'right'; g.fillText(acLevel > 0 ? '❄ A/C ' + acLevel : 'A/C OFF', px + pw - 22, gy + 38);
@@ -2901,7 +2972,7 @@
       this.clusterTex.needsUpdate = true;
     }
 
-    updateMirror(carX, weatherMode, trafficPool) {
+    updateMirror(carX, weatherMode, trafficPool, policeState) {
       if (!this.cockpitRoot.visible) return; // Skip GPU upload in chase cam
       const m = this.mirrorCtx;
       const W = 256, H = 96;
@@ -2961,6 +3032,34 @@
         }
       }
 
+      // Trailing Police Cruiser with Flashing Red/Blue Çakar Reflection in Rearview Mirror!
+      if (policeState && policeState.active) {
+        const s = Math.max(0.32, Math.min(1.0, 1 - (policeState.z - 4) / 36));
+        const mx = 128 + (policeState.x - carX) * 14 * s;
+        const my = horizonY + 8 + s * 36;
+        const cw = 28 * s;
+        const ch = 14 * s;
+        // Ambient red/blue light wash across the mirror glass
+        m.fillStyle = policeState.strobeRed ? 'rgba(239, 68, 68, 0.22)' : 'rgba(59, 130, 246, 0.22)';
+        m.fillRect(0, 0, W, H);
+        // Police car silhouette (white body + blue stripe)
+        m.fillStyle = '#f8fafc';
+        m.fillRect(mx - cw * 0.5, my - ch * 0.5, cw, ch);
+        m.fillStyle = '#1d4ed8';
+        m.fillRect(mx - cw * 0.5, my - ch * 0.08, cw, ch * 0.28);
+        // Bright headlights
+        m.fillStyle = '#fef9c3';
+        m.fillRect(mx - cw * 0.44, my + ch * 0.15, Math.max(3, cw * 0.18), Math.max(2, ch * 0.22));
+        m.fillRect(mx + cw * 0.26, my + ch * 0.15, Math.max(3, cw * 0.18), Math.max(2, ch * 0.22));
+        // Flashing rooftop red & blue çakar beacons
+        const rRad = (policeState.strobeRed ? 16 : 6) * s;
+        const bRad = (policeState.strobeRed ? 6 : 16) * s;
+        m.fillStyle = policeState.strobeRed ? 'rgba(255, 36, 36, 0.95)' : 'rgba(127, 29, 29, 0.5)';
+        m.beginPath(); m.arc(mx - cw * 0.24, my - ch * 0.62, rRad * 0.55, 0, Math.PI * 2); m.fill();
+        m.fillStyle = policeState.strobeRed ? 'rgba(30, 58, 138, 0.5)' : 'rgba(56, 189, 248, 0.98)';
+        m.beginPath(); m.arc(mx + cw * 0.24, my - ch * 0.62, bRad * 0.55, 0, Math.PI * 2); m.fill();
+      }
+
       // Crisp inner subtle glass bezel shading
       m.strokeStyle = 'rgba(15, 23, 42, 0.55)';
       m.lineWidth = 3;
@@ -3015,16 +3114,24 @@
         this.extSigLeftMat.color.setHex(leftSig ? 0xffa500 : 0x451a03);
         this.extSigRightMat.color.setHex(rightSig ? 0xffa500 : 0x451a03);
 
-        // Nitro flames only (Varex removed)
-        const showFlame = car.nitroActive;
+        // Nitro flames & Pop-Bang exhaust backfire bursts
+        if (this.popBangFlameTimer > 0) this.popBangFlameTimer = Math.max(0, this.popBangFlameTimer - dt);
+        const isPopFlame = !car.nitroActive && this.popBangFlameTimer > 0 && (Math.floor(nowSec * 36) % 2 === 0);
+        const showFlame = car.nitroActive || isPopFlame;
         for (let i = 0; i < this.nitroFlames.length; i++) {
           const fg = this.nitroFlames[i];
           fg.visible = showFlame;
           if (showFlame) {
             const flicker = 0.78 + Math.random() * 0.52;
-            this.flameOuterMat.color.setHex(0x38bdf8);
-            this.flameInnerMat.color.setHex(0xf0f9ff);
-            fg.scale.set(1.0 + Math.random() * 0.2, 1.0 + Math.random() * 0.2, flicker * 1.35);
+            if (car.nitroActive) {
+              this.flameOuterMat.color.setHex(0x38bdf8);
+              this.flameInnerMat.color.setHex(0xf0f9ff);
+              fg.scale.set(1.0 + Math.random() * 0.2, 1.0 + Math.random() * 0.2, flicker * 1.35);
+            } else {
+              this.flameOuterMat.color.setHex(0xf97316);
+              this.flameInnerMat.color.setHex(0xfef08a);
+              fg.scale.set(0.95, 0.95, flicker * 0.72);
+            }
           }
         }
         // Ambient invulnerability blink
@@ -3033,6 +3140,11 @@
         } else {
           this.extBodyTilt.visible = true;
         }
+      }
+
+      // Live Rainbow RGB Cabin Ambient LED animation when RGB mode selected
+      if (this._ledRgbMode && this.ambientLedMat) {
+        this.ambientLedMat.color.setHSL((nowSec * 0.22) % 1, 0.95, 0.55);
       }
 
       // Cockpit animations (wipers, wheel, horn pad, shifter, tesbih, A/C, cassette, hands, GF)

@@ -1960,3 +1960,461 @@ body.is-mobile-device.is-portrait-lock .rotate-card {
   color: #94a3b8;
   max-width: 270px;
 }
+
+
+/* ==================== CADDE CITY v2: GARAGE, MISSIONS, POLICE, WRONG-WAY, DAILY LB & BADGES ==================== */
+.cash-pill {
+  color: #4ade80;
+  font-weight: 800;
+}
+.cash-val { color: #4ade80; }
+.bar-sep { opacity: 0.45; margin: 0 2px; }
+
+#center-alerts {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  pointer-events: none;
+  z-index: 22;
+}
+
+#wrongway-badge {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-color: rgba(249, 115, 22, 0.72);
+  background: rgba(124, 45, 18, 0.78);
+  color: #fed7aa;
+  font-weight: 900;
+  font-size: 13px;
+  letter-spacing: 0.4px;
+  animation: wwPulse 0.65s ease-in-out infinite alternate;
+}
+#wrongway-badge.hidden { display: none; }
+#wrongway-dist {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #fde047;
+  font-size: 11.5px;
+}
+@keyframes wwPulse {
+  from { box-shadow: 0 0 10px rgba(249, 115, 22, 0.35); }
+  to   { box-shadow: 0 0 22px rgba(239, 68, 68, 0.75); }
+}
+
+#police-hud {
+  position: fixed;
+  top: 114px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 16px;
+  min-width: 230px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1.5px solid rgba(59, 130, 246, 0.75);
+  box-shadow: 0 0 20px rgba(239, 68, 68, 0.38), 0 0 20px rgba(59, 130, 246, 0.38);
+}
+#police-hud.hidden { display: none; }
+.police-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  color: #f8fafc;
+  margin-bottom: 5px;
+}
+.police-siren-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.police-siren-dot.red { background: #ef4444; box-shadow: 0 0 10px #ef4444; animation: sirenBlink 0.36s infinite alternate; }
+.police-siren-dot.blue { background: #38bdf8; box-shadow: 0 0 10px #38bdf8; animation: sirenBlink 0.36s 0.18s infinite alternate; }
+@keyframes sirenBlink {
+  from { opacity: 0.25; transform: scale(0.8); }
+  to   { opacity: 1; transform: scale(1.2); }
+}
+.police-bar {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+#police-bar-fill {
+  height: 100%;
+  width: 100%;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, #ef4444, #38bdf8, #4ade80);
+  transition: transform 0.12s linear;
+}
+
+#mission-card {
+  position: fixed;
+  top: 136px;
+  left: 14px;
+  padding: 8px 12px;
+  min-width: 196px;
+  max-width: 245px;
+  border-color: rgba(56, 189, 248, 0.38);
+  pointer-events: none;
+  z-index: 20;
+}
+#mission-card.hidden { display: none; }
+#mission-card.done-pop {
+  border-color: rgba(74, 222, 128, 0.85);
+  box-shadow: 0 0 18px rgba(74, 222, 128, 0.45);
+}
+.mission-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #e2e8f0;
+  margin-bottom: 5px;
+}
+#mission-prog-txt {
+  color: #38bdf8;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mission-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+#mission-bar-fill {
+  height: 100%;
+  width: 100%;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, #38bdf8, #4ade80);
+  transition: transform 0.15s ease;
+}
+
+/* Golden Achievement Badge Unlock Banner */
+#badge-popup {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-16px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.94));
+  border: 1.5px solid rgba(250, 204, 21, 0.72);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 24px rgba(250, 204, 21, 0.28);
+  z-index: 95;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.28s ease, transform 0.28s ease;
+}
+#badge-popup.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+#badge-popup.hidden { display: none; }
+.badge-pop-icon { font-size: 28px; line-height: 1; }
+.badge-pop-kicker { font-size: 10px; font-weight: 900; letter-spacing: 1px; color: #facc15; }
+.badge-pop-name { font-size: 14px; font-weight: 800; color: #ffffff; }
+.badge-pop-sub { font-size: 11.5px; font-weight: 700; color: #4ade80; }
+
+/* Start Screen Actions + Daily/All-Time Leaderboard Tabs */
+.start-actions-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.start-sub-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+}
+.lb-scope-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.lb-scope-btn {
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.55);
+  color: #94a3b8;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.lb-scope-btn:hover { color: #e2e8f0; border-color: rgba(148, 163, 184, 0.45); }
+.lb-scope-btn.active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #e0f2fe;
+}
+.mp3-upload-btn {
+  border-color: rgba(250, 204, 21, 0.42) !important;
+  color: #fde68a !important;
+}
+
+/* ==================== GARAGE & BADGES MODAL ==================== */
+#garage-modal { z-index: 80; }
+.garage-card {
+  max-width: 780px;
+  width: min(94vw, 780px);
+  max-height: 88vh;
+  overflow-y: auto;
+  text-align: left;
+  padding: 20px 22px;
+}
+.garage-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.garage-heading {
+  margin: 4px 0 0;
+  font-size: 20px;
+}
+.garage-top-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.garage-cash-badge {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.16);
+  border: 1px solid rgba(74, 222, 128, 0.52);
+  color: #4ade80;
+  font-weight: 900;
+  font-size: 14px;
+}
+.garage-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.garage-tab {
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.65);
+  color: #94a3b8;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.garage-tab.active {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(37, 99, 235, 0.28));
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #ffffff;
+}
+.garage-pane.hidden { display: none; }
+
+.garage-cars-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.car-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.68);
+  border: 1.5px solid rgba(148, 163, 184, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.car-card.selected {
+  border-color: #38bdf8;
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.26);
+}
+.car-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.car-card-name { font-size: 15px; font-weight: 900; color: #f8fafc; }
+.car-card-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+.car-card-desc { font-size: 12px; color: #94a3b8; line-height: 1.35; }
+.car-stats { display: flex; flex-direction: column; gap: 4px; }
+.car-stat-row { display: grid; grid-template-columns: 58px 1fr; align-items: center; gap: 8px; font-size: 11px; color: #cbd5e1; }
+.car-stat-track { height: 5px; border-radius: 999px; background: rgba(148, 163, 184, 0.2); overflow: hidden; }
+.car-stat-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #38bdf8, #4ade80); }
+.car-card-btn {
+  margin-top: 2px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(30, 41, 59, 0.9);
+  color: #f8fafc;
+  font-weight: 800;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.car-card-btn.equipped { background: rgba(34, 197, 94, 0.22); border-color: #4ade80; color: #86efac; }
+.car-card-btn.buy { background: linear-gradient(135deg, #d97706, #b45309); border-color: #facc15; color: #fff; }
+
+.mod-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.mod-box {
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+.mod-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: #cbd5e1;
+  margin-bottom: 8px;
+}
+.swatch-row, .chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.swatch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.85);
+  color: #e2e8f0;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.swatch-btn.active { border-color: #38bdf8; background: rgba(56, 189, 248, 0.18); }
+.swatch-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  flex-shrink: 0;
+}
+.swatch-price { font-size: 10.5px; color: #facc15; font-weight: 800; }
+
+.plate-editor-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tr-plate-preview {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  background: #f8fafc;
+  border: 2px solid #0f172a;
+  border-radius: 6px;
+  overflow: hidden;
+  height: 36px;
+}
+.tr-plate-preview .tr-blue {
+  background: #1d4ed8;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 0 7px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+.tr-plate-preview input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #0f172a;
+  font-family: "Segoe UI", monospace;
+  font-weight: 900;
+  font-size: 16px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  padding: 0 8px;
+}
+
+.badges-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.badge-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  opacity: 0.62;
+}
+.badge-card.unlocked {
+  opacity: 1;
+  border-color: rgba(250, 204, 21, 0.55);
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.12), rgba(15, 23, 42, 0.78));
+}
+.badge-card-icon { font-size: 24px; line-height: 1; flex-shrink: 0; }
+.badge-card-name { font-size: 13px; font-weight: 800; color: #f8fafc; }
+.badge-card-desc { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+.badge-card-state { font-size: 10.5px; font-weight: 800; margin-top: 3px; color: #facc15; }
+.badge-card.unlocked .badge-card-state { color: #4ade80; }
+
+/* Mobile compact layout for new HUD & Garage */
+body.is-mobile-device #mission-card {
+  top: auto;
+  bottom: max(136px, calc(env(safe-area-inset-bottom) + 128px));
+  left: max(8px, env(safe-area-inset-left));
+  min-width: 145px;
+  max-width: 185px;
+  padding: 5px 8px;
+}
+body.is-mobile-device #wrongway-badge {
+  top: calc(max(6px, env(safe-area-inset-top)) + 44px);
+  padding: 4px 10px;
+  font-size: 11px;
+}
+body.is-mobile-device #police-hud {
+  top: calc(max(6px, env(safe-area-inset-top)) + 74px);
+  min-width: 170px;
+  padding: 5px 10px;
+}
+@media (max-width: 680px) {
+  .garage-cars-grid, .mod-grid, .badges-grid { grid-template-columns: 1fr; }
+}

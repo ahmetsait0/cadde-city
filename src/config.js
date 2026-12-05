@@ -117,8 +117,8 @@
       },
       {
         id: 'minibus',
-        label: 'Minibüs',
-        weight: 14,
+        label: 'Aksaray Dolmuşu',
+        weight: 13,
         halfW: 1.04,
         halfL: 2.82,
         speedMin: 44,
@@ -126,12 +126,38 @@
         oncomingMin: 40,
         oncomingMax: 60,
         canLaneChange: true,
-        colors: [0xf1f5f9, 0x0284c7, 0x0ea5e9]
+        colors: [0xf1f5f9, 0xe0f2fe, 0xf8fafc]
+      },
+      {
+        id: 'doblo',
+        label: 'Fiat Doblo',
+        weight: 13,
+        halfW: 0.96,
+        halfL: 2.24,
+        speedMin: 52,
+        speedMax: 80,
+        oncomingMin: 46,
+        oncomingMax: 70,
+        canLaneChange: true,
+        colors: [0xf8fafc, 0x94a3b8, 0x475569, 0xdc2626, 0x1e3a8a]
+      },
+      {
+        id: 'sahin',
+        label: 'Tofaş Şahin',
+        weight: 12,
+        halfW: 0.92,
+        halfL: 2.12,
+        speedMin: 56,
+        speedMax: 88,
+        oncomingMin: 48,
+        oncomingMax: 74,
+        canLaneChange: true,
+        colors: [0xf8fafc, 0x7f1d1d, 0x1e3a8a, 0xd6d3d1, 0x15803d]
       },
       {
         id: 'truck',
         label: 'Ağır Kamyon',
-        weight: 14,
+        weight: 12,
         halfW: 1.16,
         halfL: 4.15,
         speedMin: 34,
@@ -141,6 +167,145 @@
         canLaneChange: false,
         colors: [0xdc2626, 0x2563eb, 0x0f766e, 0xd97706, 0x475569]
       }
+    ],
+
+    // Selectable Player Vehicles (Unlockable with Cadde ₺ Cash or High Score)
+    PLAYER_CARS: [
+      {
+        id: 'egea',
+        name: 'Fiat Egea 1.6',
+        badge: 'EGEA',
+        clusterName: 'FIAT EGEA',
+        clusterSub: '1.6 MULTIJET',
+        cost: 0,
+        unlockScore: 0,
+        speedMult: 1.00,
+        accelMult: 1.00,
+        nitroMult: 1.00,
+        steerMult: 1.00,
+        enginePitch: 1.00,
+        engineGrit: 0.16,
+        engineCutoff: 1.00,
+        desc: 'Dengeli ve akıcı Aksaray klasiği',
+        stats: { speed: 78, accel: 76, handling: 82 }
+      },
+      {
+        id: 'sahin',
+        name: 'Tofaş Şahin 1.6S',
+        badge: 'ŞAHİN',
+        clusterName: 'TOFAŞ ŞAHİN',
+        clusterSub: '1.6 S KARB.',
+        cost: 1500,
+        unlockScore: 6000,
+        speedMult: 0.97,
+        accelMult: 1.10,
+        nitroMult: 1.12,
+        steerMult: 1.12,
+        enginePitch: 0.85,
+        engineGrit: 0.34,
+        engineCutoff: 0.92,
+        desc: 'Kıvrak direksiyon, tok karbüratör sesi',
+        stats: { speed: 74, accel: 85, handling: 92 }
+      },
+      {
+        id: 'civic',
+        name: 'Honda Civic RS',
+        badge: 'CIVIC',
+        clusterName: 'HONDA CIVIC',
+        clusterSub: 'VTEC TURBO',
+        cost: 3500,
+        unlockScore: 16000,
+        speedMult: 1.09,
+        accelMult: 1.18,
+        nitroMult: 1.16,
+        steerMult: 1.08,
+        enginePitch: 1.24,
+        engineGrit: 0.24,
+        engineCutoff: 1.18,
+        desc: 'Yüksek devir VTEC sesi & agresif hızlanma',
+        stats: { speed: 90, accel: 94, handling: 88 }
+      },
+      {
+        id: 'passat',
+        name: 'VW Passat 2.0 TSI',
+        badge: 'PASSAT',
+        clusterName: 'VW PASSAT',
+        clusterSub: '2.0 TSI R-LINE',
+        cost: 6000,
+        unlockScore: 30000,
+        speedMult: 1.16,
+        accelMult: 1.14,
+        nitroMult: 1.22,
+        steerMult: 1.02,
+        enginePitch: 0.78,
+        engineGrit: 0.22,
+        engineCutoff: 0.96,
+        desc: 'Otoban kralı, derin motor & en yüksek son hız',
+        stats: { speed: 98, accel: 90, handling: 84 }
+      }
+    ],
+
+    PAINT_COLORS: [
+      { id: 'red',   name: 'Ateş Kırmızısı', hex: 0xb01418, css: '#dc2626', cost: 0 },
+      { id: 'white', name: 'İnci Beyazı',    hex: 0xeef2f6, css: '#f1f5f9', cost: 400 },
+      { id: 'black', name: 'Gece Siyahı',    hex: 0x111827, css: '#111827', cost: 600 },
+      { id: 'nardo', name: 'Nardo Gri',      hex: 0x64748b, css: '#64748b', cost: 750 },
+      { id: 'blue',  name: 'Gece Mavisi',    hex: 0x1d4ed8, css: '#2563eb', cost: 900 },
+      { id: 'gold',  name: 'Altın Bronz',    hex: 0xd97706, css: '#d97706', cost: 1200 }
+    ],
+
+    LED_COLORS: [
+      { id: 'red',     name: 'Kırmızı',       hex: 0xff2d2d, css: '#ff2d2d', cost: 0 },
+      { id: 'cyan',    name: 'Buz Mavisi',    hex: 0x38bdf8, css: '#38bdf8', cost: 300 },
+      { id: 'purple',  name: 'Mor Neon',      hex: 0xc084fc, css: '#c084fc', cost: 400 },
+      { id: 'emerald', name: 'Zümrüt Yeşil',  hex: 0x22c55e, css: '#22c55e', cost: 400 },
+      { id: 'gold',    name: 'Altın Sarı',    hex: 0xfacc15, css: '#facc15', cost: 500 },
+      { id: 'rgb',     name: 'Gökkuşağı RGB', hex: 0xff2d2d, css: 'linear-gradient(90deg,#ef4444,#eab308,#22c55e,#38bdf8,#a855f7)', cost: 950, animated: true }
+    ],
+
+    TESBIH_COLORS: [
+      { id: 'amber',     name: 'Kehribar',       hex: 0xd9730b, emissive: 0x7c2d12, css: '#d9730b', cost: 0 },
+      { id: 'onyx',      name: 'Oltu Siyahı',    hex: 0x18181b, emissive: 0x09090b, css: '#18181b', cost: 300 },
+      { id: 'coral',     name: 'Mercan Kırmızı', hex: 0xdc2626, emissive: 0x7f1d1d, css: '#dc2626', cost: 400 },
+      { id: 'turquoise', name: 'Firuze Mavi',    hex: 0x06b6d4, emissive: 0x155e75, css: '#06b6d4', cost: 500 },
+      { id: 'gold',      name: 'Altın Kaplama',  hex: 0xfacc15, emissive: 0x854d0e, css: '#facc15', cost: 750 }
+    ],
+
+    RIM_STYLES: [
+      { id: 'sport',  name: 'Standart Spor',  cost: 0 },
+      { id: 'black',  name: 'Siyah Mat Jant', cost: 500 },
+      { id: 'gold',   name: 'Altın BBS',      cost: 900 },
+      { id: 'chrome', name: 'Krom Çok Kollu', cost: 1100 }
+    ],
+
+    POPBANG_COST: 1200,
+
+    // EDS Radar & Police Chase Tuning
+    EDS_SPEED_LIMIT: 115,
+    POLICE_CHASE_ESCAPE_DIST: 850, // meters needed to lose the police cruiser
+
+    // Dynamic Mini-Missions Pool
+    MISSIONS: [
+      { id: 'near_miss',     icon: '✂️', title: '5 Yakın Makas Yap',          type: 'near_miss',     target: 5,   rewardScore: 1200, rewardCash: 260 },
+      { id: 'high_speed',    icon: '🚀', title: '175+ km/h Hızda 5 sn Kal',   type: 'high_speed',    target: 5,   rewardScore: 1400, rewardCash: 300 },
+      { id: 'wrong_way',     icon: '⚡', title: 'Ters Şeritte 350m Git',      type: 'wrong_way',     target: 350, rewardScore: 1600, rewardCash: 360 },
+      { id: 'high_beam',     icon: '💡', title: '2 Araca Selektörle Yol Aç',  type: 'high_beam',     target: 2,   rewardScore: 1000, rewardCash: 220 },
+      { id: 'nitro_dist',    icon: '🔥', title: 'Nitro ile 300m Uç',          type: 'nitro_dist',    target: 300, rewardScore: 1300, rewardCash: 280 },
+      { id: 'police_escape', icon: '🚨', title: 'Polis Takibini Atlat',       type: 'police_escape', target: 1,   rewardScore: 2200, rewardCash: 500 }
+    ],
+
+    // Achievements / Badges
+    ACHIEVEMENTS: [
+      { id: 'jilet_makasci',    icon: '✂️', name: 'Jilet Makasçı',     desc: 'Tek seride x5 makas kombosuna ulaş',          rewardCash: 300 },
+      { id: 'ters_serit_delisi',icon: '⚡', name: 'Ters Şerit Delisi', desc: 'Tek seferde ters şeritte 500m sür',            rewardCash: 400 },
+      { id: 'radar_avcisi',     icon: '📸', name: 'Radar Avcısı',      desc: 'EDS radarına 160+ km/h hızla yakalan',        rewardCash: 350 },
+      { id: 'polis_atlatan',    icon: '🚨', name: 'Polis Atlatan',     desc: 'Çakarlı trafik polisinden kaçıp kurtul',      rewardCash: 500 },
+      { id: 'aksaray_krali',    icon: '👑', name: 'Aksaray Kralı',     desc: 'Tek turda 30.000 puana ulaş',                  rewardCash: 800 },
+      { id: 'modifiyeci',       icon: '🔧', name: 'Cadde Modifiyeci',  desc: 'Garajdan araç veya parça özelleştir',         rewardCash: 200 },
+      { id: 'dj_kaset',         icon: '📼', name: 'DJ Kaset',          desc: 'Kendi MP3 parçanı teybe takıp çal',           rewardCash: 250 },
+      { id: 'kiskanclik_krizi', icon: '😡', name: 'Kıskançlık Krizi',  desc: 'Kaldırımdakilere laf atıp trip ye',           rewardCash: 200 },
+      { id: 'roket_200',        icon: '🚀', name: '200+ Roket',        desc: '200 km/h hız sınırını aş',                    rewardCash: 350 },
+      { id: 'gorev_ustasi',     icon: '🎯', name: 'Görev Ustası',      desc: 'Toplam 3 dinamik görev tamamla',              rewardCash: 450 }
     ],
 
     // City Venues (Aksaray & Özel Dükkan İsimleri — 17 Mekan)
@@ -183,7 +348,7 @@
       'GÖZÜNÜ OYARIM SENİN KİME LAF ATIYOSUN?! 🤬💢',
       'BEN BURDA OTURURKEN Mİ?! Bİ DAHA YAP BAKALIM! 😤🔥',
       'ÇEK SAĞA İNİYORUM! YAZIKLAR OLSUN SANA! 😡💔',
-      'Kırmızı elbise giydim senin baktığın yere bak! 😤💅',
+      'Siyah elbise giydim senin baktığın yere bak! 😤💅',
       'İndir beni şurada taksiye bineceğim! 🤬🚕',
       'Kaldırımdakilere ıslık çalmak ha?! Evde görüşürüz! 😡⚡',
       'YUH SANA! Gözün dışarıda kalmasın önüne bak! 🤬🔥'
@@ -192,7 +357,7 @@
     GF_GREET_LINES: [
       'Selam aşkım, harika sürüyorsun! 😍❤️',
       'Yanında yolculuk etmek dünyanın en güzel şeyi 🥰✨',
-      'Bu kırmızı elbisem yakışmış mı aşkım? 💃❤️',
+      'Bu siyah elbisem yakışmış mı aşkım? 💃❤️',
       'Bana öyle bakma yola bak, kaza yapacağız! 😉❤️',
       'Aksaray\'ın en yakışıklı şoförü yanımda 😍🔥',
       'Bi kahve molası versek mi Aksaray Kahvecisi\'nde? ☕💕'
@@ -285,13 +450,42 @@
       'Aşkım birazdan Kaos Döner\'de duralım mı acıktım 😋🌯',
       'Telefonuma bakıyorum ama gözüm sende aşkım 😉📱',
       'Atatürk Bulvarı bugün ne kadar güzel görünüyor ✨🌆',
-      'Selfie çekelim mi? Kırmızı elbisemle harika çıktım 📸💅',
+      'Selfie çekelim mi? Siyah elbisemle harika çıktım 📸💅',
       'Aksaray Kahvecisi\'nden buzlu latte alsak mı? ☕💕',
       'Bu Egea\'nın içi de baya konforluymuş aşkım 😍🚗',
       'Saçlarım güzel duruyor mu, rüzgardan bozulmasın 💁‍♀️✨',
       'Aşkım akşam nereye gidiyoruz, planın ne? 😉🌙',
       'Yan aynadan arkaya bak, herkes bize bakıyor 😎🔥',
       'Biraz daha cadde turu atalım mı, keyfim yerinde 🎶❤️'
+    ],
+
+    GF_RADAR_REACT: [
+      'EYVAH!! EDS flaş patladı ceza yedik aşkım! 📸😱',
+      'Ben sana 115\'i geçme demiştim, radar çekti bizi! 📸😅',
+      'Aşkım gülümse, EDS güzel yakaladı! 😂📸'
+    ],
+
+    GF_POLICE_START: [
+      'AŞKIM ARKADA ÇAKAR VAR! POLİS PEŞİMİZDE! 🚨😱',
+      'EYVAH TRAFİK POLİSİ SİREN AÇTI, BAS GAZA! 🚨🔥',
+      'Aynaya bak aşkım mavi-kırmızı yanıyor, kaçalım! 😱🚨'
+    ],
+
+    GF_POLICE_ESCAPE: [
+      'OH BE! Polisi atlattık aşkım kalbim duruyordu! 😮‍💨❤️',
+      'Efsane kaçtık, kimse yetişemez bize! 🔥🏆',
+      'Aşkım tozunu yutturdun polislere! 😎💨'
+    ],
+
+    GF_WRONGWAY_REACT: [
+      'AŞKIM TERS ŞERİTTESİN KARŞIDAN GELİYORLAR! 😱⚡',
+      'Ters şeritte makas mı atılır delirdin mi aşkım?! 😨🔥',
+      'Kalbim ağzımda! Çabuk sağ şeride geç aşkım! 💓😱'
+    ],
+
+    GF_MISSION_REACT: [
+      'Görevi kaptık aşkım, harikasın! 🎯❤️',
+      'İşte bu! Aksaray caddesi senden sorulur! 🏆✨'
     ]
   };
 

@@ -19,6 +19,7 @@
       this.rageIcons = [];
       this.hornWaves = [];
       this.nearMissFlash = { left: 0, right: 0, ultra: false };
+      this.radarFlash = 0;
 
       // Full-screen heavy cigarette exhale smoke (500ms dense full cover + smooth dissipation)
       this.smokeScreen = {
@@ -135,7 +136,34 @@
       smokeFog.addColorStop(0.55, 'rgba(203, 213, 225, 0.72)');
       smokeFog.addColorStop(1, 'rgba(148, 163, 184, 0.58)');
 
-      this._grads = { nitro, danger, hbBloom, hbStreak, nmLeftGold, nmLeftCyan, nmRightGold, nmRightCyan, smokeFog };
+      const policeLeftRed = g.createLinearGradient(0, 0, w * 0.26, 0);
+      policeLeftRed.addColorStop(0, 'rgba(239, 68, 68, 0.46)');
+      policeLeftRed.addColorStop(1, 'rgba(239, 68, 68, 0)');
+
+      const policeRightBlue = g.createLinearGradient(w, 0, w * 0.74, 0);
+      policeRightBlue.addColorStop(0, 'rgba(59, 130, 246, 0.46)');
+      policeRightBlue.addColorStop(1, 'rgba(59, 130, 246, 0)');
+
+      const policeLeftBlue = g.createLinearGradient(0, 0, w * 0.26, 0);
+      policeLeftBlue.addColorStop(0, 'rgba(59, 130, 246, 0.46)');
+      policeLeftBlue.addColorStop(1, 'rgba(59, 130, 246, 0)');
+
+      const policeRightRed = g.createLinearGradient(w, 0, w * 0.74, 0);
+      policeRightRed.addColorStop(0, 'rgba(239, 68, 68, 0.46)');
+      policeRightRed.addColorStop(1, 'rgba(239, 68, 68, 0)');
+
+      const wrongWay = g.createRadialGradient(w * 0.5, h * 0.5, w * 0.30, w * 0.5, h * 0.5, w * 0.70);
+      wrongWay.addColorStop(0, 'rgba(249, 115, 22, 0)');
+      wrongWay.addColorStop(1, 'rgba(249, 115, 22, 0.30)');
+
+      this._grads = {
+        nitro, danger, hbBloom, hbStreak, nmLeftGold, nmLeftCyan, nmRightGold, nmRightCyan, smokeFog,
+        policeLeftRed, policeRightBlue, policeLeftBlue, policeRightRed, wrongWay
+      };
+    }
+
+    triggerRadarFlash() {
+      this.radarFlash = 1.0;
     }
 
     setQualityMode(mode) {
@@ -351,7 +379,7 @@
       const g = this.ctx;
       const w = this.w, h = this.h;
       const grads = this._grads;
-      const { car, weatherMode, lightningFlash, gameMode, hp, nowSec, isPlaying } = state;
+      const { car, weatherMode, lightningFlash, gameMode, hp, nowSec, isPlaying, policeState, wrongWayIntensity = 0 } = state;
 
       g.clearRect(0, 0, w, h);
 
@@ -464,6 +492,40 @@
         g.fillStyle = grads.danger;
         g.fillRect(0, 0, w, h);
         g.globalAlpha = 1;
+      }
+
+      // 4b. Wrong-Way Risk Amber-Red Edge Pulse
+      if (wrongWayIntensity > 0.02 && isPlaying) {
+        const pulse = 0.65 + Math.sin(nowSec * 9) * 0.35;
+        g.globalAlpha = M.clamp(wrongWayIntensity * pulse, 0, 0.9);
+        g.fillStyle = grads.wrongWay;
+        g.fillRect(0, 0, w, h);
+        g.globalAlpha = 1;
+      }
+
+      // 4c. Traffic Police Red/Blue Side Strobe Glow
+      if (policeState && policeState.active && isPlaying) {
+        const pAlpha = 0.36 + (policeState.proximity || 0.5) * 0.52;
+        g.globalAlpha = M.clamp(pAlpha, 0, 0.9);
+        if (policeState.strobeRed) {
+          g.fillStyle = grads.policeLeftRed;
+          g.fillRect(0, 0, w * 0.28, h);
+          g.fillStyle = grads.policeRightBlue;
+          g.fillRect(w * 0.72, 0, w * 0.28, h);
+        } else {
+          g.fillStyle = grads.policeLeftBlue;
+          g.fillRect(0, 0, w * 0.28, h);
+          g.fillStyle = grads.policeRightRed;
+          g.fillRect(w * 0.72, 0, w * 0.28, h);
+        }
+        g.globalAlpha = 1;
+      }
+
+      // 4d. EDS Speed Radar Bright Camera Flash
+      if (this.radarFlash > 0.01) {
+        this.radarFlash = Math.max(0, this.radarFlash - dt * 2.4);
+        g.fillStyle = `rgba(255, 253, 240, ${(this.radarFlash * 0.78).toFixed(3)})`;
+        g.fillRect(0, 0, w, h);
       }
 
       // 5. Storm raindrops & lightning flash (batched single path!)
