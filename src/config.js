@@ -182,20 +182,116 @@
       'NE DİYOSUN SEN BE?! ÖNÜNE BAK İNDİR BENİ! 😡🔥',
       'GÖZÜNÜ OYARIM SENİN KİME LAF ATIYOSUN?! 🤬💢',
       'BEN BURDA OTURURKEN Mİ?! Bİ DAHA YAP BAKALIM! 😤🔥',
-      'ÇEK SAĞA İNİYORUM! YAZIKLAR OLSUN SANA! 😡💔'
+      'ÇEK SAĞA İNİYORUM! YAZIKLAR OLSUN SANA! 😡💔',
+      'Kırmızı elbise giydim senin baktığın yere bak! 😤💅',
+      'İndir beni şurada taksiye bineceğim! 🤬🚕',
+      'Kaldırımdakilere ıslık çalmak ha?! Evde görüşürüz! 😡⚡',
+      'YUH SANA! Gözün dışarıda kalmasın önüne bak! 🤬🔥'
+    ],
+
+    GF_GREET_LINES: [
+      'Selam aşkım, harika sürüyorsun! 😍❤️',
+      'Yanında yolculuk etmek dünyanın en güzel şeyi 🥰✨',
+      'Bu kırmızı elbisem yakışmış mı aşkım? 💃❤️',
+      'Bana öyle bakma yola bak, kaza yapacağız! 😉❤️',
+      'Aksaray\'ın en yakışıklı şoförü yanımda 😍🔥',
+      'Bi kahve molası versek mi Aksaray Kahvecisi\'nde? ☕💕'
+    ],
+
+    GF_GREET_FAST_LINES: [
+      'Aşkım 150+ giderken bana bakma önüne bak! 😱❤️',
+      'Gözün yolda olsun aşkım, uçuyoruz resmen! 🚀😍',
+      'Hem hızlı hem romantik, kalbim dayanmıyor! 💓🔥'
+    ],
+
+    GF_LOOK_AT_ME_LINES: [
+      'Ne bakıyorsun öyle hayran hayran aşkım? 😉❤️',
+      'Bana değil yola bak yakışıklı, çarpacağız! 😍🚗',
+      'Gözlerini benden alamıyorsun değil mi? 💅💕',
+      'Tamam çok güzelim biliyorum ama direksiyona odaklan! 😘🔥'
     ],
 
     GF_HORN_REACT: [
       'Aşkım direksiyonu kıracaksın yavaş bas! 😅📯',
       'Ooo ortalık inledi herkes duydu! 😂',
-      'Tamam tamam açılır önümüz sakin ol aşkım ❤️'
+      'Tamam tamam açılır önümüz sakin ol aşkım ❤️',
+      'Aşkım bütün Aksaray duydu yeter artık! 😂📯',
+      'Tamam kral sensin, yol senin sakin ol 😅❤️'
     ],
 
     GF_NEARMISS_REACT: [
       'Vayyy jilet gibi geçtin aşkım! 🔥😍',
       'Ay kalbim duracaktı, ne makas attın! 😱❤️',
       'Egea akıyor maşallah! 🚀✨',
-      'Şoförlüğüne hayranım ama dikkat et! 😍'
+      'Şoförlüğüne hayranım ama dikkat et! 😍',
+      'Aynayı sıyırdık aşkım nefesim kesildi! 😱🔥',
+      'F1 pilotu musun mübarek, helal olsun! 🏆😍',
+      'Makyajım bozulacak bu makaslardan aşkım! 💄😂'
+    ],
+
+    GF_NITRO_REACT: [
+      'VUUU! Koltuğa yapıştım aşkım uçuyoruz! 🚀😱',
+      'Aşkım turbo açtın saçlarım dağıldı! 💨😍',
+      'Egea değil roket bu mübarek! ⚡🔥',
+      'Yavaşla aşkım kalbim yerinden çıkacak! 💓🚀'
+    ],
+
+    GF_HIGH_SPEED_REACT: [
+      'Aşkım 170 oldu radar yiyeceğiz yavaşla! 📸😱',
+      'Bu hızda Aksaray\'dan Ankara\'ya 10 dakikada gideriz! 🚀😅',
+      'Egea\'nın ibresi dayanacak aşkım dikkat et! 🔥😳',
+      'Rüzgar sesi uçak gibi, yavaşla biraz aşkım! 💨💓'
+    ],
+
+    GF_SMOKE_REACT: [
+      'Aşkım dumanı camdan dışarı üfle parfümüm gitti! 💨😤',
+      'Of bütün araba duman oldu, aç şu klimayı! 🚬😅',
+      'Şu sigarayı azalt artık aşkım ya... 🙄💕',
+      'Aşkım elbiseme hep duman sindi, camı az aç! 💨💅'
+    ],
+
+    GF_HIGHBEAM_REACT: [
+      'Vayy selektörü çaktın hemen sağa çekildi! 💡😎',
+      'Aşkım yolun ağası gibisin herkes yol veriyor! 🔥😍',
+      'Öndeki korkudan kaçtı resmen 😂💡'
+    ],
+
+    GF_MUSIC_REACT: [
+      'Bayılıyorum bu şarkıya, sesi biraz daha açsana! 🎵💃',
+      'Ooo tam cadde havası, müziğe bak! 🎶✨',
+      'Bu kasetle gece gündüz gezilir aşkım! 📼❤️'
+    ],
+
+    GF_WEATHER_REACT: {
+      sunny: 'Hava mis gibi, güneş gözlüklerimi takayım mı? ☀️😍',
+      night: 'Gece Aksaray ışıkları çok romantik görünüyor ✨🌙',
+      snow:  'Aşkım kar yağıyor yerler kaygan, dikkatli sür! ❄️🧣',
+      storm: 'Ay şimşek çaktı! Silecekleri hızlandır aşkım! ⛈️😱'
+    },
+
+    GF_CRASH_HEADON_LINES: [
+      'AŞKIM KAFA KAFAYA GİRDİK! 😱💥',
+      'EYVAH!! Fren nerede aşkım?! 😱🚗💥',
+      'Ödüm koptu aşkım, ters şeritten çık! 😵‍💫💥'
+    ],
+
+    GF_CRASH_LINES: [
+      'Aşkım dikkat et çarptık! 😱',
+      'Ay telefonum elimden uçuyordu! 📱😱',
+      'Egea\'nın tampon gitti aşkım yavaş! 😅💥'
+    ],
+
+    GF_AMBIENT_CHAT: [
+      'Aşkım birazdan Kaos Döner\'de duralım mı acıktım 😋🌯',
+      'Telefonuma bakıyorum ama gözüm sende aşkım 😉📱',
+      'Atatürk Bulvarı bugün ne kadar güzel görünüyor ✨🌆',
+      'Selfie çekelim mi? Kırmızı elbisemle harika çıktım 📸💅',
+      'Aksaray Kahvecisi\'nden buzlu latte alsak mı? ☕💕',
+      'Bu Egea\'nın içi de baya konforluymuş aşkım 😍🚗',
+      'Saçlarım güzel duruyor mu, rüzgardan bozulmasın 💁‍♀️✨',
+      'Aşkım akşam nereye gidiyoruz, planın ne? 😉🌙',
+      'Yan aynadan arkaya bak, herkes bize bakıyor 😎🔥',
+      'Biraz daha cadde turu atalım mı, keyfim yerinde 🎶❤️'
     ]
   };
 

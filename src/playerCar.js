@@ -14,6 +14,114 @@
     g.closePath();
   }
 
+  // Smooth rounded-corner 3D automotive panel helper (low-poly beveled ExtrudeGeometry, centered at origin)
+  function makeRoundedBoxGeo(w, h, d, r = 0.014, bevel = 0.005, curveSegs = 8) {
+    const hw = w * 0.5, hh = h * 0.5;
+    const rad = Math.min(r, hw * 0.92, hh * 0.92);
+    const s = new THREE.Shape();
+    s.moveTo(-hw + rad, -hh);
+    s.lineTo(hw - rad, -hh);
+    s.quadraticCurveTo(hw, -hh, hw, -hh + rad);
+    s.lineTo(hw, hh - rad);
+    s.quadraticCurveTo(hw, hh, hw - rad, hh);
+    s.lineTo(-hw + rad, hh);
+    s.quadraticCurveTo(-hw, hh, -hw, hh - rad);
+    s.lineTo(-hw, -hh + rad);
+    s.quadraticCurveTo(-hw, -hh, -hw + rad, -hh);
+
+    const b = Math.min(bevel, d * 0.42);
+    const geo = new THREE.ExtrudeGeometry(s, {
+      depth: Math.max(0.002, d - b * 2),
+      bevelEnabled: b > 0,
+      bevelThickness: b,
+      bevelSize: b,
+      bevelSegments: 3,
+      curveSegments: curveSegs
+    });
+    geo.center();
+    return geo;
+  }
+
+  // Flat rounded-corner 2D mesh with properly normalized [0..1] UVs (for flush mirror glass surfaces)
+  function makeRoundedPlaneGeo(w, h, r = 0.015, curveSegs = 8) {
+    const hw = w * 0.5, hh = h * 0.5;
+    const rad = Math.min(r, hw * 0.92, hh * 0.92);
+    const s = new THREE.Shape();
+    s.moveTo(-hw + rad, -hh);
+    s.lineTo(hw - rad, -hh);
+    s.quadraticCurveTo(hw, -hh, hw, -hh + rad);
+    s.lineTo(hw, hh - rad);
+    s.quadraticCurveTo(hw, hh, hw - rad, hh);
+    s.lineTo(-hw + rad, hh);
+    s.quadraticCurveTo(-hw, hh, -hw, hh - rad);
+    s.lineTo(-hw, -hh + rad);
+    s.quadraticCurveTo(-hw, -hh, -hw + rad, -hh);
+
+    const geo = new THREE.ShapeGeometry(s, curveSegs);
+    const pos = geo.attributes.position;
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      uv.setXY(i, (pos.getX(i) + hw) / w, (pos.getY(i) + hh) / h);
+    }
+    uv.needsUpdate = true;
+    return geo;
+  }
+
+  // Flowing sculpted Fiat Egea curved dashboard body (cross-section in Z/Y extruded smoothly across cabin X)
+  function makeSculptedDashGeo(width) {
+    const s = new THREE.Shape();
+    // Shape X -> -Z (depth forward), Shape Y -> Y (height)
+    // Back (windshield base) at sx = 0.44, driver-facing rounded bullnose lip at sx = -0.02
+    s.moveTo(0.44, -0.05);
+    s.lineTo(0.44, 0.08);
+    // Gentle curved top surface sweeping softly up toward driver brow
+    s.quadraticCurveTo(0.24, 0.138, 0.05, 0.132);
+    // Smooth rounded automotive bullnose edge facing cabin
+    s.quadraticCurveTo(-0.02, 0.126, -0.028, 0.068);
+    // Softly tucked lower edge curving cleanly back toward knee bolster
+    s.quadraticCurveTo(-0.025, 0.010, 0.04, -0.03);
+    s.lineTo(0.44, -0.05);
+
+    const geo = new THREE.ExtrudeGeometry(s, {
+      depth: width - 0.04,
+      bevelEnabled: true,
+      bevelThickness: 0.022,
+      bevelSize: 0.018,
+      bevelSegments: 4,
+      curveSegments: 10
+    });
+    geo.translate(0, 0, -(width - 0.04) * 0.5);
+    // Rotate +90° around Y so shape X maps to -Z (forward) and extrusion depth maps cleanly along cabin X
+    geo.rotateY(Math.PI / 2);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  // Smooth wide-shouldered Fiat Egea domed gauge binnacle hood (clears both twin circular dials 100%!)
+  function makeCurvedBinnacleHoodGeo(outerW, outerH, depth, wall = 0.020) {
+    const hw = outerW * 0.5;
+    const s = new THREE.Shape();
+    s.moveTo(-hw, 0);
+    s.bezierCurveTo(-hw - 0.004, outerH * 0.88, -hw * 0.62, outerH + 0.018, 0, outerH + 0.022);
+    s.bezierCurveTo(hw * 0.62, outerH + 0.018, hw + 0.004, outerH * 0.88, hw, 0);
+    s.lineTo(hw - wall, 0);
+    s.bezierCurveTo(hw - wall, outerH * 0.82, hw * 0.56, outerH + 0.018 - wall, 0, outerH + 0.022 - wall);
+    s.bezierCurveTo(-(hw * 0.56), outerH + 0.018 - wall, -(hw - wall), outerH * 0.82, -(hw - wall), 0);
+    s.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(s, {
+      depth: depth,
+      bevelEnabled: true,
+      bevelThickness: 0.008,
+      bevelSize: 0.007,
+      bevelSegments: 3,
+      curveSegments: 16
+    });
+    geo.translate(0, 0, -depth * 0.5);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
   class PlayerCar {
     constructor(scene, texFactory) {
       this.scene = scene;
@@ -33,9 +141,9 @@
       this.exteriorRoot.visible = false;
       this.root.add(this.exteriorRoot);
 
-      // Shared cabin light
-      this.cabinLight = new THREE.PointLight(0xfff1e6, 0.92, 4.5);
-      this.cabinLight.position.set(0.15, 1.38, -0.05);
+      // Shared cabin light (softly illuminates both Egea front cockpit and enclosed rear cabin)
+      this.cabinLight = new THREE.PointLight(0xfff4eb, 0.95, 6.2);
+      this.cabinLight.position.set(0.24, 1.44, 0.25);
       this.cockpitRoot.add(this.cabinLight);
 
       // Headlight beams (low road-hugging pools visible in night/storm)
@@ -85,17 +193,80 @@
         this.root.add(flare);
       });
 
-      // Shared materials
-      this.dashMat = new THREE.MeshStandardMaterial({ color: 0x181c24, roughness: 0.78, metalness: 0.12 });
-      this.trimMat = new THREE.MeshStandardMaterial({ color: 0x262c38, roughness: 0.6, metalness: 0.25 });
-      this.chromeMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, metalness: 0.9, roughness: 0.18 });
-      this.leatherMat = new THREE.MeshStandardMaterial({ color: 0x14171f, roughness: 0.72, metalness: 0.08 });
+      // Shared materials (Phase 4: True sRGB->Linear deep Fiat Egea charcoal-black palette + procedural micro-grain bumpMaps + crisp satin-chrome contrast!)
+      const srgbCol = (hex) => new THREE.Color(hex).convertSRGBToLinear();
+      const dashBump = texFactory.getDashGrainBumpTexture();
+      const leatherBump = texFactory.getLeatherGrainBumpTexture();
+      const seatBump = texFactory.getSeatFabricBumpTexture();
+      const headlinerBump = texFactory.getHeadlinerBumpTexture();
+
+      this.dashMat = new THREE.MeshStandardMaterial({
+        color: srgbCol(0x232730),
+        bumpMap: dashBump,
+        bumpScale: 0.0024,
+        roughness: 0.84,
+        metalness: 0.05
+      });
+      this.trimMat = new THREE.MeshStandardMaterial({
+        color: srgbCol(0x2b303c),
+        bumpMap: dashBump,
+        bumpScale: 0.0018,
+        roughness: 0.68,
+        metalness: 0.14
+      });
+      this.chromeMat = new THREE.MeshStandardMaterial({
+        color: srgbCol(0xf1f5f9),
+        metalness: 0.96,
+        roughness: 0.12
+      });
+      this.leatherMat = new THREE.MeshStandardMaterial({
+        color: srgbCol(0x1b1e26),
+        bumpMap: leatherBump,
+        bumpScale: 0.0028,
+        roughness: 0.60,
+        metalness: 0.07
+      });
+      this.headlinerMat = new THREE.MeshStandardMaterial({
+        color: srgbCol(0xb6bcc6),
+        bumpMap: headlinerBump,
+        bumpScale: 0.0015,
+        roughness: 0.92,
+        metalness: 0.02
+      });
+      this.seatFabricMat = new THREE.MeshStandardMaterial({
+        map: texFactory.makeSeatFabricTexture(),
+        bumpMap: seatBump,
+        bumpScale: 0.0032,
+        roughness: 0.86,
+        metalness: 0.04
+      });
+      this.carpetMat = new THREE.MeshStandardMaterial({
+        color: srgbCol(0x14171f),
+        bumpMap: seatBump,
+        bumpScale: 0.004,
+        roughness: 0.96,
+        metalness: 0.02
+      });
       this.egeaRedMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, metalness: 0.72, roughness: 0.22 });
-      this.skinMat = new THREE.MeshStandardMaterial({ color: 0xe6b89c, roughness: 0.65 });
-      this.wheelLeatherMat = new THREE.MeshStandardMaterial({ color: 0x08090c, roughness: 0.55, metalness: 0.08 });
-      this.pianoBlackMat = new THREE.MeshStandardMaterial({ color: 0x050608, roughness: 0.1, metalness: 0.45 });
-      this.aluMat = new THREE.MeshStandardMaterial({ color: 0xc9ced8, roughness: 0.3, metalness: 0.9 });
-      this.stitchMat = new THREE.MeshBasicMaterial({ color: 0xe11d2a });
+      this.skinMat = new THREE.MeshStandardMaterial({ color: srgbCol(0xdca280), roughness: 0.56 });
+      this.wheelLeatherMat = new THREE.MeshStandardMaterial({
+        color: srgbCol(0x16181f),
+        bumpMap: leatherBump,
+        bumpScale: 0.0032,
+        roughness: 0.52,
+        metalness: 0.06
+      });
+      this.pianoBlackMat = new THREE.MeshStandardMaterial({
+        color: srgbCol(0x0b0d12),
+        roughness: 0.11,
+        metalness: 0.42
+      });
+      this.aluMat = new THREE.MeshStandardMaterial({
+        color: srgbCol(0xdce3ec),
+        roughness: 0.19,
+        metalness: 0.92
+      });
+      this.stitchMat = new THREE.MeshBasicMaterial({ color: 0xdbe4ee });
       this.ambientLedMat = new THREE.MeshBasicMaterial({ color: 0xff2d2d, toneMapped: false });
 
       // Pre-allocated scratch vectors (ZERO per-frame GC!)
@@ -108,9 +279,9 @@
       this._vWindup = new THREE.Vector3(0.068, 1.015, -0.105);
       this._vSlam = new THREE.Vector3();
       this._vBack = new THREE.Vector3();
-      this._vCassHand = new THREE.Vector3(0.43, 0.95, -0.25);
-      this._vCassSlot = new THREE.Vector3(0.338, 0.851, -0.392);
-      this._vCassIn = new THREE.Vector3(0.338, 0.851, -0.505);
+      this._vCassHand = new THREE.Vector3(0.46, 0.78, -0.25);
+      this._vCassSlot = new THREE.Vector3(0.398, 0.674, -0.425);
+      this._vCassIn = new THREE.Vector3(0.398, 0.674, -0.535);
       this._vTemp = new THREE.Vector3();
 
       this.RADIO_W = 768;
@@ -120,18 +291,23 @@
       }));
       this.RADIO_CASS_AREA = { x: 26, y: 66, w: 292, h: 270 };
       this.specLevels = new Array(28).fill(0);
-      this.SHIFT_X = 0.245;
-      this.SHIFT_Y = 0.832;
-      this.SHIFT_Z = -0.345;
+      // Centered cleanly on the tunnel squarely between driver (-0.02) and passenger (+0.84)
+      this.SHIFT_X = 0.41;
+      this.SHIFT_Y = 0.650;
+      this.SHIFT_Z = -0.22;
 
       this._buildCockpit();
       this._buildExterior();
 
-      // Damp dark leather/plastic reflections inside cabin
+      // Calibrate interior reflections: gleaming satin chrome & piano black vs refined matte-grained leather/dash
       this.cockpitRoot.traverse(o => {
         const ms = Array.isArray(o.material) ? o.material : [o.material];
         ms.forEach(m => {
-          if (m && m.isMeshStandardMaterial) m.envMapIntensity = m.metalness >= 0.8 ? 0.9 : 0.25;
+          if (m && m.isMeshStandardMaterial) {
+            if (m.metalness >= 0.85) m.envMapIntensity = 1.32;
+            else if (m.roughness <= 0.15) m.envMapIntensity = 0.95;
+            else m.envMapIntensity = 0.30;
+          }
         });
       });
 
@@ -183,136 +359,380 @@
       this.wiperLeft = makeWiper(-0.28);
       this.wiperRight = makeWiper(0.34);
 
-      // Dashboard, Console, Pillars, Doors, Roof
-      const dashTop = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.14, 0.36), this.dashMat);
-      dashTop.position.set(0.34, 0.89, -0.72);
-      cg.add(dashTop);
+      // Sculpted Curved Fiat Egea Dashboard, Soft-Beveled Console, Sweeping Chrome Trim & Pill Side Vents
+      const dashSculpted = new THREE.Mesh(makeSculptedDashGeo(1.84), this.dashMat);
+      dashSculpted.position.set(0.33, 0.805, -0.522);
+      cg.add(dashSculpted);
 
-      const dashLower = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.34, 0.24), this.trimMat);
-      dashLower.position.set(0.34, 0.66, -0.66);
+      // Softly beveled lower knee-bolster dash apron
+      const dashLower = new THREE.Mesh(makeRoundedBoxGeo(1.82, 0.36, 0.24, 0.032, 0.012, 8), this.trimMat);
+      dashLower.position.set(0.33, 0.675, -0.625);
       cg.add(dashLower);
 
-      const centerConsole = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.18), this.dashMat);
-      centerConsole.position.set(0.35, 0.72, -0.54);
+      // Softly rounded Center Console Body (blends smoothly into curved dash top around y=0.985)
+      const centerConsole = new THREE.Mesh(makeRoundedBoxGeo(0.365, 0.41, 0.20, 0.032, 0.012, 8), this.dashMat);
+      centerConsole.position.set(0.41, 0.785, -0.588);
       cg.add(centerConsole);
 
-      const centerTunnel = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.85), this.trimMat);
-      centerTunnel.position.set(0.33, 0.56, -0.18);
+      // Softly beveled Center Tunnel running cleanly between driver & passenger seats
+      const centerTunnel = new THREE.Mesh(makeRoundedBoxGeo(0.34, 0.24, 1.12, 0.032, 0.014, 8), this.trimMat);
+      centerTunnel.position.set(0.41, 0.51, -0.06);
       cg.add(centerTunnel);
 
-      const pillarGeo = new THREE.BoxGeometry(0.085, 0.86, 0.09);
-      const pillarL = new THREE.Mesh(pillarGeo, this.dashMat);
-      pillarL.position.set(-0.56, 1.32, -0.58);
-      pillarL.rotation.x = 0.46;
-      cg.add(pillarL);
+      // Signature Fiat Egea sweeping brushed satin-chrome horizontal dash accent bar (rounded ends)
+      const dashChromeRight = new THREE.Mesh(makeRoundedBoxGeo(0.62, 0.010, 0.014, 0.004, 0.002, 6), this.aluMat);
+      dashChromeRight.position.set(0.90, 0.855, -0.506);
+      cg.add(dashChromeRight);
 
-      const pillarR = new THREE.Mesh(pillarGeo, this.dashMat);
-      pillarR.position.set(1.22, 1.32, -0.58);
-      pillarR.rotation.x = 0.46;
-      cg.add(pillarR);
+      const dashChromeLeft = new THREE.Mesh(makeRoundedBoxGeo(0.28, 0.010, 0.014, 0.004, 0.002, 6), this.aluMat);
+      dashChromeLeft.position.set(-0.36, 0.875, -0.516);
+      cg.add(dashChromeLeft);
 
-      const roofBar = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.07, 1.45), this.dashMat);
-      roofBar.position.set(0.33, 1.72, 0.06);
-      cg.add(roofBar);
+      // ---- Decorative Left-of-Steering-Wheel Fiat Egea Control Pod (Headlight Leveling, Cluster Dimmer, Fog Lamps, ESP/Trunk — purely decorative!) ----
+      const leftPodGroup = new THREE.Group();
+      leftPodGroup.position.set(-0.335, 0.802, -0.464);
+      leftPodGroup.rotation.y = 0.16;
+      leftPodGroup.rotation.x = -0.06;
+      cg.add(leftPodGroup);
 
-      const leftDoor = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.52, 1.2), this.trimMat);
-      leftDoor.position.set(-0.62, 0.76, -0.12);
-      cg.add(leftDoor);
+      const leftPodHousing = new THREE.Mesh(makeRoundedBoxGeo(0.148, 0.074, 0.018, 0.010, 0.003, 6), this.pianoBlackMat);
+      leftPodGroup.add(leftPodHousing);
+      const leftPodChrome = new THREE.Mesh(makeRoundedBoxGeo(0.144, 0.005, 0.020, 0.002, 0.001, 4), this.aluMat);
+      leftPodChrome.position.set(0, -0.036, 0.002);
+      leftPodGroup.add(leftPodChrome);
+      const leftPodFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.136, 0.066),
+        new THREE.MeshBasicMaterial({ map: tf.makeLeftDashSwitchPodTexture(), toneMapped: false })
+      );
+      leftPodFace.position.z = 0.0096;
+      leftPodGroup.add(leftPodFace);
+      // Tactile 3D decorative rotary dimmer thumbwheel & top button bevel ridge
+      const dimmerWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.010, 14), this.trimMat);
+      dimmerWheel.rotation.z = Math.PI / 2;
+      dimmerWheel.position.set(-0.056, -0.015, 0.010);
+      leftPodGroup.add(dimmerWheel);
+      [-0.044, -0.014, 0.018, 0.048].forEach(bx => {
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.005, 0.005), this.trimMat);
+        cap.position.set(bx, 0.027, 0.011);
+        leftPodGroup.add(cap);
+      });
 
-      const rightDoor = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.52, 1.2), this.trimMat);
-      rightDoor.position.set(1.28, 0.76, -0.12);
-      cg.add(rightDoor);
+      // Top-of-Dashboard Slotted Windshield Defroster Vent Grilles + Subtle Passenger AIRBAG Embossing (from Fiat Egea photo!)
+      [-0.02, 0.72].forEach(dx => {
+        const defVent = new THREE.Mesh(makeRoundedBoxGeo(0.42, 0.008, 0.032, 0.006, 0.002, 6), this.pianoBlackMat);
+        defVent.position.set(dx, 0.996, -0.66);
+        cg.add(defVent);
+      });
+      const dashAirbagBadge = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.105, 0.024),
+        new THREE.MeshBasicMaterial({ map: tf.makeDashAirbagEmbossedTexture(), transparent: true, depthWrite: false })
+      );
+      dashAirbagBadge.position.set(0.90, 0.916, -0.502);
+      cg.add(dashAirbagBadge);
 
-      const glovebox = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.22, 0.04), this.leatherMat);
-      glovebox.position.set(0.92, 0.68, -0.53);
+      // Driver Footwell 3-Pedal Assembly (Clutch, Brake, Gas) & Dead-Pedal Footrest (brushed aluminum + dark rubber grips)
+      const pedalSpecs = [
+        { x: -0.145, w: 0.048, h: 0.068, y: 0.405, z: -0.57 }, // Clutch
+        { x: -0.045, w: 0.054, h: 0.068, y: 0.408, z: -0.56 }, // Brake
+        { x:  0.062, w: 0.040, h: 0.095, y: 0.395, z: -0.58 }  // Gas
+      ];
+      pedalSpecs.forEach(p => {
+        const stem = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.14, 0.012), this.trimMat);
+        stem.position.set(p.x, p.y + 0.08, p.z - 0.02);
+        stem.rotation.x = 0.25;
+        cg.add(stem);
+        const pad = new THREE.Mesh(makeRoundedBoxGeo(p.w, p.h, 0.010, 0.008, 0.002, 4), this.aluMat);
+        pad.position.set(p.x, p.y, p.z);
+        pad.rotation.x = -0.35;
+        cg.add(pad);
+        const grip = new THREE.Mesh(new THREE.BoxGeometry(p.w * 0.72, p.h * 0.72, 0.012), this.pianoBlackMat);
+        grip.position.set(p.x, p.y, p.z + 0.001);
+        grip.rotation.x = -0.35;
+        cg.add(grip);
+      });
+      const deadPedal = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.14, 0.012), this.trimMat);
+      deadPedal.position.set(-0.245, 0.38, -0.56);
+      deadPedal.rotation.x = -0.45;
+      cg.add(deadPedal);
+
+      // Pill-Rounded Side Fiat Egea Air Vents (Left & Right ends of dashboard)
+      const sideVentFrameGeo = makeRoundedBoxGeo(0.145, 0.054, 0.018, 0.022, 0.004, 8);
+      const sideVentCoreGeo = makeRoundedBoxGeo(0.130, 0.040, 0.022, 0.018, 0.003, 8);
+      const sideVentLouverGeo = new THREE.BoxGeometry(0.114, 0.004, 0.025);
+      [-0.44, 1.10].forEach(vx => {
+        const vg = new THREE.Group();
+        vg.position.set(vx, 0.888, vx < 0 ? -0.478 : -0.492);
+        vg.rotation.y = vx < 0 ? 0.22 : -0.22;
+        vg.add(new THREE.Mesh(sideVentFrameGeo, this.aluMat));
+        vg.add(new THREE.Mesh(sideVentCoreGeo, this.pianoBlackMat));
+        [-0.011, 0, 0.011].forEach(ly => {
+          const lv = new THREE.Mesh(sideVentLouverGeo, this.trimMat);
+          lv.position.y = ly;
+          vg.add(lv);
+        });
+        cg.add(vg);
+      });
+
+      // Soft-cornered Glovebox with Egea satin-chrome latch handle
+      const glovebox = new THREE.Mesh(makeRoundedBoxGeo(0.56, 0.22, 0.04, 0.022, 0.008, 8), this.leatherMat);
+      glovebox.position.set(0.92, 0.70, -0.518);
       cg.add(glovebox);
+      const gloveHandle = new THREE.Mesh(makeRoundedBoxGeo(0.095, 0.020, 0.016, 0.007, 0.003, 6), this.aluMat);
+      gloveHandle.position.set(0.76, 0.78, -0.493);
+      cg.add(gloveHandle);
 
-      // Mirrors
+      // A-Pillars (Authentic Fiat Egea light-grey headliner inner trim + dark exterior backing)
+      const pillarInnerGeo = new THREE.BoxGeometry(0.088, 0.88, 0.082);
+      const pillarOuterGeo = new THREE.BoxGeometry(0.094, 0.88, 0.024);
+      [-0.56, 1.22].forEach(px => {
+        const pg = new THREE.Group();
+        pg.position.set(px, 1.32, -0.58);
+        pg.rotation.x = 0.46;
+        pg.rotation.z = px < 0 ? -0.05 : 0.05;
+        pg.add(new THREE.Mesh(pillarInnerGeo, this.headlinerMat));
+        const pOut = new THREE.Mesh(pillarOuterGeo, this.dashMat);
+        pOut.position.z = -0.042;
+        pg.add(pOut);
+        cg.add(pg);
+      });
+
+      // Full Light-Grey Headliner Roof (stretches seamlessly from windshield header all the way to C-pillars)
+      const roofHeadliner = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.06, 2.22), this.headlinerMat);
+      roofHeadliner.position.set(0.33, 1.71, 0.56);
+      cg.add(roofHeadliner);
+      const roofFrontHeader = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.09, 0.22), this.headlinerMat);
+      roofFrontHeader.position.set(0.33, 1.67, -0.44);
+      cg.add(roofFrontHeader);
+
+      // Sun Visors (Driver & Passenger with Airbag Warning Sticker like in Egea photo!)
+      const visorGeo = new THREE.BoxGeometry(0.46, 0.022, 0.16);
+      const visorDriver = new THREE.Mesh(visorGeo, this.headlinerMat);
+      visorDriver.position.set(-0.04, 1.635, -0.43);
+      visorDriver.rotation.x = 0.18;
+      cg.add(visorDriver);
+
+      const visorPass = new THREE.Mesh(visorGeo, this.headlinerMat);
+      visorPass.position.set(0.76, 1.635, -0.43);
+      visorPass.rotation.x = 0.18;
+      cg.add(visorPass);
+
+      const airbagSticker = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.16, 0.058),
+        new THREE.MeshBasicMaterial({ map: tf.makeAirbagStickerTexture() })
+      );
+      airbagSticker.position.set(0.76, 1.622, -0.43);
+      airbagSticker.rotation.x = Math.PI / 2 + 0.18;
+      cg.add(airbagSticker);
+
+      // Overhead Sculpted Fiat Egea Dome Map-Light Console + Rain/Light Sensor Windshield Shroud (from reference photo!)
+      const domeConsole = new THREE.Mesh(makeRoundedBoxGeo(0.25, 0.038, 0.145, 0.018, 0.006, 8), this.trimMat);
+      domeConsole.position.set(0.33, 1.655, -0.34);
+      cg.add(domeConsole);
+      const domeChromeTrim = new THREE.Mesh(makeRoundedBoxGeo(0.22, 0.006, 0.115, 0.012, 0.002, 6), this.aluMat);
+      domeChromeTrim.position.set(0.33, 1.637, -0.34);
+      cg.add(domeChromeTrim);
+      const domeLensMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+      [-0.062, 0.062].forEach(lx => {
+        const lens = new THREE.Mesh(new THREE.PlaneGeometry(0.064, 0.044), domeLensMat);
+        lens.rotation.x = Math.PI / 2;
+        lens.position.set(0.33 + lx, 1.6335, -0.34);
+        cg.add(lens);
+      });
+      // Center map-light rocker switches & Bluetooth microphone slots
+      [-0.016, 0, 0.016].forEach(sx => {
+        const sw = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.008, 0.022), this.pianoBlackMat);
+        sw.position.set(0.33 + sx, 1.635, -0.325);
+        cg.add(sw);
+      });
+      const rainSensorPod = new THREE.Mesh(makeRoundedBoxGeo(0.088, 0.048, 0.105, 0.014, 0.005, 6), this.pianoBlackMat);
+      rainSensorPod.position.set(0.32, 1.635, -0.455);
+      rainSensorPod.rotation.x = 0.42;
+      cg.add(rainSensorPod);
+
+      // Front Doors (Detailed Egea upper sill, chrome door handles, contoured armrests, driver 4-window switch pod & speakers)
+      const doorUpperGeo = new THREE.BoxGeometry(0.10, 0.24, 1.18);
+      const doorLowerGeo = new THREE.BoxGeometry(0.11, 0.44, 1.18);
+      const doorArmrestGeo = new THREE.BoxGeometry(0.085, 0.065, 0.68);
+      const doorHandleRecessGeo = new THREE.BoxGeometry(0.022, 0.056, 0.15);
+      const doorHandleLeverGeo = new THREE.BoxGeometry(0.018, 0.022, 0.115);
+      const speakerRingGeo = new THREE.TorusGeometry(0.075, 0.006, 6, 18);
+      const speakerConeGeo = new THREE.CircleGeometry(0.072, 16);
+
+      [-1, 1].forEach(side => {
+        const dx = side < 0 ? -0.61 : 1.27;
+        const innerDir = side < 0 ? 1 : -1;
+
+        const dUpper = new THREE.Mesh(doorUpperGeo, this.dashMat);
+        dUpper.position.set(dx, 0.86, -0.10);
+        cg.add(dUpper);
+
+        const dLower = new THREE.Mesh(doorLowerGeo, this.trimMat);
+        dLower.position.set(dx, 0.52, -0.10);
+        cg.add(dLower);
+
+        // Sculpted padded leather armrest
+        const armrest = new THREE.Mesh(doorArmrestGeo, this.leatherMat);
+        armrest.position.set(dx + innerDir * 0.045, 0.72, -0.06);
+        cg.add(armrest);
+
+        // Chrome inner door pull handle inside dark recess
+        const recess = new THREE.Mesh(doorHandleRecessGeo, this.pianoBlackMat);
+        recess.position.set(dx + innerDir * 0.050, 0.875, -0.32);
+        cg.add(recess);
+
+        const lever = new THREE.Mesh(doorHandleLeverGeo, this.aluMat);
+        lever.position.set(dx + innerDir * 0.060, 0.875, -0.32);
+        cg.add(lever);
+
+        // Door lower speaker grille (perforated acoustic texture + satin-chrome trim ring)
+        const spkRing = new THREE.Mesh(speakerRingGeo, this.aluMat);
+        spkRing.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+        spkRing.position.set(dx + innerDir * 0.058, 0.50, -0.38);
+        cg.add(spkRing);
+
+        const spkCone = new THREE.Mesh(speakerConeGeo, new THREE.MeshStandardMaterial({
+          map: tf.makeSpeakerGrilleTexture(),
+          roughness: 0.72,
+          metalness: 0.25
+        }));
+        spkCone.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+        spkCone.position.set(dx + innerDir * 0.057, 0.50, -0.38);
+        cg.add(spkCone);
+
+        // A-Pillar corner tweeter pod + curved door grab handle recess + contrasting armrest stitching (from Egea photo!)
+        const tweeterPod = new THREE.Mesh(makeRoundedBoxGeo(0.036, 0.075, 0.088, 0.010, 0.004, 6), this.pianoBlackMat);
+        tweeterPod.position.set(dx + innerDir * 0.032, 0.995, -0.51);
+        cg.add(tweeterPod);
+
+        const pullPocket = new THREE.Mesh(makeRoundedBoxGeo(0.032, 0.032, 0.16, 0.008, 0.003, 6), this.pianoBlackMat);
+        pullPocket.position.set(dx + innerDir * 0.060, 0.755, -0.22);
+        cg.add(pullPocket);
+
+        const armStitch = new THREE.Mesh(new THREE.BoxGeometry(0.0028, 0.0028, 0.64), this.stitchMat);
+        armStitch.position.set(dx + innerDir * 0.082, 0.753, -0.06);
+        cg.add(armStitch);
+      });
+
+      // Driver-side Left Door 4-Window Electric Switch Panel + Mirror Joystick
+      const winSwitchPanel = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.062, 0.165),
+        new THREE.MeshBasicMaterial({ map: tf.makeDoorWindowSwitchTexture(), toneMapped: false })
+      );
+      winSwitchPanel.rotation.x = -Math.PI / 2 + 0.16;
+      winSwitchPanel.rotation.z = 0.04;
+      winSwitchPanel.position.set(-0.562, 0.758, -0.24);
+      cg.add(winSwitchPanel);
+
+      // Mirrors (Sculpted Egea Interior Auto-Dim Mirror with green LED + Black Aerodynamic Side Mirrors)
       this.mirrorCanvas = document.createElement('canvas');
       this.mirrorCanvas.width = 256; this.mirrorCanvas.height = 96;
       this.mirrorCtx = this.mirrorCanvas.getContext('2d');
       this.mirrorTex = tf.crisp(new THREE.CanvasTexture(this.mirrorCanvas));
 
-      const rearMirrorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.095, 0.025), this.dashMat);
-      rearMirrorFrame.position.set(0.32, 1.56, -0.36);
+      const mirrorStalk = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.013, 0.12, 8), this.pianoBlackMat);
+      mirrorStalk.position.set(0.32, 1.61, -0.39);
+      mirrorStalk.rotation.x = 0.35;
+      cg.add(mirrorStalk);
+
+      const rearMirrorFrame = new THREE.Mesh(makeRoundedBoxGeo(0.33, 0.092, 0.026, 0.022, 0.005, 8), this.pianoBlackMat);
+      rearMirrorFrame.position.set(0.32, 1.545, -0.36);
       cg.add(rearMirrorFrame);
-      const rearMirrorGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.31, 0.075), new THREE.MeshBasicMaterial({ map: this.mirrorTex }));
-      rearMirrorGlass.position.set(0.32, 1.56, -0.346);
+      const rearMirrorGlass = new THREE.Mesh(makeRoundedPlaneGeo(0.304, 0.072, 0.015, 8), new THREE.MeshBasicMaterial({ map: this.mirrorTex }));
+      rearMirrorGlass.position.set(0.32, 1.545, -0.3455);
       cg.add(rearMirrorGlass);
+      const mirrorAutoLed = new THREE.Mesh(new THREE.CircleGeometry(0.004, 8), new THREE.MeshBasicMaterial({ color: 0x22c55e, toneMapped: false }));
+      mirrorAutoLed.position.set(0.32, 1.506, -0.3445);
+      cg.add(mirrorAutoLed);
 
-      const leftMirror = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.05), this.egeaRedMat);
-      leftMirror.position.set(-0.74, 1.04, -0.56);
-      cg.add(leftMirror);
-      const leftMirrorGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.085), new THREE.MeshBasicMaterial({ map: this.mirrorTex }));
-      leftMirrorGlass.position.set(-0.74, 1.04, -0.532);
-      leftMirrorGlass.rotation.y = 0.25;
-      cg.add(leftMirrorGlass);
+      // Aerodynamic Left & Right Exterior Wing Mirrors (unified rotated assemblies so glass sits 100% flush & centered inside frame!)
+      const wingStemGeo = makeRoundedBoxGeo(0.085, 0.032, 0.044, 0.010, 0.004, 6);
+      const wingShellGeo = makeRoundedBoxGeo(0.205, 0.122, 0.066, 0.026, 0.010, 8);
+      const wingInnerRimGeo = makeRoundedBoxGeo(0.184, 0.102, 0.010, 0.020, 0.002, 8);
+      const wingGlassGeo = makeRoundedPlaneGeo(0.172, 0.090, 0.016, 8);
+      const sideMirrorGlassMat = new THREE.MeshBasicMaterial({ map: this.mirrorTex });
 
-      const rightMirror = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.05), this.egeaRedMat);
-      rightMirror.position.set(1.40, 1.04, -0.56);
-      cg.add(rightMirror);
+      const buildWingMirror = (side) => {
+        const stem = new THREE.Mesh(wingStemGeo, this.pianoBlackMat);
+        stem.position.set(side < 0 ? -0.655 : 1.315, 1.015, -0.56);
+        cg.add(stem);
 
-      // Digital HD Instrument Cluster
+        const grp = new THREE.Group();
+        grp.position.set(side < 0 ? -0.765 : 1.425, 1.048, -0.555);
+        // Entire assembly (housing + bezel + glass) rotates together toward driver -> ZERO overflow or clipping!
+        grp.rotation.y = side < 0 ? 0.22 : -0.26;
+        grp.add(new THREE.Mesh(wingShellGeo, this.pianoBlackMat));
+
+        const innerRim = new THREE.Mesh(wingInnerRimGeo, this.dashMat);
+        innerRim.position.z = 0.030;
+        grp.add(innerRim);
+
+        const glass = new THREE.Mesh(wingGlassGeo, sideMirrorGlassMat);
+        glass.position.z = 0.0365;
+        grp.add(glass);
+
+        cg.add(grp);
+      };
+      buildWingMirror(-1);
+      buildWingMirror(1);
+
+      // Fiat Egea Twin-Dial + Central TFT Instrument Cluster (balanced cleanly above the raised steering wheel!)
       this.clusterCanvas = document.createElement('canvas');
       this.clusterCanvas.width = 1024; this.clusterCanvas.height = 384;
       this.clusterCtx = this.clusterCanvas.getContext('2d');
       this.clusterTex = tf.crisp(new THREE.CanvasTexture(this.clusterCanvas));
+      this._buildClusterStaticBg();
 
       const clusterPlane = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.40, 0.15),
+        new THREE.PlaneGeometry(0.39, 0.144),
         new THREE.MeshBasicMaterial({ map: this.clusterTex, toneMapped: false })
       );
-      clusterPlane.position.set(-0.02, 0.99, -0.528);
-      clusterPlane.rotation.x = -0.08;
+      clusterPlane.position.set(-0.02, 1.028, -0.542);
+      clusterPlane.rotation.x = -0.09;
       cg.add(clusterPlane);
 
-      const clusterBack = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.17, 0.03), this.dashMat);
-      clusterBack.position.set(-0.02, 0.99, -0.548);
-      clusterBack.rotation.x = -0.08;
+      const clusterBack = new THREE.Mesh(makeRoundedBoxGeo(0.415, 0.146, 0.036, 0.045, 0.008, 10), this.dashMat);
+      clusterBack.position.set(-0.02, 1.024, -0.568);
+      clusterBack.rotation.x = -0.09;
       cg.add(clusterBack);
 
-      const visor = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.26, 0.26, 0.1, 36, 1, true, -1.15, 2.3),
-        new THREE.MeshStandardMaterial({ color: 0x14171d, roughness: 0.82, side: THREE.DoubleSide })
-      );
-      visor.rotation.x = Math.PI / 2;
-      visor.rotation.y = Math.PI;
-      visor.scale.set(1, 1, 0.21);
-      visor.position.set(-0.02, 1.04, -0.52);
+      // Smooth wide-shouldered Fiat Egea domed gauge binnacle hood framing BOTH circular dials cleanly
+      const visor = new THREE.Mesh(makeCurvedBinnacleHoodGeo(0.50, 0.156, 0.125, 0.020), this.dashMat);
+      visor.position.set(-0.02, 0.950, -0.556);
       cg.add(visor);
 
-      const ambientLed = new THREE.Mesh(new THREE.BoxGeometry(1.70, 0.0035, 0.004), this.ambientLedMat);
-      ambientLed.position.set(0.34, 0.818, -0.537);
+      const ambientLed = new THREE.Mesh(new THREE.BoxGeometry(1.70, 0.003, 0.004), this.ambientLedMat);
+      ambientLed.position.set(0.33, 0.838, -0.512);
       cg.add(ambientLed);
 
-      // D-Cut Sport Steering Wheel
+      // Authentic 3-Spoke Fiat Egea Steering Wheel + Signal/Wiper Stalks
       this._buildSteeringWheel(cg);
 
-      // Center Console: Vents, A/C, Warwick Frame, Radio Screen, 3D Cassette Deck
+      // Center Console: Floating Uconnect Screen, Wide Egea Vents, Switch Bar, 3-Dial Climate, Cassette Deck
       this._buildCenterStack(cg);
 
-      // 6-Speed Shifter + Amber Tesbih
+      // Egea 6-Speed Shifter, Handbrake, Center Armrest + Amber Tesbih
       this._buildShifterAndTesbih(cg);
 
-      // Driver Hands & Girlfriend Passenger
+      // Driver Hands & Girlfriend Passenger (with upgraded contoured passenger seat & headrest)
       this._buildHandsAndPassenger(cg);
+
+      // Complete Enclosed Rear Cabin (B/C pillars, rear doors, 3-headrest rear bench seat, pandizot & rear window)
+      this._buildRearCabin(cg);
     }
 
     _buildSteeringWheel(cg) {
       const tf = this.tf;
+      // Raised (+3.5cm higher) ergonomic steering wheel with refined 0.156m radius so full wheel + lower V-spoke sit high while gauges stay 100% unobstructed!
       this.wheelGroup = new THREE.Group();
-      this.wheelGroup.position.set(-0.02, 0.895, -0.255);
-      this.wheelGroup.rotation.x = -0.24;
+      this.wheelGroup.position.set(-0.02, 0.905, -0.250);
+      this.wheelGroup.rotation.x = -0.20;
       cg.add(this.wheelGroup);
 
-      const WHEEL_R = 0.168;
-      const WHEEL_FLAT_Y = -0.136;
+      // Authentic Fiat Egea round ergonomic 3-spoke leather wheel
+      const WHEEL_R = 0.156;
       function wheelRimPoint(t, scale = 1, target = new THREE.Vector3()) {
         const a = t * Math.PI * 2;
-        const x = Math.cos(a) * WHEEL_R;
-        let y = Math.sin(a) * WHEEL_R;
-        if (y < WHEEL_FLAT_Y) y = WHEEL_FLAT_Y + (y - WHEEL_FLAT_Y) * 0.14;
-        return target.set(x * scale, y * scale, 0);
+        return target.set(Math.cos(a) * WHEEL_R * scale, Math.sin(a) * WHEEL_R * scale, 0);
       }
       class RimArc extends THREE.Curve {
         constructor(t0, t1, scale = 1, z = 0) { super(); this.t0 = t0; this.t1 = t1; this.sc = scale; this.z = z; }
@@ -324,72 +744,126 @@
       }
 
       const gripMat = new THREE.MeshStandardMaterial({ map: tf.makePerfLeatherTexture(), roughness: 0.78, metalness: 0.02 });
-      this.wheelGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new RimArc(0, 1), 120, 0.0205, 12, true), this.wheelLeatherMat));
-      [[-0.095, 0.095], [0.405, 0.595]].forEach(([a, b]) => {
-        this.wheelGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new RimArc(a, b), 36, 0.0236, 12, false), gripMat));
+      this.wheelGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new RimArc(0, 1), 72, 0.0192, 10, true), this.wheelLeatherMat));
+      // Ergonomic thumb bolster grips at 9–10 and 2–3 o'clock
+      [[-0.08, 0.095], [0.405, 0.58]].forEach(([a, b]) => {
+        this.wheelGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new RimArc(a, b), 22, 0.0218, 10, false), gripMat));
       });
-      this.wheelGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new RimArc(0.238, 0.262), 10, 0.0214, 12, false), this.egeaRedMat));
-      [0.0045, -0.0045].forEach(z => {
-        this.wheelGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new RimArc(0, 1, 0.884, z), 120, 0.0016, 5, true), this.stitchMat));
-      });
+      // Subtle grey inner leather seam stitching
+      this.wheelGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new RimArc(0, 1, 0.885, 0.004), 72, 0.0014, 4, true), this.stitchMat));
 
+      // 3-Spoke Layout: Chunky Multi-Function Left & Right Spokes + Open V Lower Chrome Spoke
       [-1, 1].forEach(side => {
-        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.096, 0.054, 0.02), this.pianoBlackMat);
-        spoke.position.set(side * 0.104, -0.006, 0);
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.092, 0.060, 0.022), this.dashMat);
+        spoke.position.set(side * 0.100, -0.005, 0);
         this.wheelGroup.add(spoke);
         const panel = new THREE.Mesh(
-          new THREE.PlaneGeometry(0.084, 0.046),
+          new THREE.PlaneGeometry(0.082, 0.050),
           new THREE.MeshBasicMaterial({ map: tf.makeSpokePanelTexture(side < 0), toneMapped: false })
         );
-        panel.position.set(side * 0.104, -0.006, 0.0105);
+        panel.position.set(side * 0.100, -0.005, 0.0115);
         this.wheelGroup.add(panel);
-        const chromeLip = new THREE.Mesh(new THREE.BoxGeometry(0.096, 0.004, 0.022), this.aluMat);
-        chromeLip.position.set(side * 0.104, -0.035, 0);
+        const chromeLip = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.0045, 0.023), this.aluMat);
+        chromeLip.position.set(side * 0.100, -0.036, 0);
         this.wheelGroup.add(chromeLip);
 
-        const v = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.092, 0.016), this.aluMat);
-        v.position.set(side * 0.026, -0.094, 0);
-        v.rotation.z = side * 0.34;
-        this.wheelGroup.add(v);
+        // Lower 6-o'clock V-spoke arms with brushed satin-silver inner trim (Fiat Egea signature!)
+        const vOuter = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.090, 0.018), this.dashMat);
+        vOuter.position.set(side * 0.029, -0.098, 0);
+        vOuter.rotation.z = side * 0.28;
+        this.wheelGroup.add(vOuter);
+        const vChrome = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.084, 0.020), this.aluMat);
+        vChrome.position.set(side * 0.021, -0.098, 0.002);
+        vChrome.rotation.z = side * 0.28;
+        this.wheelGroup.add(vChrome);
       });
+      const vBottomCap = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.014, 0.021), this.aluMat);
+      vBottomCap.position.set(0, -0.141, 0.001);
+      this.wheelGroup.add(vBottomCap);
 
-      const steeringCol = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.05, 0.28, 16), this.dashMat);
-      steeringCol.rotation.x = Math.PI / 2;
-      steeringCol.position.set(-0.02, 0.895, -0.41);
+      // Steering Column: Aligned directly with raised wheel height (y = 0.905) & angled cleanly downward behind FIAT hub!
+      const steeringCol = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.039, 0.24, 14), this.dashMat);
+      steeringCol.rotation.x = Math.PI / 2 + 0.20;
+      steeringCol.position.set(-0.02, 0.870, -0.382);
       cg.add(steeringCol);
 
-      const paddleGroup = new THREE.Group();
-      paddleGroup.position.set(-0.02, 0.895, -0.285);
-      paddleGroup.rotation.x = -0.24;
-      cg.add(paddleGroup);
+      // Column shroud collar tucked strictly behind the circular airbag hub at new height
+      const colShroud = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.048, 0.09, 14), this.pianoBlackMat);
+      colShroud.rotation.x = Math.PI / 2 + 0.20;
+      colShroud.position.set(-0.02, 0.892, -0.308);
+      cg.add(colShroud);
+
+      const stalkGroup = new THREE.Group();
+      stalkGroup.position.set(-0.02, 0.898, -0.315);
+      stalkGroup.rotation.x = -0.20;
+      cg.add(stalkGroup);
+
+      const stalkShaftGeo = new THREE.CylinderGeometry(0.006, 0.007, 0.122, 8);
+      const stalkTipGeo = new THREE.CylinderGeometry(0.009, 0.008, 0.040, 10);
       [-1, 1].forEach(side => {
-        const pd = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.074, 0.005), this.aluMat);
-        pd.position.set(side * 0.118, 0.03, 0);
-        pd.rotation.z = side * -0.18;
-        paddleGroup.add(pd);
-        const pdLbl = new THREE.Mesh(new THREE.PlaneGeometry(0.012, 0.012), new THREE.MeshBasicMaterial({ color: side < 0 ? 0x38bdf8 : 0xef4444 }));
-        pdLbl.position.set(side * 0.122, 0.052, 0.003);
-        paddleGroup.add(pdLbl);
+        const sg = new THREE.Group();
+        sg.position.set(side * 0.042, 0.010, 0);
+        sg.rotation.z = side * -1.36;
+        sg.rotation.y = side * -0.12;
+        const shaft = new THREE.Mesh(stalkShaftGeo, this.trimMat);
+        shaft.position.y = 0.061;
+        sg.add(shaft);
+        const tip = new THREE.Mesh(stalkTipGeo, this.pianoBlackMat);
+        tip.position.y = 0.122;
+        sg.add(tip);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0084, 0.0014, 6, 12), this.aluMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 0.102;
+        sg.add(ring);
+        stalkGroup.add(sg);
       });
+
+      // Authentic Fiat Egea Ignition Barrel + Black Flip-Key + Dangling Silver Keychain (visible at 4-o'clock right behind wheel, straight from photo!)
+      const ignCollar = new THREE.Mesh(new THREE.TorusGeometry(0.013, 0.0025, 8, 16), this.aluMat);
+      ignCollar.position.set(0.092, 0.838, -0.338);
+      ignCollar.rotation.y = -0.55;
+      cg.add(ignCollar);
+
+      const ignKey = new THREE.Mesh(makeRoundedBoxGeo(0.036, 0.016, 0.022, 0.005, 0.002, 4), this.pianoBlackMat);
+      ignKey.position.set(0.114, 0.832, -0.330);
+      ignKey.rotation.set(0.10, -0.25, -0.22);
+      cg.add(ignKey);
+
+      this.keychainPivot = new THREE.Group();
+      this.keychainPivot.position.set(0.128, 0.824, -0.326);
+      cg.add(this.keychainPivot);
+      const keyRing = new THREE.Mesh(new THREE.TorusGeometry(0.009, 0.0016, 6, 14), this.chromeMat);
+      keyRing.position.y = -0.008;
+      this.keychainPivot.add(keyRing);
+      for (let lk = 0; lk < 4; lk++) {
+        const link = new THREE.Mesh(new THREE.TorusGeometry(0.0045, 0.0012, 5, 10), this.chromeMat);
+        link.position.y = -0.020 - lk * 0.0075;
+        link.rotation.y = (lk % 2) * (Math.PI / 2);
+        this.keychainPivot.add(link);
+      }
+      const keyTag = new THREE.Mesh(makeRoundedBoxGeo(0.016, 0.028, 0.004, 0.004, 0.001, 4), this.aluMat);
+      keyTag.position.y = -0.060;
+      this.keychainPivot.add(keyTag);
 
       this.hornPadGroup = new THREE.Group();
       this.wheelGroup.add(this.hornPadGroup);
 
-      const wheelHub = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.073, 0.028, 32), this.wheelLeatherMat);
+      // Rounded Egea Center Airbag Hub + Recessed Satin-Chrome Ring + Classic Red/Chrome FIAT Badge
+      const wheelHub = new THREE.Mesh(new THREE.CylinderGeometry(0.069, 0.074, 0.028, 24), this.wheelLeatherMat);
       wheelHub.rotation.x = Math.PI / 2;
       this.hornPadGroup.add(wheelHub);
-      const hubCushion = new THREE.Mesh(new THREE.SphereGeometry(0.07, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), this.wheelLeatherMat);
+      const hubCushion = new THREE.Mesh(new THREE.SphereGeometry(0.069, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), this.wheelLeatherMat);
       hubCushion.rotation.x = Math.PI / 2;
-      hubCushion.scale.set(1, 0.2, 1);
+      hubCushion.scale.set(1, 0.22, 1);
       hubCushion.position.z = 0.013;
       this.hornPadGroup.add(hubCushion);
 
-      const hornTrimRing = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.0028, 10, 36), this.aluMat);
-      hornTrimRing.position.z = 0.0235;
-      this.hornPadGroup.add(hornTrimRing);
+      const hornOuterRing = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.0028, 8, 28), this.aluMat);
+      hornOuterRing.position.z = 0.0225;
+      this.hornPadGroup.add(hornOuterRing);
 
       const fiatBadge = new THREE.Mesh(
-        new THREE.CircleGeometry(0.041, 36),
+        new THREE.CircleGeometry(0.036, 28),
         new THREE.MeshBasicMaterial({ map: tf.makeFiatLogoTexture(), transparent: true })
       );
       fiatBadge.position.z = 0.0285;
@@ -398,58 +872,136 @@
 
     _buildCenterStack(cg) {
       const tf = this.tf;
-      const stackBezel = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.205, 0.006), this.pianoBlackMat);
-      stackBezel.position.set(0.35, 0.842, -0.449);
+      const CX = 0.41; // True horizontal center between driver (-0.02) and passenger (+0.84)
+
+      // Smooth rounded gloss-black center stack fascia cleanly framing vents, switches, climate & cassette below the 16:9 tablet
+      const stackBezel = new THREE.Mesh(makeRoundedBoxGeo(0.322, 0.242, 0.016, 0.022, 0.005, 8), this.pianoBlackMat);
+      stackBezel.position.set(CX, 0.764, -0.494);
       cg.add(stackBezel);
 
-      [-0.07, 0.07].forEach(ox => {
-        const ventBox = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.05, 0.02), this.leatherMat);
-        ventBox.position.set(0.35 + ox, 0.915, -0.442);
-        cg.add(ventBox);
-        const ventRim = new THREE.Mesh(new THREE.BoxGeometry(0.119, 0.054, 0.016), this.aluMat);
-        ventRim.position.set(0.35 + ox, 0.915, -0.446);
-        cg.add(ventRim);
-        for (let ly = -0.016; ly <= 0.0161; ly += 0.008) {
-          const louver = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.0035, 0.024), this.trimMat);
-          louver.position.set(0.35 + ox, 0.915 + ly, -0.437);
+      // Subtle rounded satin-chrome accent frame around the lower console stack
+      [-0.161, 0.161].forEach(ox => {
+        const vTrim = new THREE.Mesh(makeRoundedBoxGeo(0.006, 0.205, 0.014, 0.003, 0.001, 4), this.aluMat);
+        vTrim.position.set(CX + ox, 0.764, -0.491);
+        cg.add(vTrim);
+      });
+
+      // 1. TRUE 16:9 Widescreen Fiat Egea Semi-Integrated Multimedia Display
+      // Lower body integrates smoothly into center console while top rises gently (~5.5cm) above dashboard contour!
+      this.radioCanvas = document.createElement('canvas');
+      this.radioCanvas.width = this.RADIO_W; this.radioCanvas.height = this.RADIO_H; // 768x432 = exact 16:9
+      this.radioCtx = this.radioCanvas.getContext('2d');
+      this.radioTex = tf.crisp(new THREE.CanvasTexture(this.radioCanvas));
+
+      const radioGroup = new THREE.Group();
+      radioGroup.position.set(CX, 0.968, -0.496);
+      radioGroup.rotation.x = -0.07;
+      cg.add(radioGroup);
+
+      // Sculpted rounded-corner gloss-black tablet bezel + smooth rear housing + chrome bottom accent lip
+      const tabletBezel = new THREE.Mesh(makeRoundedBoxGeo(0.292, 0.172, 0.020, 0.018, 0.006, 10), this.pianoBlackMat);
+      radioGroup.add(tabletBezel);
+
+      const tabletBackTrim = new THREE.Mesh(makeRoundedBoxGeo(0.298, 0.178, 0.010, 0.020, 0.004, 10), this.dashMat);
+      tabletBackTrim.position.z = -0.008;
+      radioGroup.add(tabletBackTrim);
+
+      // Integrated sculpted collar joining lower half of 16:9 screen smoothly into the dashboard top
+      const tabletBaseCollar = new THREE.Mesh(makeRoundedBoxGeo(0.250, 0.055, 0.055, 0.014, 0.006, 8), this.dashMat);
+      tabletBaseCollar.position.set(0, -0.075, -0.024);
+      radioGroup.add(tabletBaseCollar);
+
+      const radioEdge = new THREE.Mesh(makeRoundedBoxGeo(0.268, 0.0045, 0.008, 0.002, 0.001, 4), this.aluMat);
+      radioEdge.position.set(0, -0.084, 0.008);
+      radioGroup.add(radioEdge);
+
+      // Exact 16:9 screen plane (0.272 / 0.153 = 1.7778 -> zero vertical squashing!)
+      this.radioScreen = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.272, 0.153),
+        new THREE.MeshBasicMaterial({ map: this.radioTex, toneMapped: false })
+      );
+      this.radioScreen.position.z = 0.0108;
+      this.radioScreen.userData.radio = 'screen';
+      radioGroup.add(this.radioScreen);
+
+      // 2. True Pill-Shaped Fiat Egea Satin-Chrome Twin Horizontal Center Air Vents (right below 16:9 screen!)
+      const ventOuterRim = new THREE.Mesh(makeRoundedBoxGeo(0.286, 0.048, 0.016, 0.022, 0.004, 10), this.aluMat);
+      ventOuterRim.position.set(CX, 0.848, -0.487);
+      cg.add(ventOuterRim);
+      const ventOuterCore = new THREE.Mesh(makeRoundedBoxGeo(0.274, 0.038, 0.020, 0.017, 0.003, 10), this.pianoBlackMat);
+      ventOuterCore.position.set(CX, 0.848, -0.483);
+      cg.add(ventOuterCore);
+      const ventDivider = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.038, 0.024), this.dashMat);
+      ventDivider.position.set(CX, 0.848, -0.480);
+      cg.add(ventDivider);
+      const louverGeo = new THREE.BoxGeometry(0.114, 0.0032, 0.024);
+      [-0.068, 0.068].forEach(ox => {
+        for (let ly = -0.011; ly <= 0.0111; ly += 0.0055) {
+          const louver = new THREE.Mesh(louverGeo, this.trimMat);
+          louver.position.set(CX + ox, 0.848 + ly, -0.479);
           cg.add(louver);
         }
       });
 
-      // A/C Screen & Knobs
+      // 3. Signature Egea Center Control Switch Row (CITY / A-OFF / Lock / Red Hazard Triangle / Airbag)
+      const switchBar = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.248, 0.025),
+        new THREE.MeshBasicMaterial({ map: tf.makeEgeaCenterSwitchesTexture(), toneMapped: false })
+      );
+      switchBar.position.set(CX, 0.807, -0.485);
+      cg.add(switchBar);
+
+      // 4. 3 Authentic Round Fiat Egea Climate Control Dials (Temp, Fan, A/C — clearly visible in driver POV!)
       this.acCanvas = document.createElement('canvas');
       this.acCanvas.width = 256; this.acCanvas.height = 84;
       this.acCtx = this.acCanvas.getContext('2d');
       this.acTex = tf.crisp(new THREE.CanvasTexture(this.acCanvas));
 
-      const acScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.043), new THREE.MeshBasicMaterial({ map: this.acTex, toneMapped: false }));
-      acScreen.position.set(0.35, 0.785, -0.442);
+      const acScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.132, 0.024), new THREE.MeshBasicMaterial({ map: this.acTex, toneMapped: false }));
+      acScreen.position.set(CX, 0.716, -0.485);
       cg.add(acScreen);
 
       this.acKnobs = [];
-      [-0.1, 0.1].forEach(ox => {
+      const dialSpecs = [
+        { ox: -0.088, kind: 'temp', r: 0.022 },
+        { ox:  0.000, kind: 'fan',  r: 0.019 },
+        { ox:  0.088, kind: 'ac',   r: 0.022 }
+      ];
+      dialSpecs.forEach(sp => {
+        // Static upright digital center face (never rotates upside-down!)
+        const kFace = new THREE.Mesh(
+          new THREE.CircleGeometry(sp.r - 0.0025, 20),
+          new THREE.MeshBasicMaterial({ map: tf.makeClimateDialFaceTexture(sp.kind), toneMapped: false })
+        );
+        kFace.position.set(CX + sp.ox, 0.758, -0.474);
+        cg.add(kFace);
+
+        // Rotating outer knurled chrome bezel + indicator notch
         const kg = new THREE.Group();
-        kg.position.set(0.35 + ox, 0.785, -0.442);
-        const kBase = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.021, 0.018, 24), this.aluMat);
+        kg.position.set(CX + sp.ox, 0.758, -0.484);
+        const kBase = new THREE.Mesh(new THREE.CylinderGeometry(sp.r, sp.r + 0.0025, 0.018, 20), this.aluMat);
         kBase.rotation.x = Math.PI / 2;
         kg.add(kBase);
-        const kRing = new THREE.Mesh(new THREE.TorusGeometry(0.019, 0.0022, 8, 24), new THREE.MeshBasicMaterial({ color: 0x38bdf8, toneMapped: false }));
-        kRing.position.z = 0.009;
+        const kRing = new THREE.Mesh(
+          new THREE.TorusGeometry(sp.r, 0.0018, 6, 20),
+          new THREE.MeshBasicMaterial({ color: 0xfb923c, toneMapped: false })
+        );
+        kRing.position.z = 0.0085;
         kg.add(kRing);
-        const kDot = new THREE.Mesh(new THREE.BoxGeometry(0.0035, 0.011, 0.02), new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
-        kDot.position.y = 0.009;
-        kg.add(kDot);
+        const kNotch = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.006, 0.004), new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
+        kNotch.position.set(0, sp.r - 0.001, 0.0095);
+        kg.add(kNotch);
         cg.add(kg);
         this.acKnobs.push(kg);
       });
 
       this.acLedMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
-      const acLed = new THREE.Mesh(new THREE.CircleGeometry(0.0055, 12), this.acLedMat);
-      acLed.position.set(0.35, 0.756, -0.4405);
+      const acLed = new THREE.Mesh(new THREE.CircleGeometry(0.0045, 10), this.acLedMat);
+      acLed.position.set(CX, 0.733, -0.483);
       cg.add(acLed);
 
       this.acMistGroup = new THREE.Group();
-      this.acMistGroup.position.set(0.35, 0.915, -0.43);
+      this.acMistGroup.position.set(CX, 0.848, -0.472);
       this.acMistGroup.visible = false;
       cg.add(this.acMistGroup);
       this.acStreaks = [];
@@ -464,53 +1016,26 @@
         this.acStreaks.push({ mesh: s, baseX: bx, baseY: by, z: s.position.z });
       }
 
-      // Warwick Photo Frame
+      // Warwick Photo Frame (rests naturally on the curved passenger dash to the right of the center console)
       const warwickFrameGroup = new THREE.Group();
-      warwickFrameGroup.position.set(0.61, 0.96, -0.47);
-      warwickFrameGroup.rotation.y = -0.32;
+      warwickFrameGroup.position.set(0.79, 1.015, -0.56);
+      warwickFrameGroup.rotation.y = -0.34;
       warwickFrameGroup.rotation.x = -0.06;
       cg.add(warwickFrameGroup);
-      warwickFrameGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.195, 0.135, 0.016), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.5 })));
-      const wfGlowBorder = new THREE.Mesh(new THREE.PlaneGeometry(0.184, 0.124), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
+      warwickFrameGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.120, 0.016), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.5 })));
+      const wfGlowBorder = new THREE.Mesh(new THREE.PlaneGeometry(0.165, 0.110), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
       wfGlowBorder.position.z = 0.0085;
       warwickFrameGroup.add(wfGlowBorder);
-      const wfPhoto = new THREE.Mesh(new THREE.PlaneGeometry(0.174, 0.114), new THREE.MeshBasicMaterial({ map: tf.makeWarwickTexture() }));
+      const wfPhoto = new THREE.Mesh(new THREE.PlaneGeometry(0.155, 0.100), new THREE.MeshBasicMaterial({ map: tf.makeWarwickTexture() }));
       wfPhoto.position.z = 0.0095;
       warwickFrameGroup.add(wfPhoto);
       const wfStand = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.05), this.dashMat);
-      wfStand.position.set(0, -0.075, -0.01);
+      wfStand.position.set(0, -0.065, -0.01);
       warwickFrameGroup.add(wfStand);
 
-      // Egea Media Touchscreen Radio
-      this.radioCanvas = document.createElement('canvas');
-      this.radioCanvas.width = this.RADIO_W; this.radioCanvas.height = this.RADIO_H;
-      this.radioCtx = this.radioCanvas.getContext('2d');
-      this.radioTex = tf.crisp(new THREE.CanvasTexture(this.radioCanvas));
-
-      const radioGroup = new THREE.Group();
-      radioGroup.position.set(0.345, 1.078, -0.61);
-      radioGroup.rotation.order = 'YXZ';
-      radioGroup.rotation.y = -0.2;
-      radioGroup.rotation.x = -0.2;
-      radioGroup.scale.setScalar(1.12);
-      cg.add(radioGroup);
-
-      radioGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.272, 0.162, 0.016), this.pianoBlackMat));
-      const radioEdge = new THREE.Mesh(new THREE.BoxGeometry(0.276, 0.004, 0.017), this.aluMat);
-      radioEdge.position.y = -0.082;
-      radioGroup.add(radioEdge);
-      this.radioScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.256, 0.144), new THREE.MeshBasicMaterial({ map: this.radioTex, toneMapped: false }));
-      this.radioScreen.position.z = 0.0085;
-      this.radioScreen.userData.radio = 'screen';
-      radioGroup.add(this.radioScreen);
-      const radioStand = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.06, 0.03), this.dashMat);
-      radioStand.position.set(0, -0.1, -0.02);
-      radioStand.scale.y = 1.6;
-      radioGroup.add(radioStand);
-
-      // 3D Cassette Deck
+      // 5. 3D Cassette Deck (integrated neatly in lower center console bay beneath the 3 climate dials)
       const deckGroup = new THREE.Group();
-      deckGroup.position.set(0.35, 0.851, -0.444);
+      deckGroup.position.set(CX, 0.674, -0.484);
       cg.add(deckGroup);
       deckGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.054, 0.014), this.pianoBlackMat));
       const deckTrim = new THREE.Mesh(new THREE.BoxGeometry(0.168, 0.024, 0.004), this.aluMat);
@@ -621,7 +1146,7 @@
 
       this.shifterPivot = new THREE.Group();
       this.shifterPivot.position.set(SX, SY + 0.02, SZ);
-      this.shifterPivot.scale.setScalar(1.12);
+      this.shifterPivot.scale.setScalar(0.98);
       cg.add(this.shifterPivot);
 
       const shifterStick = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.011, 0.14, 12), this.aluMat);
@@ -676,6 +1201,74 @@
       const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.013, 0.038, 8), new THREE.MeshStandardMaterial({ color: 0xfde047 }));
       tassel.position.set(0, -0.178, 0);
       this.tesbihPivot.add(tassel);
+
+      // Manual Handbrake Lever alongside centered shifter + Padded Egea Center Armrest between front seats
+      const hbGroup = new THREE.Group();
+      hbGroup.position.set(0.285, 0.655, 0.02);
+      hbGroup.rotation.x = 0.15;
+      const hbGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.018, 0.22, 10), this.wheelLeatherMat);
+      hbGrip.rotation.x = Math.PI / 2;
+      hbGroup.add(hbGrip);
+      const hbBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.02, 8), this.aluMat);
+      hbBtn.rotation.x = Math.PI / 2;
+      hbBtn.position.z = -0.115;
+      hbGroup.add(hbBtn);
+      cg.add(hbGroup);
+
+      // Center Console Recessed USB / AUX / 12V Power Socket Bay ahead of gear shifter (matching Fiat Egea photo!)
+      const usbBay = new THREE.Mesh(makeRoundedBoxGeo(0.185, 0.048, 0.014, 0.008, 0.003, 6), this.pianoBlackMat);
+      usbBay.position.set(SX, SY - 0.015, -0.458);
+      usbBay.rotation.x = -0.25;
+      cg.add(usbBay);
+      const usbPanel = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.168, 0.040),
+        new THREE.MeshBasicMaterial({ map: this.tf.makeUsbAuxPanelTexture(), toneMapped: false })
+      );
+      usbPanel.position.set(SX, SY - 0.015, -0.449);
+      usbPanel.rotation.x = -0.25;
+      cg.add(usbPanel);
+
+      // Recessed Chrome-Rimmed Center Console Cupholder + Sleek Aksaray Takeaway Coffee Cup right beside handbrake!
+      const cupX = 0.468, cupY = 0.654, cupZ = -0.015;
+      const cupRim = new THREE.Mesh(new THREE.TorusGeometry(0.041, 0.0038, 8, 22), this.aluMat);
+      cupRim.rotation.x = Math.PI / 2;
+      cupRim.position.set(cupX, cupY, cupZ);
+      cg.add(cupRim);
+      const cupWell = new THREE.Mesh(new THREE.CircleGeometry(0.039, 18), this.pianoBlackMat);
+      cupWell.rotation.x = -Math.PI / 2;
+      cupWell.position.set(cupX, cupY - 0.001, cupZ);
+      cg.add(cupWell);
+      const coffeeCupBody = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.036, 0.027, 0.112, 16),
+        new THREE.MeshStandardMaterial({ color: 0x1e2430, roughness: 0.72 })
+      );
+      coffeeCupBody.position.set(cupX, cupY + 0.042, cupZ);
+      cg.add(coffeeCupBody);
+      const coffeeSleeve = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0355, 0.032, 0.044, 16),
+        new THREE.MeshStandardMaterial({ color: 0xb46927, roughness: 0.85 })
+      );
+      coffeeSleeve.position.set(cupX, cupY + 0.046, cupZ);
+      cg.add(coffeeSleeve);
+      const coffeeLid = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.039, 0.038, 0.016, 16),
+        new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.42 })
+      );
+      coffeeLid.position.set(cupX, cupY + 0.102, cupZ);
+      cg.add(coffeeLid);
+
+      const centerArmrestBase = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.18, 0.44), this.dashMat);
+      centerArmrestBase.position.set(0.41, 0.59, 0.22);
+      cg.add(centerArmrestBase);
+      const centerArmrestPad = new THREE.Mesh(makeRoundedBoxGeo(0.24, 0.068, 0.46, 0.024, 0.008, 8), this.leatherMat);
+      centerArmrestPad.position.set(0.41, 0.705, 0.21);
+      cg.add(centerArmrestPad);
+      // Contrasting white/silver double stitching along center armrest lid (matching Egea leather photo!)
+      [-0.095, 0.095].forEach(sx => {
+        const st = new THREE.Mesh(new THREE.BoxGeometry(0.0028, 0.0025, 0.40), this.stitchMat);
+        st.position.set(0.41 + sx, 0.740, 0.21);
+        cg.add(st);
+      });
     }
 
     _buildHandsAndPassenger(cg) {
@@ -778,130 +1371,824 @@
         });
       }
 
-      // ---- Girlfriend Passenger (Updated Design: Contoured Top, Mini Skirt, Seated Legs + Anger Rig) ----
+      // ---- Stationary Passenger Seat (Bolted rigidly to cabin chassis — ZERO bobbing or Y-bounce!) ----
+      const passengerSeatGroup = new THREE.Group();
+      passengerSeatGroup.position.set(0.84, 0.56, 0.04);
+      cg.add(passengerSeatGroup);
+
+      // Seat Cushion (soft rounded edges, fixed to chassis)
+      const seatCushion = new THREE.Mesh(makeRoundedBoxGeo(0.48, 0.11, 0.48, 0.035, 0.012, 8), this.seatFabricMat);
+      seatCushion.position.set(0, 0.04, -0.04);
+      passengerSeatGroup.add(seatCushion);
+
+      // Passenger Seat Backrest Pivot reclined backward ~15.5° (+0.27 rad toward +Z, fixed to chassis!)
+      const RECLINE_RAD = 0.27; // +15.5 deg natural backward recline
+      const seatBackPivot = new THREE.Group();
+      seatBackPivot.position.set(0, 0.08, 0.15);
+      seatBackPivot.rotation.x = RECLINE_RAD;
+      passengerSeatGroup.add(seatBackPivot);
+
+      const seatBack = new THREE.Mesh(makeRoundedBoxGeo(0.46, 0.62, 0.11, 0.038, 0.012, 8), this.seatFabricMat);
+      seatBack.position.set(0, 0.31, 0.045);
+      seatBackPivot.add(seatBack);
+
+      const bolsterGeo = makeRoundedBoxGeo(0.082, 0.54, 0.13, 0.028, 0.010, 6);
+      [-0.215, 0.215].forEach(bx => {
+        const b = new THREE.Mesh(bolsterGeo, this.leatherMat);
+        b.position.set(bx, 0.30, 0.015);
+        seatBackPivot.add(b);
+        // Subtle contrasting Fiat Egea white seat bolster seam stitching
+        const st = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.48, 0.003), this.stitchMat);
+        st.position.set(bx - Math.sign(bx) * 0.036, 0.30, -0.050);
+        seatBackPivot.add(st);
+      });
+
+      // Passenger Headrest + twin chrome posts moving naturally with the 15° reclined backrest
+      const hrPostGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.11, 6);
+      [-0.068, 0.068].forEach(px => {
+        const post = new THREE.Mesh(hrPostGeo, this.aluMat);
+        post.position.set(px, 0.65, 0.055);
+        seatBackPivot.add(post);
+      });
+      const passHeadrest = new THREE.Mesh(makeRoundedBoxGeo(0.24, 0.17, 0.10, 0.036, 0.012, 8), this.leatherMat);
+      passHeadrest.position.set(0, 0.75, 0.065);
+      passHeadrest.rotation.x = -0.06;
+      seatBackPivot.add(passHeadrest);
+
+      // ---- Glamorous Stylized Passenger Character (Seamless waist & arms, sculpted beauty, flowing salon waves — separate from stationary seat!) ----
       this.gfGroup = new THREE.Group();
       this.gfGroup.position.set(0.84, 0.56, 0.04);
       cg.add(this.gfGroup);
 
-      // Passenger Seat Back & Cushion
-      const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.64, 0.12), this.leatherMat);
-      seatBack.position.set(0, 0.36, 0.18);
-      seatBack.rotation.x = -0.14;
-      this.gfGroup.add(seatBack);
+      // Helper: convert hex sRGB color cleanly to Linear so skin/hair/dress stay rich under sRGB + ACESFilmic lighting
+      const srgbCol = (hex) => new THREE.Color(hex).convertSRGBToLinear();
 
-      const seatCushion = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.10, 0.48), this.leatherMat);
-      seatCushion.position.set(0, 0.04, -0.04);
-      this.gfGroup.add(seatCushion);
+      // Helper: build a silky tapered flat-ribbon hair lock along a 3D CatmullRomCurve3 (zero sausage pipes or blunt ends)
+      const makeTaperedHairLockGeo = (rawPts, baseW, baseD, radialSegs = 8, lenSegs = 18) => {
+        const curve = new THREE.CatmullRomCurve3(rawPts.map(p => new THREE.Vector3(p[0], p[1], p[2])));
+        const frames = curve.computeFrenetFrames(lenSegs, false);
+        const positions = [];
+        const indices = [];
+        for (let i = 0; i <= lenSegs; i++) {
+          const t = i / lenSegs;
+          const pt = curve.getPointAt(t);
+          const profile = t < 0.14 ? (0.62 + (t / 0.14) * 0.38) : Math.pow(Math.max(0.015, 1 - (t - 0.14) / 0.86), 0.68);
+          const w = baseW * profile;
+          const d = baseD * profile;
+          const N = frames.normals[i];
+          const B = frames.binormals[i];
+          for (let j = 0; j < radialSegs; j++) {
+            const a = (j / radialSegs) * Math.PI * 2;
+            const ca = Math.cos(a) * w;
+            const sa = Math.sin(a) * d;
+            positions.push(
+              pt.x + N.x * ca + B.x * sa,
+              pt.y + N.y * ca + B.y * sa,
+              pt.z + N.z * ca + B.z * sa
+            );
+          }
+        }
+        for (let i = 0; i < lenSegs; i++) {
+          for (let j = 0; j < radialSegs; j++) {
+            const jNext = (j + 1) % radialSegs;
+            const a = i * radialSegs + j;
+            const b = (i + 1) * radialSegs + j;
+            const c = (i + 1) * radialSegs + jNext;
+            const d = i * radialSegs + jNext;
+            indices.push(a, b, d, b, c, d);
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+        return geo;
+      };
 
-      // Seated Upper Legs / Thighs resting naturally on cushion
-      const thighGeo = new THREE.CylinderGeometry(0.068, 0.056, 0.36, 12);
-      thighGeo.rotateX(Math.PI / 2);
-      [-0.085, 0.085].forEach(lx => {
-        const thigh = new THREE.Mesh(thighGeo, this.skinMat);
-        thigh.position.set(lx, 0.135, -0.17);
-        thigh.rotation.x = 0.08;
-        this.gfGroup.add(thigh);
-        const knee = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), this.skinMat);
-        knee.position.set(lx, 0.125, -0.34);
-        this.gfGroup.add(knee);
+      // Helper: build a SINGLE continuous smooth tapered limb (shoulder -> elbow -> wrist) with ZERO ball-joint doll seams!
+      const makeSeamlessLimbGeo = (rawPts, radii, radialSegs = 14, lenSegs = 22) => {
+        const curve = new THREE.CatmullRomCurve3(rawPts.map(p => new THREE.Vector3(p[0], p[1], p[2])));
+        const frames = curve.computeFrenetFrames(lenSegs, false);
+        const positions = [];
+        const indices = [];
+        const sampleR = (t) => {
+          const scaled = t * (radii.length - 1);
+          const idx = Math.min(radii.length - 2, Math.floor(scaled));
+          const frac = scaled - idx;
+          return radii[idx] * (1 - frac) + radii[idx + 1] * frac;
+        };
+        for (let i = 0; i <= lenSegs; i++) {
+          const t = i / lenSegs;
+          const pt = curve.getPointAt(t);
+          const r = sampleR(t);
+          const N = frames.normals[i];
+          const B = frames.binormals[i];
+          for (let j = 0; j < radialSegs; j++) {
+            const a = (j / radialSegs) * Math.PI * 2;
+            const ca = Math.cos(a) * r;
+            const sa = Math.sin(a) * r;
+            positions.push(
+              pt.x + N.x * ca + B.x * sa,
+              pt.y + N.y * ca + B.y * sa,
+              pt.z + N.z * ca + B.z * sa
+            );
+          }
+        }
+        for (let i = 0; i < lenSegs; i++) {
+          for (let j = 0; j < radialSegs; j++) {
+            const jNext = (j + 1) % radialSegs;
+            const a = i * radialSegs + j;
+            const b = (i + 1) * radialSegs + j;
+            const c = (i + 1) * radialSegs + jNext;
+            const d = i * radialSegs + jNext;
+            indices.push(a, b, d, b, c, d);
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+        return geo;
+      };
+
+      // Warm sun-kissed Mediterranean satin skin, deep ruby-crimson velvet dress, silky espresso-chestnut hair & 18k gold jewelry
+      const gfSkinMat = new THREE.MeshStandardMaterial({
+        color: srgbCol(0xdca07e),
+        roughness: 0.44,
+        metalness: 0.02,
+        envMapIntensity: 0.25
+      });
+      const gfDressMat = new THREE.MeshStandardMaterial({
+        color: srgbCol(0xc21e3e),
+        map: this.tf.makeDressSatinTexture(),
+        roughness: 0.34,
+        metalness: 0.14,
+        envMapIntensity: 0.52
+      });
+      const gfGoldMat = new THREE.MeshStandardMaterial({
+        color: srgbCol(0xf6cf65),
+        roughness: 0.16,
+        metalness: 0.94,
+        envMapIntensity: 1.2
+      });
+      const gfHairMainMat = new THREE.MeshStandardMaterial({
+        color: srgbCol(0x211009),
+        roughness: 0.36,
+        metalness: 0.10,
+        envMapIntensity: 0.45
+      });
+      const gfHairHighlightMat = new THREE.MeshStandardMaterial({
+        color: srgbCol(0x4a2513),
+        roughness: 0.34,
+        metalness: 0.12,
+        envMapIntensity: 0.50
+      });
+      const gfLashMat = new THREE.MeshStandardMaterial({ color: srgbCol(0x0b0708), roughness: 0.65 });
+      const gfNailMat = new THREE.MeshStandardMaterial({ color: srgbCol(0xb91c3c), roughness: 0.20, metalness: 0.12 });
+      const gfSunglassLensMat = new THREE.MeshStandardMaterial({ color: srgbCol(0x090d16), roughness: 0.08, metalness: 0.88 });
+
+      // Smooth seamless LatheGeometry sun-kissed thighs + calves poised gracefully on stationary cushion
+      const thighPts = [
+        [0.072, 0.00], [0.077, 0.07], [0.074, 0.15], [0.065, 0.25], [0.054, 0.34], [0.045, 0.39], [0.024, 0.415], [0.0, 0.422]
+      ].map(([r, y]) => new THREE.Vector2(r, y));
+      const thighGeo = new THREE.LatheGeometry(thighPts, 22);
+      thighGeo.rotateX(-Math.PI / 2);
+
+      const calfPts = [
+        [0.028, 0.00], [0.034, 0.08], [0.044, 0.18], [0.048, 0.27], [0.044, 0.34]
+      ].map(([r, y]) => new THREE.Vector2(r, y));
+      const calfGeo = new THREE.LatheGeometry(calfPts, 16);
+
+      [-1, 1].forEach(side => {
+        const legG = new THREE.Group();
+        legG.position.set(side * 0.076, 0.130, 0.02);
+        legG.rotation.y = side * 0.07;
+        const thigh = new THREE.Mesh(thighGeo, gfSkinMat);
+        thigh.rotation.x = -0.045;
+        legG.add(thigh);
+        const calf = new THREE.Mesh(calfGeo, gfSkinMat);
+        calf.position.set(0, -0.355, -0.405);
+        calf.rotation.x = 0.14;
+        legG.add(calf);
+        this.gfGroup.add(legG);
       });
 
-      // Flared Stylish Mini Skirt
-      const skirtMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.62, metalness: 0.12 });
-      const gfSkirt = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.205, 0.20, 16), skirtMat);
-      gfSkirt.position.set(0, 0.175, -0.015);
-      gfSkirt.rotation.x = 0.22;
-      this.gfGroup.add(gfSkirt);
+      // Seamless Seated Mini-Dress Lap Drape hugging upper thighs (crisp hem proud of thighs — ZERO z-fighting!)
+      const lapSkirtPts = [
+        [0.145, 0.00], [0.156, 0.06], [0.155, 0.13], [0.148, 0.19], [0.142, 0.232], [0.108, 0.234]
+      ].map(([r, y]) => new THREE.Vector2(r, y));
+      const lapSkirtGeo = new THREE.LatheGeometry(lapSkirtPts, 28);
+      lapSkirtGeo.rotateX(-Math.PI / 2); // wraps cleanly forward along upper thighs (-Z)
+      const gfLapSkirt = new THREE.Mesh(lapSkirtGeo, gfDressMat);
+      gfLapSkirt.scale.set(1.09, 0.68, 1.0);
+      gfLapSkirt.position.set(0, 0.140, 0.035);
+      gfLapSkirt.rotation.x = -0.04;
+      this.gfGroup.add(gfLapSkirt);
 
-      // Skirt hem accent trim
-      const skirtTrim = new THREE.Mesh(new THREE.TorusGeometry(0.195, 0.008, 6, 18), new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.5 }));
-      skirtTrim.rotation.x = Math.PI / 2 + 0.22;
-      skirtTrim.position.set(0, 0.095, -0.04);
-      this.gfGroup.add(skirtTrim);
+      // Character Upper Body Pivot reclined at EXACTLY RECLINE_RAD (+15.5°), anchored cleanly inside seated hip-hinge!
+      const gfTorsoPivot = new THREE.Group();
+      gfTorsoPivot.position.set(0, 0.155, 0.022);
+      gfTorsoPivot.rotation.x = RECLINE_RAD;
+      this.gfGroup.add(gfTorsoPivot);
+      this.gfTorsoPivot = gfTorsoPivot;
 
-      // Slender Waist + Fitted Top with Defined Bust Contour
-      const topMat = new THREE.MeshStandardMaterial({ color: 0xec4899, roughness: 0.62, metalness: 0.08 });
-      const gfWaist = new THREE.Mesh(new THREE.CylinderGeometry(0.112, 0.132, 0.16, 14), topMat);
-      gfWaist.position.set(0, 0.31, 0.02);
-      this.gfGroup.add(gfWaist);
+      // ONE Continuous Seamless Sculpted Crimson Satin Dress (rounded seated hip base -> narrow waist -> tailored sweetheart bodice!)
+      const dressPts = [
+        [0.095, -0.078],
+        [0.148, -0.055],
+        [0.162, -0.015],
+        [0.145,  0.035],
+        [0.112,  0.088],
+        [0.089,  0.140], // sleek defined hourglass waist (zero waist step or clip!)
+        [0.096,  0.195],
+        [0.110,  0.255],
+        [0.111,  0.295],
+        [0.102,  0.316]
+      ].map(([r, y]) => new THREE.Vector2(r, y));
+      const gfBodice = new THREE.Mesh(new THREE.LatheGeometry(dressPts, 32), gfDressMat);
+      gfBodice.scale.set(1.06, 1.0, 0.78);
+      gfTorsoPivot.add(gfBodice);
 
-      const gfUpperTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.136, 0.114, 0.24, 14), topMat);
-      gfUpperTorso.position.set(0, 0.455, 0.025);
-      this.gfGroup.add(gfUpperTorso);
+      // Flush-Fitted 18k Gold Waist Belt + Delicate Front Gold Buckle Clasp (hugs waist radius 0.089 cleanly!)
+      const waistBelt = new THREE.Mesh(new THREE.TorusGeometry(0.0915, 0.0044, 8, 32), gfGoldMat);
+      waistBelt.scale.set(1.06, 0.78, 1.0);
+      waistBelt.rotation.x = Math.PI / 2;
+      waistBelt.position.set(0, 0.140, 0);
+      gfTorsoPivot.add(waistBelt);
+      const beltBuckle = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.013, 0.008), gfGoldMat);
+      beltBuckle.position.set(0, 0.140, -0.073);
+      gfTorsoPivot.add(beltBuckle);
 
-      // Defined contoured bust detail
-      const bustGeo = new THREE.SphereGeometry(0.078, 14, 12);
-      [-0.066, 0.066].forEach(bx => {
-        const bust = new THREE.Mesh(bustGeo, topMat);
-        bust.scale.set(1.0, 0.94, 1.08);
-        bust.position.set(bx, 0.445, -0.088);
-        this.gfGroup.add(bust);
+      // Smooth Bare Sun-Kissed Upper Chest / Décolletage & Collarbone seamlessly rising from Sweetheart Neckline
+      const upperChestPts = [
+        [0.110, 0.298], [0.116, 0.345], [0.104, 0.382], [0.062, 0.402], [0.041, 0.415]
+      ].map(([r, y]) => new THREE.Vector2(r, y));
+      const gfUpperChest = new THREE.Mesh(new THREE.LatheGeometry(upperChestPts, 26), gfSkinMat);
+      gfUpperChest.scale.set(1.08, 1.0, 0.70);
+      gfTorsoPivot.add(gfUpperChest);
+
+      // Refined, Natural Tailored Sweetheart Bust Contour (sleek haute-couture drape, zero stuck-on spheres!)
+      const bustGeo = new THREE.SphereGeometry(0.064, 22, 18);
+      [-1, 1].forEach(side => {
+        const cup = new THREE.Mesh(bustGeo, gfDressMat);
+        cup.scale.set(1.04, 0.94, 0.86);
+        cup.position.set(side * 0.052, 0.268, -0.058);
+        gfTorsoPivot.add(cup);
+
+        // Delicate crimson-satin spaghetti strap hugging bare shoulder cleanly
+        const strapCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(side * 0.070, 0.304, -0.076),
+          new THREE.Vector3(side * 0.096, 0.384, -0.016),
+          new THREE.Vector3(side * 0.092, 0.366,  0.062),
+          new THREE.Vector3(side * 0.082, 0.294,  0.084)
+        ]);
+        gfTorsoPivot.add(new THREE.Mesh(new THREE.TubeGeometry(strapCurve, 14, 0.0038, 6, false), gfDressMat));
       });
+      // Smooth tailored bodice center & sweetheart gold neckline piping
+      const sweetheartBridge = new THREE.Mesh(new THREE.SphereGeometry(0.050, 14, 12), gfDressMat);
+      sweetheartBridge.scale.set(1.12, 0.84, 0.74);
+      sweetheartBridge.position.set(0, 0.258, -0.060);
+      gfTorsoPivot.add(sweetheartBridge);
 
-      // Neck & Collarbone skin detail
-      const gfNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.052, 0.11, 10), this.skinMat);
-      gfNeck.position.set(0, 0.59, 0.02);
-      this.gfGroup.add(gfNeck);
+      const necklineTrimCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.092, 0.304, -0.048),
+        new THREE.Vector3(-0.056, 0.312, -0.092),
+        new THREE.Vector3( 0.000, 0.284, -0.098),
+        new THREE.Vector3( 0.056, 0.312, -0.092),
+        new THREE.Vector3( 0.092, 0.304, -0.048)
+      ]);
+      gfTorsoPivot.add(new THREE.Mesh(new THREE.TubeGeometry(necklineTrimCurve, 20, 0.0024, 6, false), gfGoldMat));
 
-      // Head & Expressive Face Rig (Smile + Angry Eyebrows/Scowl/Blush)
+      // Slender Sculpted Neck + Shimmering Gold Chain Necklace & Sparkling Diamond Pendant
+      const neckPts = [
+        [0.047, 0.00], [0.037, 0.045], [0.035, 0.092], [0.039, 0.120]
+      ].map(([r, y]) => new THREE.Vector2(r, y));
+      const gfNeck = new THREE.Mesh(new THREE.LatheGeometry(neckPts, 20), gfSkinMat);
+      gfNeck.position.set(0, 0.396, -0.008);
+      gfTorsoPivot.add(gfNeck);
+
+      const necklaceCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.042, 0.405,  0.012),
+        new THREE.Vector3(-0.042, 0.386, -0.054),
+        new THREE.Vector3( 0.000, 0.354, -0.084),
+        new THREE.Vector3( 0.042, 0.386, -0.054),
+        new THREE.Vector3( 0.042, 0.405,  0.012)
+      ]);
+      gfTorsoPivot.add(new THREE.Mesh(new THREE.TubeGeometry(necklaceCurve, 22, 0.0022, 6, false), gfGoldMat));
+      const pendant = new THREE.Mesh(new THREE.OctahedronGeometry(0.0085, 0), new THREE.MeshStandardMaterial({
+        color: 0xffffff, emissive: 0xfef3c7, emissiveIntensity: 0.55, roughness: 0.06, metalness: 0.9
+      }));
+      pendant.scale.set(0.85, 1.15, 0.55);
+      pendant.position.set(0, 0.347, -0.087);
+      gfTorsoPivot.add(pendant);
+
+      // ---- Head & High-Detail Sculpted Glamorous Face Rig ----
       this.gfHeadGroup = new THREE.Group();
-      this.gfHeadGroup.position.set(0, 0.69, 0.01);
-      this.gfGroup.add(this.gfHeadGroup);
+      this.gfHeadGroup.position.set(0, 0.526, -0.014);
+      this.gfHeadGroup.rotation.x = -0.18;
+      gfTorsoPivot.add(this.gfHeadGroup);
 
-      this.gfHeadGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.115, 16, 16), this.skinMat));
-      const hairMat = new THREE.MeshStandardMaterial({ color: 0x3b1d0f, roughness: 0.7 });
-      const gfHairTop = new THREE.Mesh(new THREE.SphereGeometry(0.123, 14, 14), hairMat);
-      gfHairTop.position.set(0, 0.024, 0.024);
-      this.gfHeadGroup.add(gfHairTop);
-      [-0.095, 0.095].forEach(hx => {
-        const strand = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.048, 0.27, 8), hairMat);
-        strand.position.set(hx, -0.08, 0.012);
-        this.gfHeadGroup.add(strand);
+      // Sleek Sculpted Feminine Heart-Shaped Head (refined jawline, graceful chin tip & soft high cheekbones!)
+      const headGeo = new THREE.SphereGeometry(0.102, 30, 26);
+      const hp = headGeo.attributes.position;
+      for (let k = 0; k < hp.count; k++) {
+        let x = hp.getX(k), y = hp.getY(k), z = hp.getZ(k);
+        y *= 1.09;
+        x *= 0.84;
+        // Graceful tapered V-jawline & delicate softly contoured chin
+        if (y < -0.008) {
+          const t = Math.min(1, (-y - 0.008) / 0.102);
+          x *= (1 - t * 0.44);
+          if (z < 0) {
+            const chinBump = Math.exp(-Math.pow((y + 0.084) / 0.020, 2)) * 0.008;
+            const underLipDip = Math.exp(-Math.pow((y + 0.060) / 0.015, 2)) * 0.004;
+            z = z * (1 - t * 0.07) - chinBump + underLipDip;
+            y -= t * 0.002;
+          } else {
+            z *= (1 - t * 0.30);
+          }
+        }
+        // Subtle high cheekbones catching warm daylight cleanly
+        if (z < -0.018 && Math.abs(y + 0.004) < 0.032) {
+          const ck = 1 - Math.abs(y + 0.004) / 0.032;
+          x *= (1 + ck * 0.058);
+        }
+        hp.setXYZ(k, x, y, z);
+      }
+      headGeo.computeVertexNormals();
+      this.gfHeadGroup.add(new THREE.Mesh(headGeo, gfSkinMat));
+
+      // Delicate Sculpted Upturned Nose (refined slender bridge + cute tiny tip!)
+      const noseBridge = new THREE.Mesh(new THREE.CylinderGeometry(0.0034, 0.0064, 0.029, 10), gfSkinMat);
+      noseBridge.position.set(0, -0.003, -0.097);
+      noseBridge.rotation.x = 0.24;
+      this.gfHeadGroup.add(noseBridge);
+      const noseTip = new THREE.Mesh(new THREE.SphereGeometry(0.0062, 12, 10), gfSkinMat);
+      noseTip.scale.set(1.0, 0.78, 0.92);
+      noseTip.position.set(0, -0.015, -0.1045);
+      this.gfHeadGroup.add(noseTip);
+
+      // Luminous Almond Eyes + 3D Curved Fluttering Upper Eyelashes (gorgeous from BOTH front & 3/4 profile!)
+      const makeCurvedEyeGeo = () => {
+        const g = new THREE.PlaneGeometry(0.049, 0.035, 8, 4);
+        const pos = g.attributes.position;
+        for (let k = 0; k < pos.count; k++) {
+          const px = pos.getX(k), py = pos.getY(k);
+          pos.setZ(k, -(px * px * 5.8 + py * py * 4.2));
+        }
+        g.computeVertexNormals();
+        return g;
+      };
+      const curvedEyeGeo = makeCurvedEyeGeo();
+      const eyeRightMat = new THREE.MeshBasicMaterial({ map: this.tf.makeGlamEyeTexture(false), transparent: true, alphaTest: 0.02, depthWrite: false });
+      const eyeLeftMat = new THREE.MeshBasicMaterial({ map: this.tf.makeGlamEyeTexture(true), transparent: true, alphaTest: 0.02, depthWrite: false });
+
+      const eyeR = new THREE.Mesh(curvedEyeGeo, eyeRightMat);
+      eyeR.position.set(0.033, 0.010, -0.0955);
+      eyeR.rotation.y = Math.PI - 0.30;
+      this.gfHeadGroup.add(eyeR);
+
+      const eyeL = new THREE.Mesh(curvedEyeGeo, eyeLeftMat);
+      eyeL.position.set(-0.033, 0.010, -0.0955);
+      eyeL.rotation.y = Math.PI + 0.30;
+      this.gfHeadGroup.add(eyeL);
+
+      // 3D Sculpted Curved Upper Lash Fringe (visibly fluttering in profile!)
+      [-1, 1].forEach(side => {
+        const lashCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(side * 0.016, 0.013, -0.098),
+          new THREE.Vector3(side * 0.034, 0.021, -0.100),
+          new THREE.Vector3(side * 0.052, 0.018, -0.092),
+          new THREE.Vector3(side * 0.057, 0.022, -0.088)
+        ]);
+        this.gfHeadGroup.add(new THREE.Mesh(new THREE.TubeGeometry(lashCurve, 10, 0.0017, 6, false), gfLashMat));
       });
 
-      const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
-      [-0.038, 0.038].forEach(ex => {
-        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 8), eyeMat);
-        eye.position.set(ex, 0.008, -0.106);
-        this.gfHeadGroup.add(eye);
-      });
-
-      // Expressive Eyebrows (rotate into sharp V-frown when jealous/angry)
-      const browMat = new THREE.MeshBasicMaterial({ color: 0x2a1409 });
-      const browGeo = new THREE.BoxGeometry(0.032, 0.007, 0.008);
-      this.gfBrowL = new THREE.Mesh(browGeo, browMat);
-      this.gfBrowL.position.set(-0.038, 0.028, -0.109);
+      // Sleek Arched Dark Espresso Eyebrows (keeps gfBrowL/gfBrowR refs!)
+      const browMat = new THREE.MeshStandardMaterial({ color: srgbCol(0x1c0d06), roughness: 0.72 });
+      const makeBrowArch = (side) => {
+        const bc = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-side * 0.019, -0.002, 0.003),
+          new THREE.Vector3( 0.000,         0.0055, -0.002),
+          new THREE.Vector3( side * 0.019, -0.001, 0.007)
+        ]);
+        return new THREE.Mesh(new THREE.TubeGeometry(bc, 10, 0.0021, 6, false), browMat);
+      };
+      this.gfBrowL = makeBrowArch(-1);
+      this.gfBrowL.position.set(-0.034, 0.031, -0.094);
       this.gfHeadGroup.add(this.gfBrowL);
-      this.gfBrowR = new THREE.Mesh(browGeo, browMat);
-      this.gfBrowR.position.set(0.038, 0.028, -0.109);
+      this.gfBrowR = makeBrowArch(1);
+      this.gfBrowR.position.set(0.034, 0.031, -0.094);
       this.gfHeadGroup.add(this.gfBrowR);
 
-      // Flushed cheeks (glows red when angry)
-      this.gfBlushMat = new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.0 });
-      [-0.056, 0.056].forEach(cx => {
-        const blush = new THREE.Mesh(new THREE.CircleGeometry(0.018, 10), this.gfBlushMat);
-        blush.position.set(cx, -0.014, -0.102);
-        blush.rotation.y = Math.PI;
+      // Soft Radial Peach-Rose Cheek Blush
+      this.gfBlushMat = new THREE.MeshBasicMaterial({
+        map: this.tf.getSoftBlushTexture(),
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false
+      });
+      [-1, 1].forEach(side => {
+        const blush = new THREE.Mesh(new THREE.PlaneGeometry(0.040, 0.028), this.gfBlushMat);
+        blush.position.set(side * 0.048, -0.015, -0.084);
+        blush.rotation.y = Math.PI - side * 0.46;
         this.gfHeadGroup.add(blush);
       });
 
-      // Mouth (rotates from smile to angry frown!)
-      this.gfMouthMat = new THREE.MeshBasicMaterial({ color: 0xbe123c });
-      this.gfSmile = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.0045, 8, 12, Math.PI), this.gfMouthMat);
-      this.gfSmile.rotation.z = Math.PI;
-      this.gfSmile.position.set(0, -0.036, -0.108);
+      // Natural Rosewood-Berry Glossy Lips (refined Cupid's bow tucked flush into sculpted mouth contour!)
+      this.gfMouthMat = new THREE.MeshStandardMaterial({
+        color: srgbCol(0xa82e46),
+        roughness: 0.22,
+        metalness: 0.08,
+        envMapIntensity: 0.65
+      });
+      this.gfSmile = new THREE.Group();
+      this.gfSmile.position.set(0, -0.042, -0.091);
       this.gfHeadGroup.add(this.gfSmile);
 
-      // Animated Left Arm (waves happily on greet, shakes furiously on jealousy!)
+      const upperLipCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.016,  0.000,  0.004),
+        new THREE.Vector3(-0.0065, 0.0032, -0.0015),
+        new THREE.Vector3( 0.000,  0.0016, -0.0028),
+        new THREE.Vector3( 0.0065, 0.0032, -0.0015),
+        new THREE.Vector3( 0.016,  0.000,  0.004)
+      ]);
+      const upperLip = new THREE.Mesh(new THREE.TubeGeometry(upperLipCurve, 14, 0.0027, 8, false), this.gfMouthMat);
+      upperLip.position.y = 0.0016;
+      this.gfSmile.add(upperLip);
+
+      const lowerLipCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.014,  0.000,  0.004),
+        new THREE.Vector3(-0.0055, -0.0034, -0.0020),
+        new THREE.Vector3( 0.000,  -0.0042, -0.0028),
+        new THREE.Vector3( 0.0055, -0.0034, -0.0020),
+        new THREE.Vector3( 0.014,  0.000,  0.004)
+      ]);
+      const lowerLip = new THREE.Mesh(new THREE.TubeGeometry(lowerLipCurve, 14, 0.0033, 8, false), this.gfMouthMat);
+      lowerLip.position.y = -0.0011;
+      this.gfSmile.add(lowerLip);
+
+      // Delicate Sculpted Ears + Sparkling 18k Gold Hoop Earrings (cleanly revealed by tucked side hair!)
+      [-1, 1].forEach(side => {
+        const ear = new THREE.Mesh(new THREE.SphereGeometry(0.013, 10, 10), gfSkinMat);
+        ear.scale.set(0.42, 1.15, 0.72);
+        ear.position.set(side * 0.086, -0.005, 0.006);
+        this.gfHeadGroup.add(ear);
+
+        const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.019, 0.0022, 8, 24), gfGoldMat);
+        hoop.position.set(side * 0.090, -0.030, 0.000);
+        hoop.rotation.y = Math.PI / 2 - side * 0.18;
+        this.gfHeadGroup.add(hoop);
+      });
+
+      // ---- Salon-Blowout Layered Flowing Wavy Hair (clean hairline exposing jawline & sparkling gold hoop earring!) ----
+      const hairCapGeo = new THREE.SphereGeometry(0.106, 26, 20, 0, Math.PI * 2, 0, Math.PI * 0.56);
+      hairCapGeo.scale(0.91, 1.09, 1.02);
+      const hairCrown = new THREE.Mesh(hairCapGeo, gfHairMainMat);
+      hairCrown.position.set(0, 0.020, 0.012);
+      hairCrown.rotation.x = -0.10;
+      this.gfHeadGroup.add(hairCrown);
+
+      // Soft feathered side-part bangs + gentle salon S-wave cascading locks (zero clipping through headrest!)
+      const ribbonSpecs = [
+        // Delicate sweeping curtain bangs framing forehead & cheekbones (leaving jawline & gold earring visible!)
+        { w: 0.024, d: 0.009, mat: gfHairHighlightMat, pts: [[-0.010, 0.114, -0.044], [-0.058, 0.086, -0.072], [-0.086, 0.024, -0.058], [-0.088, -0.038, -0.036]] },
+        { w: 0.022, d: 0.009, mat: gfHairMainMat,      pts: [[ 0.008, 0.116, -0.046], [ 0.058, 0.086, -0.072], [ 0.088, 0.020, -0.056], [ 0.092, -0.045, -0.034]] },
+        // Soft wavy chestnut/honey locks swept behind ear & cascading over shoulder/back (left side — facing driver!)
+        { w: 0.030, d: 0.012, mat: gfHairHighlightMat, pts: [[-0.068, 0.082,  0.006], [-0.096, 0.008,  0.024], [-0.106, -0.105,  0.008], [-0.095, -0.225, -0.026], [-0.082, -0.305, -0.048]] },
+        { w: 0.032, d: 0.013, mat: gfHairMainMat,      pts: [[-0.066, 0.070,  0.036], [-0.104, -0.025, 0.044], [-0.112, -0.145,  0.026], [-0.094, -0.270,  0.004]] },
+        { w: 0.028, d: 0.012, mat: gfHairMainMat,      pts: [[-0.054, 0.058,  0.064], [-0.092, -0.055, 0.068], [-0.094, -0.175,  0.052], [-0.076, -0.285,  0.032]] },
+        // Soft wavy chestnut/honey locks cascading gracefully on right side
+        { w: 0.030, d: 0.012, mat: gfHairHighlightMat, pts: [[ 0.068, 0.082, -0.006], [ 0.102, 0.004,  0.006], [ 0.106, -0.115, -0.018], [ 0.094, -0.245, -0.046]] },
+        { w: 0.032, d: 0.013, mat: gfHairMainMat,      pts: [[ 0.066, 0.070,  0.032], [ 0.104, -0.028, 0.038], [ 0.110, -0.150,  0.020], [ 0.094, -0.275,  0.000]] },
+        { w: 0.028, d: 0.012, mat: gfHairMainMat,      pts: [[ 0.054, 0.058,  0.064], [ 0.092, -0.055, 0.068], [ 0.094, -0.175,  0.052], [ 0.076, -0.285,  0.032]] },
+        // Silky layered back hair cape (kept neatly <= z=+0.108 so ZERO clipping through reclined headrest!)
+        { w: 0.042, d: 0.015, mat: gfHairMainMat,      pts: [[-0.042, 0.064,  0.084], [-0.050, -0.058, 0.086], [-0.044, -0.195,  0.072]] },
+        { w: 0.046, d: 0.016, mat: gfHairHighlightMat, pts: [[ 0.000, 0.070,  0.090], [ 0.002, -0.064, 0.092], [-0.002, -0.205,  0.076]] },
+        { w: 0.042, d: 0.015, mat: gfHairMainMat,      pts: [[ 0.042, 0.064,  0.084], [ 0.050, -0.058, 0.086], [ 0.044, -0.195,  0.072]] }
+      ];
+      ribbonSpecs.forEach(st => {
+        this.gfHeadGroup.add(new THREE.Mesh(makeTaperedHairLockGeo(st.pts, st.w, st.d), st.mat));
+      });
+
+      // Chic Cat-Eye Gold-Framed Sunglasses perched prominently on her sleek hair crown!
+      const sgGroup = new THREE.Group();
+      sgGroup.position.set(0, 0.107, -0.046);
+      sgGroup.rotation.x = -0.46;
+      this.gfHeadGroup.add(sgGroup);
+      [-1, 1].forEach(side => {
+        const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.004, 16), gfSunglassLensMat);
+        lens.rotation.x = Math.PI / 2;
+        lens.scale.set(1.26, 0.84, 1.0);
+        lens.rotation.z = side * 0.17;
+        lens.position.set(side * 0.032, 0, 0);
+        sgGroup.add(lens);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0022, 6, 20), gfGoldMat);
+        rim.scale.set(1.26, 0.84, 1.0);
+        rim.rotation.z = side * 0.17;
+        rim.position.set(side * 0.032, 0, -0.001);
+        sgGroup.add(rim);
+      });
+      const sgBridge = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.003, 0.003), gfGoldMat);
+      sgBridge.position.set(0, 0.003, -0.001);
+      sgGroup.add(sgBridge);
+
+      // ---- Continuous Seamless Bare Arms (ZERO ball-joint seams & clean clearance outside dress bodice!) ----
+      // Left Arm (driver side -X -> animated cleanly via this.gfWaveArm!)
       this.gfWaveArm = new THREE.Group();
-      this.gfWaveArm.position.set(-0.155, 0.51, 0.01);
-      this.gfGroup.add(this.gfWaveArm);
-      const gfArmMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.028, 0.25, 10), this.skinMat);
-      gfArmMesh.position.y = -0.115;
-      this.gfWaveArm.add(gfArmMesh);
-      const gfHandMesh = new THREE.Mesh(new THREE.SphereGeometry(0.033, 10, 10), this.skinMat);
-      gfHandMesh.position.y = -0.245;
-      this.gfWaveArm.add(gfHandMesh);
+      this.gfWaveArm.position.set(-0.130, 0.354, -0.006);
+      gfTorsoPivot.add(this.gfWaveArm);
+
+      const leftArmGeo = makeSeamlessLimbGeo(
+        [
+          [ 0.016,  0.004,  0.004], // blends smoothly into bare upper shoulder
+          [-0.010, -0.010, -0.004], // smooth rounded bare shoulder clear of dress bodice
+          [-0.022, -0.105, -0.014], // slender upper arm hanging cleanly outside bodice
+          [-0.022, -0.198, -0.034], // smooth curved elbow
+          [ 0.000, -0.252, -0.106], // graceful tapered forearm
+          [ 0.024, -0.282, -0.178]  // delicate wrist
+        ],
+        [0.028, 0.032, 0.026, 0.023, 0.020, 0.016]
+      );
+      this.gfWaveArm.add(new THREE.Mesh(leftArmGeo, gfSkinMat));
+
+      // Slim 18k gold wrist bracelet
+      const braceletL = new THREE.Mesh(new THREE.TorusGeometry(0.0185, 0.0024, 6, 18), gfGoldMat);
+      braceletL.position.set(0.022, -0.278, -0.170);
+      braceletL.rotation.x = 0.42;
+      this.gfWaveArm.add(braceletL);
+
+      // Graceful sculpted hand, gently relaxed fingers, red manicure & subtle gold ring
+      const handL = new THREE.Mesh(new THREE.SphereGeometry(0.021, 12, 10), gfSkinMat);
+      handL.scale.set(0.92, 0.56, 1.32);
+      handL.position.set(0.031, -0.289, -0.200);
+      this.gfWaveArm.add(handL);
+      for (let f = 0; f < 4; f++) {
+        const fg = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0026, 0.029, 6), gfSkinMat);
+        fg.rotation.x = Math.PI / 2 + 0.14;
+        fg.position.set(0.018 + f * 0.0085, -0.292, -0.230);
+        this.gfWaveArm.add(fg);
+        const nail = new THREE.Mesh(new THREE.BoxGeometry(0.0052, 0.0020, 0.0072), gfNailMat);
+        nail.position.set(0.018 + f * 0.0085, -0.291, -0.244);
+        this.gfWaveArm.add(nail);
+      }
+
+      // Right Arm (door side +X -> single seamless sculpted limb holding glowing rose-gold smartphone!)
+      const rightArmG = new THREE.Group();
+      rightArmG.position.set(0.130, 0.354, -0.006);
+      gfTorsoPivot.add(rightArmG);
+
+      const rightArmGeo = makeSeamlessLimbGeo(
+        [
+          [-0.016,  0.004,  0.004],
+          [ 0.010, -0.010, -0.004],
+          [ 0.022, -0.105, -0.016],
+          [ 0.022, -0.198, -0.036],
+          [-0.010, -0.250, -0.112],
+          [-0.044, -0.278, -0.180]
+        ],
+        [0.028, 0.032, 0.026, 0.023, 0.020, 0.016]
+      );
+      rightArmG.add(new THREE.Mesh(rightArmGeo, gfSkinMat));
+
+      const handR = new THREE.Mesh(new THREE.SphereGeometry(0.021, 12, 10), gfSkinMat);
+      handR.scale.set(0.94, 0.60, 1.24);
+      handR.position.set(-0.050, -0.282, -0.196);
+      rightArmG.add(handR);
+
+      // Rose-gold smartphone resting naturally in her right hand
+      const phoneG = new THREE.Group();
+      phoneG.position.set(-0.058, -0.264, -0.205);
+      phoneG.rotation.set(-0.82, -0.28, 0.14);
+      const phoneBody = new THREE.Mesh(
+        new THREE.BoxGeometry(0.054, 0.108, 0.007),
+        new THREE.MeshStandardMaterial({ color: srgbCol(0xe6a89c), roughness: 0.24, metalness: 0.82 })
+      );
+      phoneG.add(phoneBody);
+      const phoneScr = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.048, 0.098),
+        new THREE.MeshBasicMaterial({ map: this.tf.makePhoneScreenTexture(), toneMapped: false })
+      );
+      phoneScr.position.z = 0.004;
+      phoneG.add(phoneScr);
+      rightArmG.add(phoneG);
+    }
+
+    // ==================== ENCLOSED REAR CABIN & FIAT EGEA REAR SEATS ====================
+    _buildRearCabin(cg) {
+      // 1. Sealed Cabin Floor Pan & Rear Footwell Center Hump (prevents asphalt bleeding through interior)
+      const floorPan = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.06, 2.58), this.carpetMat);
+      floorPan.position.set(0.33, 0.28, 0.72);
+      cg.add(floorPan);
+
+      const rearTunnel = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.13, 1.08), this.carpetMat);
+      rearTunnel.position.set(0.33, 0.37, 0.80);
+      cg.add(rearTunnel);
+
+      // 2. Driver Front Seat Base & Shoulder Backrest (positioned cleanly behind & below camera eye so 180° turns never clip!)
+      const drvCushion = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.10, 0.48), this.seatFabricMat);
+      drvCushion.position.set(-0.02, 0.56, 0.06);
+      cg.add(drvCushion);
+
+      const drvBack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.54, 0.12), this.seatFabricMat);
+      drvBack.position.set(-0.02, 0.84, 0.44);
+      drvBack.rotation.x = -0.15;
+      cg.add(drvBack);
+
+      const drvBolsterGeo = new THREE.BoxGeometry(0.075, 0.48, 0.13);
+      [-0.23, 0.19].forEach(bx => {
+        const b = new THREE.Mesh(drvBolsterGeo, this.leatherMat);
+        b.position.set(bx, 0.83, 0.41);
+        b.rotation.x = -0.15;
+        cg.add(b);
+      });
+
+      // 3. B-Pillars (Left & Right), Seatbelt Sliders, Upper Roof Side Rails & Grab Handles
+      const bLowerGeo = new THREE.BoxGeometry(0.11, 0.72, 0.14);
+      const bUpperGeo = new THREE.BoxGeometry(0.095, 0.74, 0.12);
+      const beltStrapGeo = new THREE.BoxGeometry(0.012, 0.62, 0.042);
+      const roofRailGeo = new THREE.BoxGeometry(0.09, 0.08, 2.16);
+      const grabGeo = new THREE.TorusGeometry(0.055, 0.010, 6, 12, Math.PI);
+
+      [-1, 1].forEach(side => {
+        const px = side < 0 ? -0.60 : 1.26;
+        const inner = side < 0 ? 1 : -1;
+
+        const bLow = new THREE.Mesh(bLowerGeo, this.trimMat);
+        bLow.position.set(px, 0.64, 0.44);
+        cg.add(bLow);
+
+        const bUp = new THREE.Mesh(bUpperGeo, this.headlinerMat);
+        bUp.position.set(px + inner * 0.01, 1.34, 0.44);
+        bUp.rotation.z = side * 0.06;
+        cg.add(bUp);
+
+        // Seatbelt anchor + descending strap
+        const beltAnchor = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.08, 0.045), this.pianoBlackMat);
+        beltAnchor.position.set(px + inner * 0.052, 1.36, 0.44);
+        cg.add(beltAnchor);
+        const belt = new THREE.Mesh(beltStrapGeo, this.pianoBlackMat);
+        belt.position.set(px + inner * 0.048, 1.03, 0.42);
+        belt.rotation.x = 0.08;
+        cg.add(belt);
+
+        // Upper roof side rail framing front & rear windows
+        const rail = new THREE.Mesh(roofRailGeo, this.headlinerMat);
+        rail.position.set(px + inner * 0.04, 1.66, 0.56);
+        cg.add(rail);
+
+        // Roof Grab Handles (above front & rear windows like real Egea!)
+        [0.06, 1.04].forEach(gz => {
+          const gh = new THREE.Mesh(grabGeo, this.headlinerMat);
+          gh.position.set(px + inner * 0.07, 1.63, gz);
+          gh.rotation.y = Math.PI / 2;
+          gh.rotation.z = Math.PI;
+          cg.add(gh);
+        });
+      });
+
+      // 4. Rear Doors (Lower Panels, Armrests, Chrome Handles) — upper glass area stays open so city streams past!
+      const rearDoorGeo = new THREE.BoxGeometry(0.11, 0.68, 1.08);
+      const rearArmGeo = new THREE.BoxGeometry(0.08, 0.06, 0.54);
+      const rearHandleGeo = new THREE.BoxGeometry(0.018, 0.022, 0.105);
+      const rearSillGeo = new THREE.BoxGeometry(0.12, 0.05, 1.08);
+
+      [-1, 1].forEach(side => {
+        const dx = side < 0 ? -0.61 : 1.27;
+        const inner = side < 0 ? 1 : -1;
+
+        const rDoor = new THREE.Mesh(rearDoorGeo, this.trimMat);
+        rDoor.position.set(dx, 0.64, 0.98);
+        cg.add(rDoor);
+
+        const rSill = new THREE.Mesh(rearSillGeo, this.dashMat);
+        rSill.position.set(dx, 0.99, 0.98);
+        cg.add(rSill);
+
+        const rArm = new THREE.Mesh(rearArmGeo, this.leatherMat);
+        rArm.position.set(dx + inner * 0.045, 0.74, 0.98);
+        cg.add(rArm);
+
+        const rHandle = new THREE.Mesh(rearHandleGeo, this.aluMat);
+        rHandle.position.set(dx + inner * 0.055, 0.89, 0.72);
+        cg.add(rHandle);
+      });
+
+      // 5. Fiat Egea Dark Charcoal Fabric 3-Passenger Rear Bench Seat + 3 Headrests
+      const rearBenchBase = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.24, 0.58), this.trimMat);
+      rearBenchBase.position.set(0.33, 0.42, 1.24);
+      cg.add(rearBenchBase);
+
+      const rearBenchCushion = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.14, 0.58), this.seatFabricMat);
+      rearBenchCushion.position.set(0.33, 0.58, 1.22);
+      rearBenchCushion.rotation.x = 0.05;
+      cg.add(rearBenchCushion);
+
+      // Left & Right contoured rear seat thigh cushions + side bolsters
+      const rearContourGeo = new THREE.BoxGeometry(0.54, 0.05, 0.52);
+      [-0.18, 0.84].forEach(sx => {
+        const rc = new THREE.Mesh(rearContourGeo, this.seatFabricMat);
+        rc.position.set(sx, 0.655, 1.20);
+        rc.rotation.x = 0.06;
+        cg.add(rc);
+      });
+
+      // Reclined Rear Backrest + Side Shoulder Bolsters + 60/40 Split Seam
+      const rearBackrest = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.64, 0.16), this.seatFabricMat);
+      rearBackrest.position.set(0.33, 0.93, 1.56);
+      rearBackrest.rotation.x = -0.20;
+      cg.add(rearBackrest);
+
+      const rearSideBolsterGeo = new THREE.BoxGeometry(0.14, 0.62, 0.18);
+      [-0.48, 1.14].forEach(bx => {
+        const sb = new THREE.Mesh(rearSideBolsterGeo, this.leatherMat);
+        sb.position.set(bx, 0.93, 1.52);
+        sb.rotation.x = -0.20;
+        cg.add(sb);
+      });
+
+      const splitSeam = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.60, 0.02), this.pianoBlackMat);
+      splitSeam.position.set(0.08, 0.93, 1.48);
+      splitSeam.rotation.x = -0.20;
+      cg.add(splitSeam);
+
+      // 3 Authentic Fiat Egea Rear Headrests (softly rounded — low-profile center headrest preserves rear window view!)
+      const rearHrOuterGeo = makeRoundedBoxGeo(0.24, 0.17, 0.095, 0.034, 0.010, 8);
+      const rearHrCenterGeo = makeRoundedBoxGeo(0.22, 0.13, 0.09, 0.028, 0.010, 8);
+      const rearHrPostGeo = new THREE.CylinderGeometry(0.0065, 0.0065, 0.09, 6);
+
+      [
+        { x: -0.18, y: 1.32, geo: rearHrOuterGeo },
+        { x:  0.33, y: 1.28, geo: rearHrCenterGeo },
+        { x:  0.84, y: 1.32, geo: rearHrOuterGeo }
+      ].forEach(hr => {
+        const hMesh = new THREE.Mesh(hr.geo, this.leatherMat);
+        hMesh.position.set(hr.x, hr.y, 1.625);
+        hMesh.rotation.x = -0.14;
+        cg.add(hMesh);
+        [-0.065, 0.065].forEach(ox => {
+          const p = new THREE.Mesh(rearHrPostGeo, this.aluMat);
+          p.position.set(hr.x + ox, hr.y - 0.095, 1.615);
+          cg.add(p);
+        });
+      });
+
+      // 6. C-Pillars (Sloped Sedan Fastback Profile), Rear Roof Header, Parcel Shelf (Pandizot) & Sealed Trunk Bulkhead
+      const cPillarGeo = new THREE.BoxGeometry(0.14, 0.72, 0.24);
+      [-1, 1].forEach(side => {
+        const cp = new THREE.Mesh(cPillarGeo, this.headlinerMat);
+        cp.position.set(side < 0 ? -0.55 : 1.21, 1.40, 1.72);
+        cp.rotation.x = -0.62;
+        cp.rotation.z = side * 0.08;
+        cg.add(cp);
+
+        // Lower rear quarter wheel-arch trim panel
+        const qTrim = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.66, 0.56), this.trimMat);
+        qTrim.position.set(side < 0 ? -0.58 : 1.24, 0.88, 1.76);
+        cg.add(qTrim);
+      });
+
+      const rearRoofHeader = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.09, 0.18), this.headlinerMat);
+      rearRoofHeader.position.set(0.33, 1.66, 1.56);
+      cg.add(rearRoofHeader);
+
+      // Rear Parcel Shelf (Pandizot) + Center High-Mount 3rd Brake Light Housing
+      const pandizot = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.06, 0.44), this.dashMat);
+      pandizot.position.set(0.33, 1.18, 1.84);
+      cg.add(pandizot);
+
+      const thirdBrakeHousing = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.048, 0.09), this.pianoBlackMat);
+      thirdBrakeHousing.position.set(0.33, 1.225, 1.98);
+      cg.add(thirdBrakeHousing);
+      const thirdBrakeLed = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.014, 0.01), new THREE.MeshBasicMaterial({ color: 0x7f1d1d }));
+      thirdBrakeLed.position.set(0.33, 1.225, 1.934);
+      cg.add(thirdBrakeLed);
+
+      // Rear Window Frame Trim + 1 Single Lightweight Defroster LineSegments (clear view of trailing road & sky!)
+      const rearWinBottomTrim = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.04, 0.05), this.pianoBlackMat);
+      rearWinBottomTrim.position.set(0.33, 1.21, 2.04);
+      cg.add(rearWinBottomTrim);
+
+      const defrosterPos = [];
+      for (let i = 0; i < 8; i++) {
+        const t = (i + 1) / 9;
+        const y = 1.23 + t * 0.39;
+        const z = 2.02 - t * 0.40;
+        const halfW = 0.78 - t * 0.06;
+        defrosterPos.push(0.33 - halfW, y, z, 0.33 + halfW, y, z);
+      }
+      const defrosterGeo = new THREE.BufferGeometry();
+      defrosterGeo.setAttribute('position', new THREE.Float32BufferAttribute(defrosterPos, 3));
+      const defrosterLines = new THREE.LineSegments(
+        defrosterGeo,
+        new THREE.LineBasicMaterial({ color: 0xb45309, transparent: true, opacity: 0.34 })
+      );
+      cg.add(defrosterLines);
+
+      // Sealed Trunk Bulkhead Wall beneath Pandizot (zero void visible underneath rear bench)
+      const trunkBulkhead = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.92, 0.08), this.carpetMat);
+      trunkBulkhead.position.set(0.33, 0.72, 2.05);
+      cg.add(trunkBulkhead);
     }
 
     // ==================== 3RD-PERSON FIAT EGEA EXTERIOR ====================
@@ -1177,7 +2464,7 @@
       g.fillStyle = '#f1f5f9'; g.font = '900 21px "Segoe UI", sans-serif';
       g.fillText('EGEA MEDYA', 20, 32);
       g.fillStyle = tr.color; g.font = 'bold 18px "Segoe UI", sans-serif';
-      g.fillText('●  KASET ÇALAR', 158, 31);
+      g.fillText(`●  PARÇA ${tapeState.trackIndex + 1}/${tapeState.tracks.length}`, 158, 31);
       const d = new Date();
       g.textAlign = 'right'; g.fillStyle = '#e2e8f0'; g.font = 'bold 22px "Segoe UI", sans-serif';
       g.fillText(String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'), W - 20, 32);
@@ -1367,39 +2654,53 @@
       g.restore();
     }
 
-    updateCluster(nowSec, car, weatherMode, manualMode, acLevel, tapeState) {
-      const g = this.clusterCtx, W = 1024, H = 384;
-      const night = weatherMode === 'night' || weatherMode === 'storm';
+    // Pre-render static Fiat Egea twin-dial chrome bezels, ticks & numbers once (cuts per-refresh 2D draw cost!)
+    _buildClusterStaticBg() {
+      const c = document.createElement('canvas');
+      c.width = 1024; c.height = 384;
+      const g = c.getContext('2d');
+      const W = 1024, H = 384;
+
       const bg = g.createLinearGradient(0, 0, 0, H);
-      bg.addColorStop(0, '#0a0f1c'); bg.addColorStop(1, '#020409');
+      bg.addColorStop(0, '#0a0e18'); bg.addColorStop(1, '#020408');
       g.fillStyle = bg; g.fillRect(0, 0, W, H);
 
       const A0 = Math.PI * 0.75, A1 = Math.PI * 2.25;
-      const rpm = car.rpm, spd = Math.abs(car.speed);
+      const drawStaticDial = (cx, cy, r, ticks, labels, redFrom, unit) => {
+        // Deep dial dish
+        const dish = g.createRadialGradient(cx, cy, 18, cx, cy, r + 14);
+        dish.addColorStop(0, '#0c1220');
+        dish.addColorStop(0.84, '#050810');
+        dish.addColorStop(1, '#1e293b');
+        g.fillStyle = dish;
+        g.beginPath(); g.arc(cx, cy, r + 14, 0, Math.PI * 2); g.fill();
 
-      const ringGauge = (cx, cy, r, ratio, ticks, labels, c0, c1, redFrom, unit, sub) => {
+        // Satin-chrome outer Fiat Egea gauge bezel ring
+        const bezel = g.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+        bezel.addColorStop(0, '#e2e8f0');
+        bezel.addColorStop(0.5, '#64748b');
+        bezel.addColorStop(1, '#cbd5e1');
+        g.strokeStyle = bezel;
+        g.lineWidth = 7;
+        g.beginPath(); g.arc(cx, cy, r + 12, 0, Math.PI * 2); g.stroke();
+
+        // Base arc track + redline band
         g.lineCap = 'round';
-        g.strokeStyle = 'rgba(148,163,184,0.16)'; g.lineWidth = 16;
-        g.beginPath(); g.arc(cx, cy, r, A0, A1); g.stroke();
+        g.strokeStyle = 'rgba(148,163,184,0.16)'; g.lineWidth = 12;
+        g.beginPath(); g.arc(cx, cy, r - 6, A0, A1); g.stroke();
         if (redFrom !== null) {
-          g.strokeStyle = 'rgba(239,68,68,0.35)';
-          g.beginPath(); g.arc(cx, cy, r, A0 + (A1 - A0) * redFrom, A1); g.stroke();
+          g.strokeStyle = 'rgba(239,68,68,0.48)';
+          g.beginPath(); g.arc(cx, cy, r - 6, A0 + (A1 - A0) * redFrom, A1); g.stroke();
         }
-        const aEnd = A0 + (A1 - A0) * Math.max(0.002, Math.min(1, ratio));
-        const grad = g.createLinearGradient(cx - r, cy + r, cx + r, cy - r);
-        grad.addColorStop(0, c0); grad.addColorStop(1, c1);
-        g.strokeStyle = M.hexAlpha(c0, 0.22); g.lineWidth = 28;
-        g.beginPath(); g.arc(cx, cy, r, A0, aEnd); g.stroke();
-        g.strokeStyle = grad; g.lineWidth = 14;
-        g.beginPath(); g.arc(cx, cy, r, A0, aEnd); g.stroke();
 
+        // Crisp Egea analog ticks & numerals
         g.lineCap = 'butt';
         for (let i = 0; i <= ticks; i++) {
           const a = A0 + (A1 - A0) * (i / ticks);
           const major = labels && i % 2 === 0;
-          const ri = r - (major ? 34 : 26), ro = r - 16;
+          const ri = r - (major ? 36 : 26), ro = r - 14;
           const isRed = redFrom !== null && i / ticks >= redFrom;
-          g.strokeStyle = isRed ? '#f87171' : (major ? '#e2e8f0' : '#64748b');
+          g.strokeStyle = isRed ? '#ef4444' : (major ? '#f8fafc' : '#64748b');
           g.lineWidth = major ? 4 : 2;
           g.beginPath();
           g.moveTo(cx + Math.cos(a) * ri, cy + Math.sin(a) * ri);
@@ -1407,27 +2708,62 @@
           g.stroke();
           if (major) {
             const lr = r - 56;
-            g.fillStyle = isRed ? '#f87171' : '#cbd5e1';
-            g.font = 'bold 22px "Segoe UI", sans-serif';
+            g.fillStyle = isRed ? '#f87171' : '#f1f5f9';
+            g.font = 'bold 23px "Segoe UI", sans-serif';
             g.textAlign = 'center'; g.textBaseline = 'middle';
             g.fillText(labels[i / 2], cx + Math.cos(a) * lr, cy + Math.sin(a) * lr);
           }
         }
-        g.strokeStyle = '#ff3b3b'; g.lineWidth = 4; g.lineCap = 'round';
-        g.beginPath(); g.moveTo(cx + Math.cos(aEnd) * 26, cy + Math.sin(aEnd) * 26); g.lineTo(cx + Math.cos(aEnd) * (r - 10), cy + Math.sin(aEnd) * (r - 10)); g.stroke();
-        g.fillStyle = '#182032'; g.beginPath(); g.arc(cx, cy, 24, 0, Math.PI * 2); g.fill();
-        g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = 2; g.stroke();
-        g.fillStyle = '#94a3b8'; g.font = 'bold 17px "Segoe UI", sans-serif'; g.textAlign = 'center';
-        g.fillText(unit, cx, cy + 66);
-        if (sub) { g.fillStyle = '#f8fafc'; g.font = '900 30px "Segoe UI", sans-serif'; g.fillText(sub, cx, cy + 102); }
+        g.fillStyle = '#94a3b8'; g.font = 'bold 16px "Segoe UI", sans-serif'; g.textAlign = 'center';
+        g.fillText(unit, cx, cy + 68);
       };
 
-      ringGauge(178, 196, 152, rpm / 7000, 14, ['0', '1', '2', '3', '4', '5', '6', '7'], '#22d3ee', rpm > 6000 ? '#ef4444' : '#6366f1', 6 / 7, 'x1000 RPM', (rpm / 1000).toFixed(1));
-      ringGauge(846, 196, 152, spd / 280, 14, ['0', '40', '80', '120', '160', '200', '240', '280'], car.nitroActive ? '#38bdf8' : '#38bdf8', car.nitroActive ? '#22d3ee' : (spd > 170 ? '#f43f5e' : '#a78bfa'), null, 'KM/H', null);
+      drawStaticDial(176, 196, 148, 14, ['0', '1', '2', '3', '4', '5', '6', '7'], 6 / 7, 'x1000 RPM');
+      drawStaticDial(848, 196, 148, 14, ['0', '40', '80', '120', '160', '200', '240', '280'], null, 'KM/H');
 
-      const px = 352, py = 26, pw = 320, ph = 332;
-      g.fillStyle = 'rgba(15,23,42,0.88)'; roundRectPath(g, px, py, pw, ph, 26); g.fill();
-      g.strokeStyle = car.nitroActive ? '#38bdf8' : 'rgba(56,189,248,0.28)'; g.lineWidth = car.nitroActive ? 3 : 2; g.stroke();
+      this._clusterStaticCanvas = c;
+    }
+
+    updateCluster(nowSec, car, weatherMode, manualMode, acLevel, tapeState) {
+      const g = this.clusterCtx;
+      const night = weatherMode === 'night' || weatherMode === 'storm';
+
+      // Blit cached twin-dial Egea background in 1 single drawImage call
+      g.drawImage(this._clusterStaticCanvas, 0, 0);
+
+      const A0 = Math.PI * 0.75, A1 = Math.PI * 2.25;
+      const rpm = car.rpm, spd = Math.abs(car.speed);
+
+      const drawDynamicNeedle = (cx, cy, r, ratio, col, sub) => {
+        const clamped = Math.max(0.002, Math.min(1, ratio));
+        const aEnd = A0 + (A1 - A0) * clamped;
+        g.lineCap = 'round';
+        g.strokeStyle = col; g.lineWidth = 10;
+        g.beginPath(); g.arc(cx, cy, r - 6, A0, aEnd); g.stroke();
+
+        // Crisp glowing red Fiat Egea analog needle
+        g.strokeStyle = '#ff2e2e'; g.lineWidth = 5;
+        g.beginPath();
+        g.moveTo(cx + Math.cos(aEnd) * 20, cy + Math.sin(aEnd) * 20);
+        g.lineTo(cx + Math.cos(aEnd) * (r - 12), cy + Math.sin(aEnd) * (r - 12));
+        g.stroke();
+
+        // Metallic needle center cap
+        g.fillStyle = '#182032'; g.beginPath(); g.arc(cx, cy, 24, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = '#cbd5e1'; g.lineWidth = 2.5; g.stroke();
+        if (sub) {
+          g.fillStyle = '#f8fafc'; g.font = '900 28px "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.fillText(sub, cx, cy + 104);
+        }
+      };
+
+      drawDynamicNeedle(176, 196, 148, rpm / 7000, rpm > 6000 ? '#ef4444' : '#38bdf8', (rpm / 1000).toFixed(1));
+      drawDynamicNeedle(848, 196, 148, spd / 280, car.nitroActive ? '#22d3ee' : (spd > 170 ? '#f43f5e' : '#38bdf8'), null);
+
+      // Central Rectangular Fiat Egea Trip-Computer TFT Screen
+      const px = 358, py = 26, pw = 308, ph = 332;
+      g.fillStyle = 'rgba(10,16,28,0.94)'; roundRectPath(g, px, py, pw, ph, 14); g.fill();
+      g.strokeStyle = car.nitroActive ? '#38bdf8' : 'rgba(148,163,184,0.42)'; g.lineWidth = car.nitroActive ? 3 : 2.5; g.stroke();
 
       if (rpm > 6200 && Math.floor(nowSec * 10) % 2 === 0) {
         g.fillStyle = 'rgba(239,68,68,0.9)'; roundRectPath(g, px + 70, py + 6, pw - 140, 8, 4); g.fill();
@@ -1500,24 +2836,69 @@
     updateMirror(carX, weatherMode, trafficPool) {
       if (!this.cockpitRoot.visible) return; // Skip GPU upload in chase cam
       const m = this.mirrorCtx;
-      m.fillStyle = weatherMode === 'night' ? '#070b18' : weatherMode === 'storm' ? '#334155' : '#60a5fa';
-      m.fillRect(0, 0, 256, 44);
-      m.fillStyle = '#262b36';
-      m.fillRect(0, 44, 256, 52);
-      m.strokeStyle = '#facc15'; m.lineWidth = 2;
-      m.beginPath(); m.moveTo(128, 44); m.lineTo(128 - carX * 5, 96); m.stroke();
+      const W = 256, H = 96;
+      const horizonY = 42;
 
+      m.save();
+      m.beginPath();
+      m.rect(0, 0, W, H);
+      m.clip();
+
+      // Sky & horizon backdrop
+      m.fillStyle = weatherMode === 'night' ? '#070c1a' : weatherMode === 'storm' ? '#334155' : weatherMode === 'snow' ? '#cbd5e1' : '#60a5fa';
+      m.fillRect(0, 0, W, horizonY);
+
+      // Subtle distant skyline silhouette along horizon
+      m.fillStyle = weatherMode === 'night' ? '#0f172a' : '#475569';
+      m.fillRect(0, horizonY - 8, 52, 8);
+      m.fillRect(198, horizonY - 10, 58, 10);
+
+      // Rear asphalt road with centered perspective & side curbs
+      m.fillStyle = '#252b37';
+      m.fillRect(0, horizonY, W, H - horizonY);
+
+      const vanishX = 128 - M.clamp(carX, -6.5, 6.5) * 4.5;
+      // Road edge curb lines
+      m.strokeStyle = 'rgba(226, 232, 240, 0.55)';
+      m.lineWidth = 2;
+      m.beginPath();
+      m.moveTo(vanishX - 38, horizonY); m.lineTo(14, H);
+      m.moveTo(vanishX + 38, horizonY); m.lineTo(W - 14, H);
+      m.stroke();
+
+      // Yellow center road divider
+      m.strokeStyle = '#facc15';
+      m.lineWidth = 2;
+      m.beginPath();
+      m.moveTo(vanishX, horizonY);
+      m.lineTo(128 - carX * 7, H);
+      m.stroke();
+
+      // Trailing traffic cars cleanly clipped inside mirror bounds
       for (let i = 0; i < trafficPool.length; i++) {
         const tc = trafficPool[i];
         if (!tc.active) continue;
         if (tc.z > 2 && tc.z < 58) {
-          const s = Math.max(0.2, 1 - tc.z / 58);
-          const mx = 128 + (tc.x - carX) * 14 * s;
-          const my = 46 + s * 32;
-          m.fillStyle = tc.type.id === 'truck' ? '#f59e0b' : '#f8fafc';
-          m.fillRect(mx - 12 * s, my - 6 * s, 24 * s, 12 * s);
+          const s = Math.max(0.22, 1 - tc.z / 58);
+          const mx = 128 + (tc.x - carX) * 13 * s;
+          const my = horizonY + 4 + s * 34;
+          const cw = (tc.type.id === 'truck' ? 28 : 22) * s;
+          const ch = (tc.type.id === 'truck' ? 16 : 11) * s;
+          m.fillStyle = tc.type.id === 'truck' ? '#f59e0b' : '#e2e8f0';
+          m.fillRect(mx - cw * 0.5, my - ch * 0.5, cw, ch);
+          // Subtle headlight dots facing us
+          m.fillStyle = '#fef9c3';
+          m.fillRect(mx - cw * 0.42, my, Math.max(2, cw * 0.16), Math.max(1.5, ch * 0.25));
+          m.fillRect(mx + cw * 0.26, my, Math.max(2, cw * 0.16), Math.max(1.5, ch * 0.25));
         }
       }
+
+      // Crisp inner subtle glass bezel shading
+      m.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+      m.lineWidth = 3;
+      m.strokeRect(1.5, 1.5, W - 3, H - 3);
+      m.restore();
+
       this.mirrorTex.needsUpdate = true;
     }
 
@@ -1600,12 +2981,16 @@
 
       this.wheelGroup.rotation.z = car.wheelRot;
       this.hornPadGroup.position.z = -hornState.padDepth;
-      this.wheelGroup.position.z = -0.255 - hornState.wheelRecoil;
+      this.wheelGroup.position.z = -0.250 - hornState.wheelRecoil;
 
       this.shifterPivot.rotation.z = -shiftAnim.curX * 8.5;
       this.shifterPivot.rotation.x = shiftAnim.curZ * 8.5;
       this.tesbihPivot.rotation.z = tesbihPhys.angle;
       this.tesbihPivot.rotation.x = tesbihPhys.pitch;
+      if (this.keychainPivot) {
+        this.keychainPivot.rotation.z = tesbihPhys.angle * 0.42;
+        this.keychainPivot.rotation.x = tesbihPhys.pitch * 0.35;
+      }
 
       const targetKnob = -0.6 + acState.level * 0.55;
       acState.knobAngle = M.expDamp(acState.knobAngle, targetKnob, 12, dt);
@@ -1758,13 +3143,13 @@
       // Right Hand (zero-GC!)
       const handAngle = car.wheelRot - 0.32;
       this._vWheelHand.set(
-        -0.02 + Math.cos(handAngle) * 0.168,
-        0.895 + Math.sin(handAngle) * 0.168,
-        -0.235 - hornState.wheelRecoil
+        -0.02 + Math.cos(handAngle) * 0.156,
+        0.905 + Math.sin(handAngle) * 0.156,
+        -0.230 - hornState.wheelRecoil
       );
 
       if (hornState.active || hornState.releaseTimer > 0) {
-        this._vSlam.set(-0.018, 0.895, -0.215 - hornState.padDepth - hornState.wheelRecoil);
+        this._vSlam.set(-0.018, 0.905, -0.210 - hornState.padDepth - hornState.wheelRecoil);
         if (hornState.active && !hornState.impacted) {
           const wt = Math.min(1, hornState.phase / 0.22);
           const easeW = 1 - Math.pow(1 - wt, 2);
@@ -1799,7 +3184,7 @@
         this.rightHandGroup.rotation.set(-0.95, -0.35, wave * 0.35);
         this.rightHandPivot.rotation.x = 0;
       } else if (tapeState.animState === 'spindown') {
-        this._vHandRight.set(0.455, 0.872, -0.395);
+        this._vHandRight.set(0.515, 0.695, -0.435);
         this.rightHandGroup.position.lerp(this._vHandRight, 1 - Math.exp(-20 * dt));
         this.rightHandGroup.rotation.set(-0.5, -0.25, 0.1);
         this.rightHandPivot.rotation.x = 0.2;
@@ -1822,48 +3207,67 @@
         this.rightHandPivot.rotation.x = M.expDamp(this.rightHandPivot.rotation.x, 0, 14, dt);
       }
 
-      // Girlfriend passenger animation (Angry Jealousy vs Greet vs Idle)
+      // Girlfriend passenger animation (Angry Jealousy vs Greet vs Idle — sculpted lips stay upright!)
       const isAngry = (gfState.angryTimer || 0) > 0;
       if (isAngry) {
         const shakeHead = Math.sin(nowSec * 24) * 0.16;
-        const armWag = Math.sin(nowSec * 20) * 0.42;
+        const armWag = Math.sin(nowSec * 20) * 0.38;
         this.gfHeadGroup.rotation.y = M.expDamp(this.gfHeadGroup.rotation.y, 1.02 + shakeHead, 16, dt);
-        this.gfHeadGroup.rotation.z = M.expDamp(this.gfHeadGroup.rotation.z, Math.sin(nowSec * 18) * 0.10, 14, dt);
-        this.gfWaveArm.rotation.z = M.expDamp(this.gfWaveArm.rotation.z, 1.55 + armWag, 16, dt);
-        this.gfWaveArm.rotation.x = M.expDamp(this.gfWaveArm.rotation.x, -0.82 + Math.cos(nowSec * 20) * 0.18, 16, dt);
-        // Angry facial expression: sharp V eyebrows, flipped scowl mouth, red blush!
-        this.gfBrowL.rotation.z = M.expDamp(this.gfBrowL.rotation.z, -0.38, 16, dt);
-        this.gfBrowR.rotation.z = M.expDamp(this.gfBrowR.rotation.z, 0.38, 16, dt);
-        this.gfSmile.rotation.z = M.expDamp(this.gfSmile.rotation.z, 0, 16, dt);
-        this.gfSmile.position.y = M.expDamp(this.gfSmile.position.y, -0.048, 16, dt);
-        this.gfMouthMat.color.setHex(0x7f1d1d);
-        this.gfBlushMat.opacity = M.expDamp(this.gfBlushMat.opacity, 0.55, 10, dt);
+        this.gfHeadGroup.rotation.z = M.expDamp(this.gfHeadGroup.rotation.z, Math.sin(nowSec * 18) * 0.08, 14, dt);
+        this.gfWaveArm.rotation.z = M.expDamp(this.gfWaveArm.rotation.z, 1.25 + armWag, 16, dt);
+        this.gfWaveArm.rotation.x = M.expDamp(this.gfWaveArm.rotation.x, -0.62 + Math.cos(nowSec * 20) * 0.16, 16, dt);
+        // Angry facial expression: sharp V eyebrows, animated talking/pouting lips, deepened blush!
+        this.gfBrowL.rotation.z = M.expDamp(this.gfBrowL.rotation.z, -0.36, 16, dt);
+        this.gfBrowR.rotation.z = M.expDamp(this.gfBrowR.rotation.z, 0.36, 16, dt);
+        this.gfSmile.scale.set(
+          M.expDamp(this.gfSmile.scale.x, 0.88, 16, dt),
+          M.expDamp(this.gfSmile.scale.y, 1.18 + Math.abs(Math.sin(nowSec * 18)) * 0.35, 18, dt),
+          1
+        );
+        this.gfSmile.position.y = M.expDamp(this.gfSmile.position.y, -0.045, 16, dt);
+        this.gfMouthMat.color.setHex(0x6e0b22);
+        this.gfBlushMat.opacity = M.expDamp(this.gfBlushMat.opacity, 0.62, 10, dt);
       } else if (gfState.greetTimer > 0) {
-        this.gfHeadGroup.rotation.y = M.expDamp(this.gfHeadGroup.rotation.y, 0.85, 12, dt);
-        this.gfHeadGroup.rotation.z = M.expDamp(this.gfHeadGroup.rotation.z, 0, 12, dt);
-        this.gfWaveArm.rotation.z = M.expDamp(this.gfWaveArm.rotation.z, 2.1 + Math.sin(nowSec * 24) * 0.32, 14, dt);
-        this.gfWaveArm.rotation.x = M.expDamp(this.gfWaveArm.rotation.x, -0.45, 14, dt);
-        this.gfBrowL.rotation.z = M.expDamp(this.gfBrowL.rotation.z, 0.08, 12, dt);
-        this.gfBrowR.rotation.z = M.expDamp(this.gfBrowR.rotation.z, -0.08, 12, dt);
-        this.gfSmile.rotation.z = M.expDamp(this.gfSmile.rotation.z, Math.PI, 12, dt);
-        this.gfSmile.position.y = M.expDamp(this.gfSmile.position.y, -0.036, 12, dt);
-        this.gfMouthMat.color.setHex(0xbe123c);
-        this.gfBlushMat.opacity = M.expDamp(this.gfBlushMat.opacity, 0.15, 8, dt);
+        this.gfHeadGroup.rotation.y = M.expDamp(this.gfHeadGroup.rotation.y, 0.88, 12, dt);
+        this.gfHeadGroup.rotation.z = M.expDamp(this.gfHeadGroup.rotation.z, -0.06, 12, dt);
+        this.gfWaveArm.rotation.z = M.expDamp(this.gfWaveArm.rotation.z, 0.82 + Math.sin(nowSec * 18) * 0.20, 14, dt);
+        this.gfWaveArm.rotation.x = M.expDamp(this.gfWaveArm.rotation.x, -0.25, 14, dt);
+        this.gfBrowL.rotation.z = M.expDamp(this.gfBrowL.rotation.z, 0.10, 12, dt);
+        this.gfBrowR.rotation.z = M.expDamp(this.gfBrowR.rotation.z, -0.10, 12, dt);
+        this.gfSmile.scale.set(
+          M.expDamp(this.gfSmile.scale.x, 1.08, 12, dt),
+          M.expDamp(this.gfSmile.scale.y, 1.02, 12, dt),
+          1
+        );
+        this.gfSmile.position.y = M.expDamp(this.gfSmile.position.y, -0.042, 12, dt);
+        this.gfMouthMat.color.setHex(0x9a1332);
+        this.gfBlushMat.opacity = M.expDamp(this.gfBlushMat.opacity, 0.34, 8, dt);
       } else {
-        const idleLook = gfState.shockTimer > 0 ? 0.78 : (Math.sin(nowSec * 0.7) * 0.20 + 0.25);
+        // When driver turns head right to look at her, she notices and turns her face warmly toward us!
+        const driverLookingAtHer = (lookYaw < -0.52);
+        const idleLook = gfState.shockTimer > 0
+          ? 0.82
+          : (driverLookingAtHer ? (0.86 + Math.sin(nowSec * 1.4) * 0.08) : (Math.sin(nowSec * 0.65) * 0.25 + 0.48));
         this.gfHeadGroup.rotation.y = M.expDamp(this.gfHeadGroup.rotation.y, idleLook, 8, dt);
-        this.gfHeadGroup.rotation.z = M.expDamp(this.gfHeadGroup.rotation.z, 0, 10, dt);
-        this.gfWaveArm.rotation.z = M.expDamp(this.gfWaveArm.rotation.z, 0.12, 9, dt);
-        this.gfWaveArm.rotation.x = M.expDamp(this.gfWaveArm.rotation.x, 0, 9, dt);
-        this.gfBrowL.rotation.z = M.expDamp(this.gfBrowL.rotation.z, 0, 10, dt);
-        this.gfBrowR.rotation.z = M.expDamp(this.gfBrowR.rotation.z, 0, 10, dt);
-        this.gfSmile.rotation.z = M.expDamp(this.gfSmile.rotation.z, Math.PI, 10, dt);
-        this.gfSmile.position.y = M.expDamp(this.gfSmile.position.y, -0.036, 10, dt);
-        this.gfMouthMat.color.setHex(0xbe123c);
-        this.gfBlushMat.opacity = M.expDamp(this.gfBlushMat.opacity, 0, 8, dt);
+        this.gfHeadGroup.rotation.z = M.expDamp(this.gfHeadGroup.rotation.z, Math.sin(nowSec * 0.5) * 0.04 - (driverLookingAtHer ? 0.07 : 0.03), 10, dt);
+        this.gfWaveArm.rotation.z = M.expDamp(this.gfWaveArm.rotation.z, 0.04, 9, dt);
+        this.gfWaveArm.rotation.x = M.expDamp(this.gfWaveArm.rotation.x, 0.0, 9, dt);
+        this.gfBrowL.rotation.z = M.expDamp(this.gfBrowL.rotation.z, driverLookingAtHer ? 0.07 : 0.03, 10, dt);
+        this.gfBrowR.rotation.z = M.expDamp(this.gfBrowR.rotation.z, driverLookingAtHer ? -0.07 : -0.03, 10, dt);
+        this.gfSmile.scale.set(
+          M.expDamp(this.gfSmile.scale.x, driverLookingAtHer ? 1.06 : 1.0, 10, dt),
+          M.expDamp(this.gfSmile.scale.y, 1.0, 10, dt),
+          1
+        );
+        this.gfSmile.position.y = M.expDamp(this.gfSmile.position.y, -0.042, 10, dt);
+        this.gfMouthMat.color.setHex(0x881f36);
+        this.gfBlushMat.opacity = M.expDamp(this.gfBlushMat.opacity, driverLookingAtHer ? 0.30 : 0.22, 8, dt);
       }
-      const angryBounce = isAngry ? Math.abs(Math.sin(nowSec * 16)) * 0.015 : 0;
-      this.gfGroup.position.y = 0.56 + Math.sin(nowSec * 4) * 0.004 + car.shake * 0.02 + angryBounce;
+      // Passenger seat is bolted rigidly to chassis (never bounces!); subtle breathing/anger applies strictly to character torso!
+      const angryBounce = isAngry ? Math.abs(Math.sin(nowSec * 16)) * 0.008 : 0;
+      if (this.gfTorsoPivot) {
+        this.gfTorsoPivot.position.y = 0.155 + Math.sin(nowSec * 3.0) * 0.0022 + angryBounce;
+      }
     }
   }
 

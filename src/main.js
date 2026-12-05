@@ -55,28 +55,34 @@
     }
     if (THREE.ACESFilmicToneMapping !== undefined) {
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.02;
+      renderer.toneMappingExposure = 0.96;
     }
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x87ceeb);
-    scene.fog = new THREE.FogExp2(0x9ec5e8, 0.0046);
+    scene.background = new THREE.Color(0x8ec5e8);
+    scene.fog = new THREE.FogExp2(0xd8e6f0, 0.0044);
 
-    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.05, 420);
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.05, 460);
     camera.rotation.order = 'YXZ';
 
-    // Procedural Day & Night PMREM environment reflections
+    // Procedural Day & Night PMREM environment reflections (warm horizon + crisp sky top -> natural automotive speculars!)
     const envMaps = { day: null, night: null };
     try {
       if (THREE.PMREMGenerator) {
         const pmrem = new THREE.PMREMGenerator(renderer);
         const dayEnv = new THREE.Scene();
-        dayEnv.background = new THREE.Color(0x6fa8dc);
+        dayEnv.background = new THREE.Color(0x5fa6de);
         dayEnv.add(new THREE.Mesh(
-          new THREE.SphereGeometry(20, 12, 8),
-          new THREE.MeshBasicMaterial({ color: 0xcbe4ff, side: THREE.BackSide })
+          new THREE.SphereGeometry(20, 14, 10),
+          new THREE.MeshBasicMaterial({ color: 0xe6f2ff, side: THREE.BackSide })
         ));
+        const warmBand = new THREE.Mesh(
+          new THREE.CylinderGeometry(19, 19, 6, 16, 1, true),
+          new THREE.MeshBasicMaterial({ color: 0xf7e3c6, side: THREE.BackSide })
+        );
+        warmBand.position.y = -1.0;
+        dayEnv.add(warmBand);
         envMaps.day = pmrem.fromScene(dayEnv, 0.04).texture;
 
         const nightEnv = new THREE.Scene();
@@ -178,7 +184,34 @@
     };
     const tesbihPhys = { angle: 0, angVel: 0, pitch: 0, pitchVel: 0 };
     const acState = { level: 0, knobAngle: -0.6 };
-    const gfState = { greetTimer: 0, lookTimer: 0, shockTimer: 0, angryTimer: 0 };
+    const gfState = {
+      greetTimer: 0, lookTimer: 0, shockTimer: 0, angryTimer: 0,
+      chatCooldown: 5, ambientTimer: 16, stareTimer: 0, stareCooldown: 0,
+      nitroCooldown: 0, highSpeedCooldown: 0, smokeCooldown: 0, highBeamCooldown: 0, musicCooldown: 0,
+      lastLine: ''
+    };
+
+    function pickGfLine(pool) {
+      if (!pool || !pool.length) return '';
+      if (pool.length === 1) return pool[0];
+      let chosen = pool[Math.floor(Math.random() * pool.length)];
+      if (chosen === gfState.lastLine) {
+        chosen = pool[(pool.indexOf(chosen) + 1) % pool.length];
+      }
+      gfState.lastLine = chosen;
+      return chosen;
+    }
+
+    function speakGf(poolOrText, ms = 2400, isAngry = false, force = false) {
+      if (!isAngry && gfState.angryTimer > 0) return false;
+      if (!force && !isAngry && gfState.chatCooldown > 0) return false;
+      const line = Array.isArray(poolOrText) ? pickGfLine(poolOrText) : poolOrText;
+      if (!line) return false;
+      ui.showGfBubble(line, ms, isAngry);
+      gfState.chatCooldown = isAngry ? 3.5 : Math.max(2.6, ms / 1000 + 0.4);
+      gfState.ambientTimer = 18 + Math.random() * 12;
+      return true;
+    }
     const rageState = { timer: 0, leanAmount: 0 };
     const smokeState = { timer: 0, phase: 'idle', exhaled: false, cooldown: 0 };
     const hornState = {
@@ -192,7 +225,7 @@
 
     // ==================== 4. BUILT-IN CASSETTE PLAYER (PERMANENT ASSETS) ====================
     const htmlAudio = new Audio();
-    htmlAudio.loop = true;
+    htmlAudio.loop = false;
     htmlAudio.preload = 'auto';
     htmlAudio.preservesPitch = false;
     htmlAudio.mozPreservesPitch = false;
@@ -223,7 +256,24 @@
       loadedUrl: null,
       btnFlash: {},
       hover: null,
-      tracks: []
+      tracks: [
+        {
+          title: 'SORMA', artist: 'KAVAK & BAKAN', sub: 'CADDE MIX • 1 DK',
+          type: 'mp3', url: 'assets/music/sorma.mp3', pos: 0, color: '#f59e0b', color2: '#b45309'
+        },
+        {
+          title: 'YAPMAYA DEVAM EDEYİM', artist: 'ROXY REMIX', sub: 'HACE CALOR MIX • 1 DK',
+          type: 'mp3', url: 'assets/music/yapmaya-devam-edeyim.mp3', pos: 0, color: '#ef4444', color2: '#991b1b'
+        },
+        {
+          title: 'YOK SENDEN BAŞKA', artist: 'ELSEN PRO & DENİZ BOLAT', sub: 'DEEP CLUB REMIX • 1 DK',
+          type: 'mp3', url: 'assets/music/yok-senden-baska.mp3', pos: 0, color: '#06b6d4', color2: '#1d4ed8'
+        },
+        {
+          title: 'ABİLERE SELAM', artist: 'DJ JANTİ', sub: 'ÇATIŞMAYA DEVAM • 1 DK',
+          type: 'mp3', url: 'assets/music/abilere-selam.mp3', pos: 0, color: '#a855f7', color2: '#ec4899'
+        }
+      ]
     };
     if (embeddedSongUrl) {
       tapeState.tracks.push({
@@ -234,6 +284,15 @@
     tapeState.tracks.push({
       title: 'DÖN GEL', artist: 'KASET MIX', sub: 'OTO TEYP SENTEZ',
       type: 'synth', pos: 0, color: '#10b981', color2: '#0e7490'
+    });
+
+    // Auto-advance seamlessly to the next song in the car stereo playlist when a 1-minute track finishes
+    htmlAudio.addEventListener('ended', () => {
+      const tr = currentTrack();
+      if (tr) tr.pos = 0;
+      if (tapeState.inserted && tapeState.playing && tapeState.animState === 'idle') {
+        switchTrack(1);
+      }
     });
 
     function currentTrack() { return tapeState.tracks[tapeState.trackIndex]; }
@@ -337,9 +396,15 @@
       const wasPlaying = tapeState.playing;
       pauseTrackPlayback();
       tapeState.trackIndex = (tapeState.trackIndex + dir + n) % n;
-      playerCar.drawCassetteLabel(currentTrack());
+      const nextTr = currentTrack();
+      if (nextTr && nextTr.pos > 57) nextTr.pos = 0;
+      playerCar.drawCassetteLabel(nextTr);
       if (tapeState.inserted && wasPlaying) startTrackPlayback(true);
-      ui.showToast('📼 ' + trackName(currentTrack()));
+      ui.showToast(`📼 [${tapeState.trackIndex + 1}/${n}] ` + trackName(nextTr));
+      if (gameState === 'playing' && gfState.musicCooldown <= 0) {
+        gfState.musicCooldown = 14;
+        scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_MUSIC_REACT, 2400, false, false); }, 550);
+      }
     }
 
     function changeTapeVolume(delta) {
@@ -368,8 +433,16 @@
       const res = traffic.reactToHighBeam(car.x);
       if (res.reaction === 'yield_right') {
         ui.showToast('💡 Selektör! Öndeki araç sağ şeride geçiyor', 1650);
+        if (gfState.highBeamCooldown <= 0) {
+          gfState.highBeamCooldown = 11;
+          scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_HIGHBEAM_REACT, 2200, false, false); }, 420);
+        }
       } else if (res.reaction === 'yield_left') {
         ui.showToast('💡 Selektör! Öndeki araç yol veriyor', 1650);
+        if (gfState.highBeamCooldown <= 0) {
+          gfState.highBeamCooldown = 11;
+          scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_HIGHBEAM_REACT, 2200, false, false); }, 420);
+        }
       } else if (res.reaction === 'blocked_honk') {
         scheduleSafe(() => { if (gameState === 'playing') audio.playHorn(330, 415, 0.24, 0.16); }, 180);
         ui.showToast('📯 Yan şerit dolu — araç dörtlüyle tepki verdi!', 1600);
@@ -393,6 +466,10 @@
       ui.setSmokePuffing(true);
       ui.showToast('🚬 Derin nefes çekildi!', 1300);
       scheduleSafe(() => ui.setSmokePuffing(false), 1050);
+      if (gfState.smokeCooldown <= 0) {
+        gfState.smokeCooldown = 12;
+        scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_SMOKE_REACT, 2400, false, false); }, 580);
+      }
     }
 
     function triggerFlirtEmote() {
@@ -415,8 +492,7 @@
         car.shake = Math.max(car.shake, 0.22);
         audio.playAngryScold();
         fx.spawnJealousIcons();
-        const angryLine = CFG.GF_JEALOUS_LINES[Math.floor(Math.random() * CFG.GF_JEALOUS_LINES.length)];
-        ui.showGfBubble(angryLine, 3400, true);
+        speakGf(CFG.GF_JEALOUS_LINES, 3400, true, true);
       }, 360);
     }
 
@@ -463,8 +539,8 @@
       gfState.greetTimer = 1.15;
       gfState.lookTimer = 0.80;
       fx.spawnHearts();
-      if (Math.abs(car.speed) > 150) ui.showGfBubble('Aşkım 150+ giderken bana bakma önüne bak! 😱❤️', 2100);
-      else ui.showGfBubble('Selam aşkım, harika sürüyorsun! 😍❤️', 2100);
+      if (Math.abs(car.speed) > 140) speakGf(CFG.GF_GREET_FAST_LINES, 2300, false, true);
+      else speakGf(CFG.GF_GREET_LINES, 2300, false, true);
     }
 
     function triggerRageEmote() {
@@ -531,6 +607,9 @@
       if (notify) {
         const names = { sunny: '☀️ Güneşli Cadde', snow: '❄️ Karlı & Kaygan Yol', storm: '⛈️ Fırtına & Şimşek', night: '🌆 Gece Cadde Modu' };
         ui.showToast(names[mode] || mode);
+        if (gameState === 'playing' && CFG.GF_WEATHER_REACT && CFG.GF_WEATHER_REACT[mode]) {
+          scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_WEATHER_REACT[mode], 2400, false, true); }, 350);
+        }
       }
     }
 
@@ -588,6 +667,15 @@
       shiftAnim.curZ = CFG.GEARS[1].hz;
       tesbihPhys.angle = tesbihPhys.angVel = tesbihPhys.pitch = tesbihPhys.pitchVel = 0;
       gfState.greetTimer = gfState.lookTimer = gfState.shockTimer = gfState.angryTimer = 0;
+      gfState.chatCooldown = 3.2;
+      gfState.ambientTimer = 14 + Math.random() * 8;
+      gfState.stareTimer = 0;
+      gfState.stareCooldown = 0;
+      gfState.nitroCooldown = 0;
+      gfState.highSpeedCooldown = 0;
+      gfState.smokeCooldown = 0;
+      gfState.highBeamCooldown = 0;
+      gfState.musicCooldown = 0;
       rageState.timer = rageState.leanAmount = 0;
       smokeState.timer = 0;
       smokeState.phase = 'idle';
@@ -1099,6 +1187,11 @@
         if (!car.wasNitroActive) {
           audio.playNitroIgnite();
           car.shake = Math.max(car.shake, 0.22);
+          if (gfState.nitroCooldown <= 0) {
+            gfState.nitroCooldown = 11;
+            gfState.shockTimer = 0.85;
+            speakGf(CFG.GF_NITRO_REACT, 2300, false, false);
+          }
         }
         car.nitro = Math.max(0, car.nitro - CFG.NITRO_DRAIN_PER_SEC * dt);
       } else {
@@ -1236,8 +1329,8 @@
         const tag = nm.isOncoming ? 'TERS ŞERİT MAKAS!' : (nm.isTruck ? 'TIR SOLLAMA!' : (nm.isUltra ? 'JİLET MAKAS!' : 'YAKIN GEÇİŞ!'));
         fx.spawnNearMissPopup(`+${gained}`, `${tag} • x${run.combo} • ⚡+${nitroGain}% NITRO`, nm.side, nm.isUltra || nm.isOncoming);
 
-        if (run.combo >= 3 && gfState.angryTimer <= 0 && Math.random() < 0.45) {
-          ui.showGfBubble(CFG.GF_NEARMISS_REACT[Math.floor(Math.random() * CFG.GF_NEARMISS_REACT.length)], 1900);
+        if (run.combo >= 3 && gfState.angryTimer <= 0 && Math.random() < 0.55) {
+          speakGf(CFG.GF_NEARMISS_REACT, 2100, false, false);
         }
       }
 
@@ -1259,7 +1352,7 @@
         audio.playHorn(330, 415, 0.35, 0.2);
         fx.spawnSparks(-col.pushDir, 36, true);
         gfState.shockTimer = 1.4;
-        ui.showGfBubble(col.isHeadOn ? 'AŞKIM KAFA KAFAYA GİRDİK! 😱💥' : 'Aşkım dikkat et çarptık! 😱', 2100);
+        speakGf(col.isHeadOn ? CFG.GF_CRASH_HEADON_LINES : CFG.GF_CRASH_LINES, 2300, false, true);
 
         if (run.mode === 'overtake') {
           const dmg = (col.isHeadOn && col.relSpeed > 155) ? 2 : 1;
@@ -1298,7 +1391,7 @@
           if (hornState.reactCooldown <= 0 && gfState.angryTimer <= 0) {
             hornState.reactCooldown = 5.5;
             gfState.shockTimer = 0.95;
-            ui.showGfBubble(CFG.GF_HORN_REACT[Math.floor(Math.random() * CFG.GF_HORN_REACT.length)], 2100);
+            speakGf(CFG.GF_HORN_REACT, 2100, false, true);
           }
         }
         if (hornState.impacted) {
@@ -1339,11 +1432,44 @@
 
       updateCassetteLogic(dt);
 
-      // Emote & Jealousy timers
+      // Emote, Jealousy & Living Passenger Dialogue Timers
       if (gfState.greetTimer > 0) gfState.greetTimer = Math.max(0, gfState.greetTimer - dt);
       if (gfState.lookTimer > 0) gfState.lookTimer = Math.max(0, gfState.lookTimer - dt);
       if (gfState.shockTimer > 0) gfState.shockTimer = Math.max(0, gfState.shockTimer - dt);
       if (gfState.angryTimer > 0) gfState.angryTimer = Math.max(0, gfState.angryTimer - dt);
+      if (gfState.chatCooldown > 0) gfState.chatCooldown = Math.max(0, gfState.chatCooldown - dt);
+      if (gfState.stareCooldown > 0) gfState.stareCooldown = Math.max(0, gfState.stareCooldown - dt);
+      if (gfState.nitroCooldown > 0) gfState.nitroCooldown = Math.max(0, gfState.nitroCooldown - dt);
+      if (gfState.highSpeedCooldown > 0) gfState.highSpeedCooldown = Math.max(0, gfState.highSpeedCooldown - dt);
+      if (gfState.smokeCooldown > 0) gfState.smokeCooldown = Math.max(0, gfState.smokeCooldown - dt);
+      if (gfState.highBeamCooldown > 0) gfState.highBeamCooldown = Math.max(0, gfState.highBeamCooldown - dt);
+      if (gfState.musicCooldown > 0) gfState.musicCooldown = Math.max(0, gfState.musicCooldown - dt);
+
+      // Context-aware living passenger reactions (staring at her, high speed > 165, spontaneous Aksaray cruising chat)
+      if (gfState.angryTimer <= 0 && camViewMode !== 'chase') {
+        if (lookState.yaw < -0.52) {
+          gfState.stareTimer += dt;
+          if (gfState.stareTimer > 1.5 && gfState.stareCooldown <= 0) {
+            gfState.stareTimer = 0;
+            gfState.stareCooldown = 16;
+            if (speakGf(CFG.GF_LOOK_AT_ME_LINES, 2500, false, false)) fx.spawnHearts();
+          }
+        } else {
+          gfState.stareTimer = Math.max(0, gfState.stareTimer - dt * 2);
+        }
+      }
+      if (car.speed > 165 && gfState.highSpeedCooldown <= 0 && gfState.angryTimer <= 0) {
+        gfState.highSpeedCooldown = 24;
+        speakGf(CFG.GF_HIGH_SPEED_REACT, 2400, false, false);
+      }
+      gfState.ambientTimer -= dt;
+      if (gfState.ambientTimer <= 0) {
+        if (car.speed > 12 && gfState.angryTimer <= 0 && gfState.chatCooldown <= 0) {
+          speakGf(CFG.GF_AMBIENT_CHAT, 2800, false, false);
+        } else {
+          gfState.ambientTimer = 8 + Math.random() * 6;
+        }
+      }
 
       if (rageState.timer > 0) {
         rageState.timer = Math.max(0, rageState.timer - dt);
@@ -1362,12 +1488,14 @@
       });
       updateCamera(dt, nowSec);
 
-      // Throttled GPU & 2D Canvas refreshes (skip off-screen cluster/mirror GPU uploads when turned right at passenger)
+      // Throttled GPU & 2D Canvas refreshes (skip off-screen cluster/radio/mirror GPU uploads when turned sideways or backward)
       screenRefreshAccum += dt;
       if (screenRefreshAccum >= 0.044) {
         if (camViewMode !== 'chase') {
-          playerCar.drawRadioScreen(nowSec, screenRefreshAccum, tapeState, htmlAudio, audio);
-          if (lookState.yaw > -0.55) {
+          if (lookState.yaw > -1.25 && lookState.yaw < 0.85) {
+            playerCar.drawRadioScreen(nowSec, screenRefreshAccum, tapeState, htmlAudio, audio);
+          }
+          if (lookState.yaw > -0.58 && lookState.yaw < 0.65) {
             playerCar.updateCluster(nowSec, car, weatherMode, manualMode, acState.level, tapeState);
           }
         }
@@ -1375,7 +1503,7 @@
       }
       mirrorRefreshAccum += dt;
       if (mirrorRefreshAccum >= 0.055) {
-        if (camViewMode !== 'chase' && lookState.yaw > -0.65) {
+        if (camViewMode !== 'chase' && lookState.yaw > -0.75 && lookState.yaw < 1.15) {
           playerCar.updateMirror(car.x, weatherMode, traffic.pool);
         }
         mirrorRefreshAccum = 0;
@@ -1397,7 +1525,7 @@
       const shakeY = (Math.random() - 0.5) * car.shake * 0.11;
 
       const speedFov = M.clamp((Math.abs(car.speed) - 80) * 0.055, 0, 8.5);
-      const targetFov = (camViewMode === 'chase' ? 68 : 72) + speedFov + (car.nitroActive ? 8.5 : 0);
+      const targetFov = (camViewMode === 'chase' ? 68 : 75) + speedFov + (car.nitroActive ? 8.5 : 0);
       chaseCam.fov = M.expDamp(chaseCam.fov, targetFov, 7, dt);
       if (Math.abs(camera.fov - chaseCam.fov) > 0.04) {
         camera.fov = chaseCam.fov;
@@ -1423,8 +1551,10 @@
         } else if (tapeState.lookTimer > 0) {
           lookState.targetYaw = -0.42; lookState.targetPitch = -0.30;
         } else if (mouseLookEnabled) {
-          lookState.targetYaw = -lookState.mouseNormX * 1.32;
-          lookState.targetPitch = -lookState.mouseNormY * 0.26;
+          // Natural full-cabin head turn: right shoulder sweeps smoothly back to -148° (rear seats & rear window!), left up to +125°
+          const mx = lookState.mouseNormX;
+          lookState.targetYaw = mx >= 0 ? (-mx * 2.58) : (-mx * 2.18);
+          lookState.targetPitch = M.clamp(-lookState.mouseNormY * 0.24, -0.24, 0.20);
         } else {
           lookState.targetYaw = 0; lookState.targetPitch = 0;
         }
@@ -1432,19 +1562,26 @@
         lookState.yaw = M.expDamp(lookState.yaw, lookState.targetYaw, 10, dt);
         lookState.pitch = M.expDamp(lookState.pitch, lookState.targetPitch, 10, dt);
 
+        // Subtle natural driver shoulder lean inward toward center aisle when glancing over right shoulder into rear cabin (zero clipping!)
+        const backLookFactor = M.clamp((-lookState.yaw - 1.20) / 1.35, 0, 1);
+        const shoulderShiftX = backLookFactor * 0.14;
+        const shoulderShiftZ = -backLookFactor * 0.05;
+
         const windBuffet = rageState.leanAmount * Math.sin(nowSec * 50) * 0.006;
-        const baseCamY = camViewMode === 'high' ? 1.46 : 1.34;
-        const baseCamZ = camViewMode === 'high' ? 0.24 : 0.19;
-        const baseCamPitch = camViewMode === 'high' ? -0.17 : -0.125;
+        const baseCamY = camViewMode === 'high' ? 1.44 : 1.32;
+        const baseCamZ = camViewMode === 'high' ? 0.30 : 0.275;
+        const baseCamPitch = camViewMode === 'high' ? -0.19 : -0.175;
 
         const driverOffsetX = CFG.COCKPIT_SHIFT_X - 0.02;
         camera.position.set(
-          car.x + driverOffsetX - rageState.leanAmount * 0.42 + shakeX + windBuffet,
+          car.x + driverOffsetX + shoulderShiftX - rageState.leanAmount * 0.42 + shakeX + windBuffet,
           baseCamY + roadVib + shakeY + rageState.leanAmount * 0.02 - hornState.camRecoil * 0.35,
-          baseCamZ - rageState.leanAmount * 0.14 - hornState.camRecoil * 0.85
+          baseCamZ + shoulderShiftZ - rageState.leanAmount * 0.14 - hornState.camRecoil * 0.85
         );
         camera.rotation.y = lookState.yaw;
-        camera.rotation.x = baseCamPitch + lookState.pitch + car.pitchOffset * 0.65 - hornState.camRecoil * 0.42;
+        // Level out downward dashboard pitch smoothly when looking back so rear seats & rear window sit naturally at eye level
+        const rearLevelPitch = backLookFactor * 0.11;
+        camera.rotation.x = M.clamp(baseCamPitch + rearLevelPitch + lookState.pitch + car.pitchOffset * 0.65 - hornState.camRecoil * 0.42, -0.42, 0.22);
         camera.rotation.z = -car.steer * 0.024 + rageState.leanAmount * 0.04;
       }
     }
@@ -1510,7 +1647,13 @@
 
   window.addEventListener('load', () => {
     waitForThree()
-      .then(bootGame)
+      .then(() => {
+        try {
+          bootGame();
+        } catch (err) {
+          console.error('Cadde City bootGame error:', err);
+        }
+      })
       .catch(() => {
         document.body.innerHTML = '<div style="display:flex;height:100vh;align-items:center;justify-content:center;color:#fff;font-family:sans-serif;text-align:center;padding:20px;"><h2>Three.js yüklenemedi. Lütfen internet bağlantınızı kontrol edip sayfayı yenileyin.</h2></div>';
       });
