@@ -282,6 +282,7 @@
 
     // EDS Radar & Police Chase Tuning
     EDS_SPEED_LIMIT: 115,
+    EDS_INTERVAL_METERS: 3000, // 3 km between EDS radar checks
     POLICE_CHASE_ESCAPE_DIST: 850, // meters needed to lose the police cruiser
 
     // Dynamic Mini-Missions Pool

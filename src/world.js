@@ -55,8 +55,9 @@
       const camBoxGeo = new THREE.BoxGeometry(0.38, 0.28, 0.56);
       const lensGeo = new THREE.CircleGeometry(0.095, 12);
 
-      // 2 EDS speed-camera gantries spaced 210m apart along Atatürk Boulevard
-      [-155, -365].forEach(startZ => {
+      // 1 EDS speed-camera gantry spaced strictly every 3 km (3000 m) along Atatürk Boulevard
+      const edsInterval = (CC.CONFIG && CC.CONFIG.EDS_INTERVAL_METERS) ? CC.CONFIG.EDS_INTERVAL_METERS : 3000;
+      [-edsInterval].forEach(startZ => {
         const grp = new THREE.Group();
         [-8.6, 8.6].forEach(px => {
           const p = new THREE.Mesh(pillarGeo, poleMat);
@@ -87,6 +88,7 @@
         });
 
         grp.position.z = startZ;
+        grp.visible = false;
         this.scene.add(grp);
         this.edsGantries.push({
           group: grp,
@@ -98,10 +100,11 @@
     }
 
     resetEds() {
-      const starts = [-155, -365];
+      const edsInterval = (CC.CONFIG && CC.CONFIG.EDS_INTERVAL_METERS) ? CC.CONFIG.EDS_INTERVAL_METERS : 3000;
       for (let i = 0; i < this.edsGantries.length; i++) {
         const g = this.edsGantries[i];
-        g.group.position.z = starts[i % starts.length];
+        g.group.position.z = -edsInterval * (i + 1);
+        g.group.visible = false;
         g.triggered = false;
         g.flashTimer = 0;
         g.flashMat.color.setHex(0xef4444);
@@ -1133,31 +1136,37 @@
         if (cw.position.z < -320) cw.position.z += 340;
       }
 
-      // EDS Speed Radar Gantries: scroll & detect player crossing z = 0
+      // EDS Speed Radar Gantry: appears strictly once every 3 km (3000 m) during active play
       let edsPassed = null;
+      const edsInterval = (CC.CONFIG && CC.CONFIG.EDS_INTERVAL_METERS) ? CC.CONFIG.EDS_INTERVAL_METERS : 3000;
       for (let i = 0; i < this.edsGantries.length; i++) {
         const eds = this.edsGantries[i];
-        const prevZ = eds.group.position.z;
-        eds.group.position.z += moveZ;
-        if (isPlaying && !eds.triggered && prevZ < -1.0 && eds.group.position.z >= -1.0) {
-          eds.triggered = true;
-          edsPassed = eds;
+        if (isPlaying) {
+          const prevZ = eds.group.position.z;
+          eds.group.position.z += moveZ;
+          if (!eds.triggered && prevZ < -1.0 && eds.group.position.z >= -1.0) {
+            eds.triggered = true;
+            edsPassed = eds;
+          }
+          if (eds.group.position.z > 28) {
+            eds.group.position.z -= edsInterval;
+            eds.triggered = false;
+            eds.flashTimer = 0;
+          }
+          if (eds.group.position.z < -edsInterval - 60) {
+            eds.group.position.z = -edsInterval;
+            eds.triggered = false;
+          }
         }
-        if (eds.flashTimer > 0) {
-          eds.flashTimer = Math.max(0, eds.flashTimer - dt);
-          eds.flashMat.color.setHex(eds.flashTimer > 0.08 ? 0xffffff : 0xef4444);
-        } else {
-          const irPulse = Math.floor(nowSec * 3) % 2 === 0;
-          eds.flashMat.color.setHex(irPulse ? 0xff2222 : 0x7f1d1d);
-        }
-        if (eds.group.position.z > 28) {
-          eds.group.position.z -= 420;
-          eds.triggered = false;
-          eds.flashTimer = 0;
-        }
-        if (eds.group.position.z < -400) {
-          eds.group.position.z += 420;
-          eds.triggered = false;
+        eds.group.visible = isPlaying && eds.group.position.z > -360 && eds.group.position.z < 36;
+        if (eds.group.visible) {
+          if (eds.flashTimer > 0) {
+            eds.flashTimer = Math.max(0, eds.flashTimer - dt);
+            eds.flashMat.color.setHex(eds.flashTimer > 0.08 ? 0xffffff : 0xef4444);
+          } else {
+            const irPulse = Math.floor(nowSec * 3) % 2 === 0;
+            eds.flashMat.color.setHex(irPulse ? 0xff2222 : 0x7f1d1d);
+          }
         }
       }
 
