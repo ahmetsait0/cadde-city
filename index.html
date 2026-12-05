@@ -72,6 +72,7 @@
     <div id="hud-actions" class="glass-card">
       <button class="hud-btn highbeam-btn" id="highbeam-btn" title="Selektör At [F]">💡 Selektör<span class="kbd-hint"> [F]</span></button>
       <button class="hud-btn smoke-btn" id="smoke-hud-btn" title="Sigaradan Nefes Çek [X]">🚬<span class="kbd-hint"> [X]</span></button>
+      <button class="hud-btn monster-btn" id="monster-hud-btn" title="Monster İç [V]">🥤<span class="kbd-hint"> [V]</span></button>
       <button class="hud-btn" id="mute-btn" title="Sesi Aç/Kapat">🔊</button>
       <button class="hud-btn" id="cam-btn" title="Kamera Açısı [B]">🎥 Kokpit</button>
       <button class="hud-btn" id="drawer-btn" title="Araç, Hava & Kaset Ayarları">🎛️ Araç</button>
@@ -148,10 +149,11 @@
         <div class="drawer-section-title">Aksiyonlar &amp; Tepkiler</div>
         <div class="drawer-grid">
           <button class="hud-btn smoke-btn" id="smoke-btn">🚬 Nefes Çek<span class="kbd-hint"> [X]</span></button>
+          <button class="hud-btn monster-btn" id="monster-btn">🥤 Monster İç<span class="kbd-hint"> [V]</span></button>
           <button class="hud-btn flirt-btn" id="flirt-btn">😉 Laf At<span class="kbd-hint"> [L]</span></button>
           <button class="hud-btn horn-btn" id="horn-btn">📯 Korna<span class="kbd-hint"> [H]</span></button>
           <button class="hud-btn emote-btn" id="greet-btn">👋 Selam<span class="kbd-hint"> [E]</span></button>
-          <button class="hud-btn rage-btn" id="rage-btn" style="grid-column:span 2;">🤬 El Kol Yap<span class="kbd-hint"> [Q]</span></button>
+          <button class="hud-btn rage-btn" id="rage-btn">🤬 El Kol Yap<span class="kbd-hint"> [Q]</span></button>
         </div>
       </div>
 
@@ -179,6 +181,7 @@
       <!-- Sağ Dış Kenar: Kompakt Dikey İkincil Aksiyon Şeridi -->
       <div class="touch-secondary">
         <button class="touch-btn touch-sec-btn smoke" id="t-smoke" aria-label="Sigara Nefes Çek">🚬</button>
+        <button class="touch-btn touch-sec-btn monster" id="t-monster" aria-label="Monster İç">🥤</button>
         <button class="touch-btn touch-sec-btn horn" id="t-horn" aria-label="Korna">📯</button>
         <button class="touch-btn touch-sec-btn flirt" id="t-flirt" aria-label="Laf At">😉</button>
       </div>
@@ -281,7 +284,7 @@
           <div class="keys-grid">
             <div><b>W/S/A/D veya Oklar:</b> Sürüş</div>
             <div><b>Space / Shift:</b> ⚡ Nitro Boost</div>
-            <div><b>F / X / L:</b> Selektör / Sigara / Laf At</div>
+            <div><b>F / X / V / L:</b> Selektör / Sigara / Monster / Laf At</div>
             <div><b>B / C / Esc / R:</b> Kamera / Pause / Restart</div>
           </div>
 

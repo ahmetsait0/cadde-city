@@ -529,6 +529,43 @@
       exSrc.start(tEx); exSrc.stop(tEx + 0.88);
     }
 
+    // Monster can: short carbonation hiss as it leaves the cupholder, then a few gulps
+    playMonsterSip(gulpDelay = 0.95, gulps = 3) {
+      if (!this.ready || !this.ctx || this.muted || this.paused) return;
+      const now = this.ctx.currentTime;
+
+      const hSrc = this.ctx.createBufferSource();
+      hSrc.buffer = this.noiseBuf;
+      const hFlt = this.ctx.createBiquadFilter();
+      hFlt.type = 'highpass';
+      hFlt.frequency.value = 3800;
+      const hG = this.ctx.createGain();
+      hG.gain.setValueAtTime(0.001, now + 0.25);
+      hG.gain.linearRampToValueAtTime(0.09, now + 0.30);
+      hG.gain.exponentialRampToValueAtTime(0.0001, now + 0.75);
+      hSrc.connect(hFlt); hFlt.connect(hG); hG.connect(this.master);
+      this._autoClean(hSrc, [hSrc, hFlt, hG]);
+      hSrc.start(now + 0.25); hSrc.stop(now + 0.78);
+
+      for (let i = 0; i < gulps; i++) {
+        const t = now + gulpDelay + i * 0.30;
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        const flt = this.ctx.createBiquadFilter();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(210, t);
+        o.frequency.exponentialRampToValueAtTime(95, t + 0.11);
+        flt.type = 'lowpass';
+        flt.frequency.value = 700;
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.30, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+        o.connect(flt); flt.connect(g); g.connect(this.master);
+        this._autoClean(o, [o, flt, g]);
+        o.start(t); o.stop(t + 0.16);
+      }
+    }
+
     playHighBeamClick() {
       if (!this.ready || !this.ctx || this.muted || this.paused) return;
       const now = this.ctx.currentTime;

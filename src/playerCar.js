@@ -283,6 +283,9 @@
       this._vCassSlot = new THREE.Vector3(0.398, 0.674, -0.425);
       this._vCassIn = new THREE.Vector3(0.398, 0.674, -0.535);
       this._vTemp = new THREE.Vector3();
+      this._vCanMouth = new THREE.Vector3(-0.025, 1.185, 0.20);
+      this._vCanPos = new THREE.Vector3();
+      this._vCanGrip = new THREE.Vector3();
 
       this.RADIO_W = 768;
       this.RADIO_H = 432;
@@ -1229,8 +1232,8 @@
       usbPanel.rotation.x = -0.25;
       cg.add(usbPanel);
 
-      // Recessed Chrome-Rimmed Center Console Cupholder + Sleek Aksaray Takeaway Coffee Cup right beside handbrake!
-      const cupX = 0.468, cupY = 0.654, cupZ = -0.015;
+      // Recessed Chrome-Rimmed front console cupholder (just ahead of the gear shifter) + White Monster can
+      const cupX = 0.462, cupY = 0.654, cupZ = -0.318;
       const cupRim = new THREE.Mesh(new THREE.TorusGeometry(0.041, 0.0038, 8, 22), this.aluMat);
       cupRim.rotation.x = Math.PI / 2;
       cupRim.position.set(cupX, cupY, cupZ);
@@ -1239,24 +1242,13 @@
       cupWell.rotation.x = -Math.PI / 2;
       cupWell.position.set(cupX, cupY - 0.001, cupZ);
       cg.add(cupWell);
-      const coffeeCupBody = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.036, 0.027, 0.112, 16),
-        new THREE.MeshStandardMaterial({ color: 0x1e2430, roughness: 0.72 })
-      );
-      coffeeCupBody.position.set(cupX, cupY + 0.042, cupZ);
-      cg.add(coffeeCupBody);
-      const coffeeSleeve = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.0355, 0.032, 0.044, 16),
-        new THREE.MeshStandardMaterial({ color: 0xb46927, roughness: 0.85 })
-      );
-      coffeeSleeve.position.set(cupX, cupY + 0.046, cupZ);
-      cg.add(coffeeSleeve);
-      const coffeeLid = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.039, 0.038, 0.016, 16),
-        new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.42 })
-      );
-      coffeeLid.position.set(cupX, cupY + 0.102, cupZ);
-      cg.add(coffeeLid);
+      // White Monster Ultra Zero can standing in the front console cupholder (GLTF model, procedural fallback)
+      this.monsterCanHome = new THREE.Vector3(cupX, cupY - 0.004, cupZ);
+      this.monsterCan = new THREE.Group();
+      this.monsterCan.position.copy(this.monsterCanHome);
+      this.monsterCan.rotation.y = -0.6;
+      cg.add(this.monsterCan);
+      this._loadMonsterCan();
 
       const centerArmrestBase = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.18, 0.44), this.dashMat);
       centerArmrestBase.position.set(0.41, 0.59, 0.22);
@@ -1270,6 +1262,77 @@
         st.position.set(0.41 + sx, 0.740, 0.21);
         cg.add(st);
       });
+    }
+
+    _loadMonsterCan() {
+      const CAN_HEIGHT = 0.168; // 500 ml can
+      const fit = (obj) => {
+        obj.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(obj);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+        const k = CAN_HEIGHT / Math.max(1e-6, size.y);
+        obj.scale.multiplyScalar(k);
+        // Bottom of the can sits at the group origin (cupholder floor), centered on X/Z
+        obj.position.set(-center.x * k, -box.min.y * k, -center.z * k);
+      };
+
+      const buildFallback = () => {
+        if (this.monsterCanReady) return;
+        const body = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.033, 0.033, CAN_HEIGHT - 0.012, 20),
+          new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.32, metalness: 0.55 })
+        );
+        body.position.y = CAN_HEIGHT * 0.5;
+        this.monsterCan.add(body);
+        const top = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.033, 0.012, 20), this.aluMat);
+        top.position.y = CAN_HEIGHT - 0.006;
+        this.monsterCan.add(top);
+        const claw = new THREE.Mesh(
+          new THREE.BoxGeometry(0.004, 0.07, 0.002),
+          new THREE.MeshBasicMaterial({ color: 0x1f2937 })
+        );
+        [-0.009, 0, 0.009].forEach(dx => {
+          const c = claw.clone();
+          c.position.set(dx, CAN_HEIGHT * 0.55, 0.0335);
+          c.rotation.z = dx * 6;
+          this.monsterCan.add(c);
+        });
+        this.monsterCanReady = true;
+      };
+
+      const canFetch = (typeof THREE.GLTFLoader === 'function') &&
+        (window.location.protocol === 'http:' || window.location.protocol === 'https:');
+      if (!canFetch) { buildFallback(); return; }
+
+      new THREE.GLTFLoader().load(
+        'assets/models/monster/monster.gltf?v=1',
+        (gltf) => {
+          const model = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+          if (!model) { buildFallback(); return; }
+          model.traverse((child) => {
+            if (!child.isMesh) return;
+            child.castShadow = false;
+            child.receiveShadow = false;
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            for (const m of mats) {
+              if (!m) continue;
+              if ('envMapIntensity' in m) m.envMapIntensity = 0.9;
+              if (m.map && THREE.sRGBEncoding) m.map.encoding = THREE.sRGBEncoding;
+              m.needsUpdate = true;
+            }
+          });
+          const holder = new THREE.Group();
+          holder.add(model);
+          fit(holder);
+          this.monsterCan.add(holder);
+          this.monsterCanReady = true;
+        },
+        undefined,
+        () => buildFallback()
+      );
     }
 
     _buildHandsAndPassenger(cg) {
@@ -3071,7 +3134,7 @@
 
     // ==================== PER-FRAME ZERO-GC ANIMATION UPDATE ====================
     updateAnimations(dt, nowSec, state) {
-      const { car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, audio, lookYaw = 0 } = state;
+      const { car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, drinkState, audio, lookYaw = 0 } = state;
 
       this.root.position.set(car.x, 0, 0);
 
@@ -3320,6 +3383,49 @@
         }
       }
 
+      // White Monster sip: can travels cupholder -> mouth -> cupholder, right hand grips it the whole way
+      const isDrinking = !!(drinkState && drinkState.active && this.monsterCan);
+      let drinkGrip = false;
+      if (this.monsterCan) {
+        const can = this.monsterCan;
+        const H = 0.168;
+        if (isDrinking) {
+          const p = drinkState.elapsed / drinkState.duration;
+          // Phases: 0-.16 reach | .16-.34 lift | .34-.74 drink (gulps) | .74-.90 lower | .90-1 release
+          let lift = 0, tilt = 0;
+          if (p < 0.16) { lift = 0; tilt = 0; }
+          else if (p < 0.34) { const t = M.easeInOut((p - 0.16) / 0.18); lift = t; tilt = 1.55 * t; }
+          else if (p < 0.74) {
+            const t = (p - 0.34) / 0.40;
+            lift = 1;
+            tilt = 1.55 + 0.75 * M.easeInOut(Math.min(1, t * 2.5)) + Math.sin(t * Math.PI * 6) * 0.05;
+          } else if (p < 0.90) { const t = M.easeInOut((p - 0.74) / 0.16); lift = 1 - t; tilt = 2.3 * (1 - t); }
+          drinkGrip = p >= 0.12 && p < 0.93;
+
+          // Can origin is its bottom: keep the rim at the mouth while the can tips toward the driver
+          const st = Math.sin(tilt), ct = Math.cos(tilt);
+          this._vCanPos.set(
+            this._vCanMouth.x,
+            this._vCanMouth.y - H * ct,
+            this._vCanMouth.z - H * st
+          );
+          can.position.lerpVectors(this.monsterCanHome, this._vCanPos, lift);
+          // Small arc so the can clears the dashboard on the way up
+          can.position.y += Math.sin(lift * Math.PI) * 0.06;
+          can.rotation.set(tilt, -0.6 * (1 - lift), -0.18 * lift);
+        } else {
+          can.position.copy(this.monsterCanHome);
+          can.rotation.set(0, -0.6, 0);
+        }
+        // Grip point: right side of the can body, halfway up its (tilted) axis
+        const half = H * 0.5;
+        this._vCanGrip.set(
+          can.position.x + 0.040,
+          can.position.y + half * Math.cos(can.rotation.x) - 0.004,
+          can.position.z + half * Math.sin(can.rotation.x) + 0.012
+        );
+      }
+
       // Right Hand (zero-GC!)
       const handAngle = car.wheelRot - 0.32;
       this._vWheelHand.set(
@@ -3328,7 +3434,15 @@
         -0.230 - hornState.wheelRecoil
       );
 
-      if (hornState.active || hornState.releaseTimer > 0) {
+      if (isDrinking) {
+        // Reach to the cupholder, then ride along with the can
+        this.rightHandGroup.position.lerp(this._vCanGrip, 1 - Math.exp(-(drinkGrip ? 40 : 14) * dt));
+        const ct = this.monsterCan.rotation.x;
+        this.rightHandGroup.rotation.x = M.expDamp(this.rightHandGroup.rotation.x, ct * 0.9 - 0.15, 22, dt);
+        this.rightHandGroup.rotation.y = M.expDamp(this.rightHandGroup.rotation.y, 1.15, 22, dt);
+        this.rightHandGroup.rotation.z = M.expDamp(this.rightHandGroup.rotation.z, 0.25, 22, dt);
+        this.rightHandPivot.rotation.x = M.expDamp(this.rightHandPivot.rotation.x, 0.35, 22, dt);
+      } else if (hornState.active || hornState.releaseTimer > 0) {
         this._vSlam.set(-0.018, 0.905, -0.210 - hornState.padDepth - hornState.wheelRecoil);
         if (hornState.active && !hornState.impacted) {
           const wt = Math.min(1, hornState.phase / 0.22);

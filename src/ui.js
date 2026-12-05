@@ -184,6 +184,10 @@
       // Selektör & Cigarette Puff buttons
       this.highBeamBtn.addEventListener('click', e => { cb.onHighBeam(); e.currentTarget.blur(); });
       this.smokeHudBtn.addEventListener('click', e => { cb.onSmokePuff(); e.currentTarget.blur(); });
+      ['monster-hud-btn', 'monster-btn'].forEach(id => {
+        const b = document.getElementById(id);
+        if (b) b.addEventListener('click', e => { cb.onMonsterSip(); e.currentTarget.blur(); });
+      });
       this.smokeBtn.addEventListener('click', e => { cb.onSmokePuff(); e.currentTarget.blur(); });
 
       // Mute & Volume
@@ -349,6 +353,11 @@
       this._bindPointerKey('t-brake', 's');
       this._bindPointerKey('t-nitro', 'nitro');
 
+      const tMonster = document.getElementById('t-monster');
+      if (tMonster) {
+        tMonster.addEventListener('pointerdown', e => { e.preventDefault(); tMonster.classList.add('pressed'); cb.onMonsterSip(); });
+        ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => tMonster.addEventListener(ev, () => tMonster.classList.remove('pressed')));
+      }
       const tSmoke = document.getElementById('t-smoke');
       if (tSmoke) {
         tSmoke.addEventListener('pointerdown', e => { e.preventDefault(); tSmoke.classList.add('pressed'); cb.onSmokePuff(); });

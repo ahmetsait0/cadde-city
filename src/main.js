@@ -260,7 +260,7 @@
     const gfState = {
       greetTimer: 0, lookTimer: 0, shockTimer: 0, angryTimer: 0,
       chatCooldown: 5, ambientTimer: 16, stareTimer: 0, stareCooldown: 0,
-      nitroCooldown: 0, highSpeedCooldown: 0, smokeCooldown: 0, highBeamCooldown: 0, musicCooldown: 0,
+      nitroCooldown: 0, highSpeedCooldown: 0, smokeCooldown: 0, drinkCooldown: 0, highBeamCooldown: 0, musicCooldown: 0,
       lastLine: ''
     };
 
@@ -287,6 +287,9 @@
     }
     const rageState = { timer: 0, leanAmount: 0 };
     const smokeState = { timer: 0, phase: 'idle', exhaled: false, cooldown: 0 };
+    // Monster sip ('V' key): elapsed runs 0..DRINK_DURATION while the right hand lifts the can from the console
+    const DRINK_DURATION = 2.7;
+    const drinkState = { active: false, elapsed: 0, duration: DRINK_DURATION, cooldown: 0, headTilt: 0 };
     const hornState = {
       held: false, active: false, phase: 0, impacted: false,
       minHoldTimer: 0, releaseTimer: 0,
@@ -743,6 +746,22 @@
       }
     }
 
+    // White Monster sip ('V' key): grab can from front console cupholder, drink, put it back
+    function triggerMonsterSip() {
+      if (gameState !== 'playing' || drinkState.active || drinkState.cooldown > 0) return;
+      audio.init();
+      audio.resume();
+      drinkState.active = true;
+      drinkState.elapsed = 0;
+      drinkState.cooldown = DRINK_DURATION + 0.6;
+      audio.playMonsterSip(0.95, 3);
+      ui.showToast('🥤 White Monster — buz gibi!', 1300);
+      if (gfState.drinkCooldown <= 0) {
+        gfState.drinkCooldown = 14;
+        scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_DRINK_REACT, 2400, false, false); }, 1500);
+      }
+    }
+
     // Cigarette Quick Deep Puff ('X' key) -> 500ms Full-Screen Heavy Smoke Blanket + Smooth Fade!
     function triggerSmokePuff() {
       if (gameState !== 'playing' || smokeState.cooldown > 0) return;
@@ -977,6 +996,7 @@
       gfState.nitroCooldown = 0;
       gfState.highSpeedCooldown = 0;
       gfState.smokeCooldown = 0;
+      gfState.drinkCooldown = 0;
       gfState.highBeamCooldown = 0;
       gfState.musicCooldown = 0;
       rageState.timer = rageState.leanAmount = 0;
@@ -984,6 +1004,10 @@
       smokeState.phase = 'idle';
       smokeState.exhaled = false;
       smokeState.cooldown = 0;
+      drinkState.active = false;
+      drinkState.elapsed = 0;
+      drinkState.cooldown = 0;
+      drinkState.headTilt = 0;
       lookState.yaw = lookState.pitch = lookState.mouseNormX = lookState.mouseNormY = 0;
       chaseCam.x = car.x;
       hitStopTimer = 0;
@@ -1280,6 +1304,7 @@
       onReturnToMenu: returnToMenu,
       onHighBeam: triggerHighBeam,
       onSmokePuff: triggerSmokePuff,
+      onMonsterSip: triggerMonsterSip,
       onFlirt: triggerFlirtEmote,
       onToggleMute: () => {
         const next = !audio.muted;
@@ -1675,9 +1700,10 @@
       if (code === 'KeyD' || code === 'ArrowRight') { keys.d = true; cancelEmoteToWheel(); }
       if (code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight') keys.nitro = true;
 
-      // Selektör: F | Sigara Nefesi: X | Kaldırıma Laf At: L
+      // Selektör: F | Sigara Nefesi: X | Monster İç: V | Kaldırıma Laf At: L
       if (code === 'KeyF' && !e.repeat) triggerHighBeam();
       if (code === 'KeyX' && !e.repeat) triggerSmokePuff();
+      if (code === 'KeyV' && !e.repeat) triggerMonsterSip();
       if (code === 'KeyL' && !e.repeat) triggerFlirtEmote();
 
       if (code === 'KeyH' && !e.repeat) pressCarHorn();
@@ -1788,6 +1814,17 @@
       if (car.highBeamCooldown > 0) car.highBeamCooldown = Math.max(0, car.highBeamCooldown - dt);
       if (flirtCooldown > 0) flirtCooldown = Math.max(0, flirtCooldown - dt);
       if (smokeState.cooldown > 0) smokeState.cooldown = Math.max(0, smokeState.cooldown - dt);
+      if (drinkState.cooldown > 0) drinkState.cooldown = Math.max(0, drinkState.cooldown - dt);
+      if (drinkState.active) {
+        drinkState.elapsed += dt;
+        if (drinkState.elapsed >= drinkState.duration) { drinkState.active = false; drinkState.elapsed = 0; }
+      }
+      // Head tips back while the can is at the mouth
+      {
+        const dp = drinkState.active ? drinkState.elapsed / drinkState.duration : 1;
+        const tiltTarget = (dp > 0.30 && dp < 0.76) ? 0.11 : 0;
+        drinkState.headTilt = M.expDamp(drinkState.headTilt, tiltTarget, 5, dt);
+      }
 
       // Cigarette puff state machine (inhale 0..0.42s -> dense 500ms full-screen exhale cloud)
       if (smokeState.timer > 0) {
@@ -2165,6 +2202,7 @@
       if (gfState.nitroCooldown > 0) gfState.nitroCooldown = Math.max(0, gfState.nitroCooldown - dt);
       if (gfState.highSpeedCooldown > 0) gfState.highSpeedCooldown = Math.max(0, gfState.highSpeedCooldown - dt);
       if (gfState.smokeCooldown > 0) gfState.smokeCooldown = Math.max(0, gfState.smokeCooldown - dt);
+      if (gfState.drinkCooldown > 0) gfState.drinkCooldown = Math.max(0, gfState.drinkCooldown - dt);
       if (gfState.highBeamCooldown > 0) gfState.highBeamCooldown = Math.max(0, gfState.highBeamCooldown - dt);
       if (gfState.musicCooldown > 0) gfState.musicCooldown = Math.max(0, gfState.musicCooldown - dt);
 
@@ -2207,7 +2245,7 @@
       car.pitchOffset = M.expDamp(car.pitchOffset, targetPitch, 7, dt);
 
       playerCar.updateAnimations(dt, nowSec, {
-        car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, audio, lookYaw: lookState.yaw
+        car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, drinkState, audio, lookYaw: lookState.yaw
       });
       updateCamera(dt, nowSec);
 
@@ -2300,7 +2338,7 @@
           baseCamZ
         );
         camera.rotation.y = 0;
-        camera.rotation.x = M.clamp(baseCamPitch + car.pitchOffset * 0.45, -0.42, 0.22);
+        camera.rotation.x = M.clamp(baseCamPitch + drinkState.headTilt + car.pitchOffset * 0.45, -0.42, 0.22);
         camera.rotation.z = 0;
       } else {
         if (gfState.lookTimer > 0) {
@@ -2340,7 +2378,7 @@
         camera.rotation.y = lookState.yaw;
         // Level out downward dashboard pitch smoothly when looking back so rear seats & rear window sit naturally at eye level
         const rearLevelPitch = backLookFactor * 0.11;
-        camera.rotation.x = M.clamp(baseCamPitch + rearLevelPitch + lookState.pitch + car.pitchOffset * 0.65 - hornState.camRecoil * 0.42, -0.42, 0.22);
+        camera.rotation.x = M.clamp(baseCamPitch + rearLevelPitch + lookState.pitch + drinkState.headTilt + car.pitchOffset * 0.65 - hornState.camRecoil * 0.42, -0.42, 0.22);
         camera.rotation.z = -car.steer * 0.024 + rageState.leanAmount * 0.04;
       }
     }
@@ -2352,7 +2390,7 @@
       car.speed = previewSpeed;
       traffic.update(dt, nowSec, car, 1, false);
       playerCar.updateAnimations(dt, nowSec, {
-        car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, audio, lookYaw: lookState.yaw
+        car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, drinkState, audio, lookYaw: lookState.yaw
       });
       updateCamera(dt, nowSec);
     }
