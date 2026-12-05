@@ -301,6 +301,8 @@
 
     // ==================== 4. BUILT-IN CASSETTE PLAYER (PERMANENT ASSETS) ====================
     const htmlAudio = new Audio();
+    let spotify = null;
+    let spotifyPausedByGame = false;
     htmlAudio.loop = false;
     htmlAudio.preload = 'auto';
     htmlAudio.preservesPitch = false;
@@ -399,6 +401,7 @@
       audio.init();
       audio.resume();
       audio.attachMediaElement(htmlAudio);
+      if (spotify) spotify.pause();
       tapeState.playing = true;
       tapeState.rate = spinUp ? 0.55 : 1;
       if (tr.type === 'mp3') {
@@ -857,6 +860,7 @@
         gameState = 'paused';
         audio.setPaused(true);
         try { if (!htmlAudio.paused) htmlAudio.pause(); } catch (e) {}
+        spotifyPausedByGame = !!(spotify && spotify.pause());
         keys.w = keys.s = keys.a = keys.d = keys.nitro = false;
         releaseCarHorn();
         ui.setScreenState('paused', { score: run.score, trip: car.trip });
@@ -870,6 +874,8 @@
         if (tapeState.inserted && tapeState.playing && tr && tr.type === 'mp3') {
           try { htmlAudio.play().catch(() => {}); } catch (e) {}
         }
+        if (spotifyPausedByGame && spotify) spotify.resume();
+        spotifyPausedByGame = false;
         ui.setScreenState('playing');
         requestAnimationFrame(() => {
           resizeAll();
@@ -1071,6 +1077,18 @@
         if (down && (k === 'a' || k === 'd' || k === 's')) cancelEmoteToWheel();
       }
     });
+
+    // Spotify playlist player in the Araç drawer; it and the cassette deck never play over each other
+    spotify = CC.SpotifyPlayer ? new CC.SpotifyPlayer({
+      store,
+      toast: (msg) => ui.showToast(msg, 1600),
+      onPlay: () => {
+        if (tapeState.playing) {
+          pauseTrackPlayback();
+          ui.showToast('📼 Kaset duraklatıldı — Spotify çalıyor', 1600);
+        }
+      }
+    }) : null;
 
     const minimap = new CC.AksarayMinimap(ui.minimapCanvas, ui.minimapStreet);
     const rotateOverlayEl = document.getElementById('rotate-overlay');

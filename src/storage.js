@@ -18,6 +18,7 @@
     mouseLook: true,
     graphicsQuality: 'auto', // 'auto' | 'low' | 'high'
     nickname: '',
+    spotifyUri: '',
     localLeaderboard: []
   };
 
