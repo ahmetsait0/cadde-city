@@ -216,8 +216,8 @@
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
       tex.repeat.set(2, 22);
-      this._asphaltBumpTex = tex;
-      return tex;
+      this._asphaltBumpTex = this.crisp(tex, false);
+      return this._asphaltBumpTex;
     }
 
     makeSidewalkTexture() {

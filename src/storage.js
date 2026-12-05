@@ -16,6 +16,7 @@
     weatherMode: 'sunny',
     manualMode: false,
     mouseLook: true,
+    graphicsQuality: 'auto', // 'auto' | 'low' | 'high'
     nickname: '',
     localLeaderboard: []
   };

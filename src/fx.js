@@ -10,6 +10,8 @@
       this.w = window.innerWidth;
       this.h = window.innerHeight;
       this.dpr = 1;
+      this.qualityMode = 'auto'; // 'auto' | 'low' | 'high'
+      this.lowEffects = false;
 
       this.sparks = [];
       this.popups = [];
@@ -136,11 +138,25 @@
       this._grads = { nitro, danger, hbBloom, hbStreak, nmLeftGold, nmLeftCyan, nmRightGold, nmRightCyan, smokeFog };
     }
 
+    setQualityMode(mode) {
+      const next = (mode === 'low' || mode === 'high') ? mode : 'auto';
+      if (this.qualityMode === next) return;
+      this.qualityMode = next;
+      this.resize();
+    }
+
     resize() {
-      // Cap overlay DPR: 1.0 on mobile/tablet for ~55% lower 2D fill-rate cost, 1.5 on desktop
       const isMobile = document.body.classList.contains('is-mobile-device');
       this.isMobile = isMobile;
-      this.dpr = isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+      this.lowEffects = this.qualityMode === 'low' || (isMobile && this.qualityMode === 'auto' && this._dynLow);
+      const rawDpr = window.devicePixelRatio || 1;
+      if (this.qualityMode === 'low') {
+        this.dpr = 1;
+      } else if (this.qualityMode === 'high') {
+        this.dpr = Math.min(rawDpr, isMobile ? 1.5 : 1.75);
+      } else {
+        this.dpr = isMobile ? Math.min(rawDpr, 1.25) : Math.min(rawDpr, 1.5);
+      }
       this.w = window.innerWidth;
       this.h = window.innerHeight;
       this.canvas.width = Math.floor(this.w * this.dpr);
@@ -149,6 +165,13 @@
       this.canvas.style.height = this.h + 'px';
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       this._rebuildGradients();
+    }
+
+    setDynamicLow(isLow) {
+      const next = !!isLow;
+      if (this._dynLow === next) return;
+      this._dynLow = next;
+      this.lowEffects = this.qualityMode === 'low' || (this.isMobile && this.qualityMode === 'auto' && this._dynLow);
     }
 
     reset() {
@@ -172,9 +195,10 @@
       s.elapsed = 0;
       s.clouds.length = 0;
 
-      const cols = this.isMobile ? 5 : 7;
-      const rows = this.isMobile ? 3 : 4;
-      const rBoost = this.isMobile ? 1.22 : 1.0;
+      const lightFx = this.lowEffects;
+      const cols = lightFx ? 5 : 7;
+      const rows = lightFx ? 3 : 4;
+      const rBoost = lightFx ? 1.22 : 1.0;
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const baseX = ((c + 0.5) / cols) * this.w + (Math.random() - 0.5) * (this.w / cols) * 0.7;
@@ -190,7 +214,7 @@
           });
         }
       }
-      const extraCount = this.isMobile ? 8 : 14;
+      const extraCount = lightFx ? 8 : 14;
       for (let i = 0; i < extraCount; i++) {
         s.clouds.push({
           x: this.w * (0.12 + Math.random() * 0.76),
@@ -348,7 +372,7 @@
         g.lineWidth = car.nitroActive ? 2.4 : 1.7;
 
         // Pass A (even indices)
-        const slStep = this.isMobile ? 4 : 2;
+        const slStep = this.lowEffects ? 4 : 2;
         g.globalAlpha = lineAlpha * (car.nitroActive ? 0.85 : 0.62);
         g.strokeStyle = car.nitroActive ? '#38bdf8' : '#f1f5f9';
         g.beginPath();
@@ -446,7 +470,7 @@
       if (weatherMode === 'storm') {
         g.fillStyle = 'rgba(186, 230, 253, 0.36)';
         g.beginPath();
-        const dropStep = this.isMobile ? 2 : 1;
+        const dropStep = this.lowEffects ? 2 : 1;
         for (let i = 0; i < this.windshieldDrops.length; i += dropStep) {
           const d = this.windshieldDrops[i];
           if (isPlaying) {

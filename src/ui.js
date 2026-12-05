@@ -65,6 +65,7 @@
 
       // Controls & Buttons (zero audio file inputs — permanent assets only)
       this.highBeamBtn = document.getElementById('highbeam-btn');
+      this.touchFlashBtn = document.getElementById('t-flash');
       this.smokeHudBtn = document.getElementById('smoke-hud-btn');
       this.smokeBtn = document.getElementById('smoke-btn');
       this.muteBtn = document.getElementById('mute-btn');
@@ -206,6 +207,14 @@
         btn.addEventListener('click', () => { cb.onWeather(btn.dataset.weather); btn.blur(); });
       });
 
+      // Pause Menu Graphics Quality Selector (Oto / Düşük / Yüksek)
+      document.querySelectorAll('[data-quality]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (cb.onGraphicsQuality) cb.onGraphicsQuality(btn.dataset.quality);
+          btn.blur();
+        });
+      });
+
       // Gear, A/C, Look, Cassette, Emotes, Flirt
       this.gearModeBtn.addEventListener('click', e => { cb.onToggleManualMode(); e.currentTarget.blur(); });
       this.acBtn.addEventListener('click', e => { cb.onCycleAc(); e.currentTarget.blur(); });
@@ -223,9 +232,8 @@
         this.hornBtn.addEventListener(ev, () => { cb.onHornRelease(); this.hornBtn.blur(); });
       });
 
-      // Multi-touch PointerEvent mobile pad
-      this._bindPointerKey('t-left', 'a');
-      this._bindPointerKey('t-right', 'd');
+      // Multi-touch PointerEvent mobile pad (with instant thumb-slide Left <-> Right steering!)
+      this._bindSteerCluster();
       this._bindPointerKey('t-gas', 'w');
       this._bindPointerKey('t-brake', 's');
       this._bindPointerKey('t-nitro', 'nitro');
@@ -272,6 +280,123 @@
       }
     }
 
+    _bindSteerCluster() {
+      const pad = document.getElementById('touch-steer-pad');
+      const leftBtn = document.getElementById('t-left');
+      const rightBtn = document.getElementById('t-right');
+      if (!pad || !leftBtn || !rightBtn) return;
+
+      const activePointers = new Map(); // pointerId/touchId -> 'a' | 'd'
+      let curA = false;
+      let curD = false;
+
+      const syncSteer = () => {
+        let wantA = false;
+        let wantD = false;
+        activePointers.forEach(dir => {
+          if (dir === 'a') wantA = true;
+          else if (dir === 'd') wantD = true;
+        });
+        if (wantA !== curA) {
+          curA = wantA;
+          leftBtn.classList.toggle('pressed', wantA);
+          this.cb.onTouchKey('a', wantA);
+        }
+        if (wantD !== curD) {
+          curD = wantD;
+          rightBtn.classList.toggle('pressed', wantD);
+          this.cb.onTouchKey('d', wantD);
+        }
+      };
+
+      const resolveDir = (clientX, clientY, isMove, prevDir) => {
+        const lr = leftBtn.getBoundingClientRect();
+        const rr = rightBtn.getBoundingClientRect();
+        if (!isMove) {
+          if (clientX >= lr.left - 8 && clientX <= lr.right + 2 && clientY >= lr.top - 8 && clientY <= lr.bottom + 8) return 'a';
+          if (clientX >= rr.left - 2 && clientX <= rr.right + 8 && clientY >= rr.top - 8 && clientY <= rr.bottom + 8) return 'd';
+          return null;
+        }
+        const midX = (lr.right + rr.left) * 0.5;
+        if (clientX < midX - 3) return 'a';
+        if (clientX > midX + 3) return 'd';
+        return prevDir || null;
+      };
+
+      if (window.PointerEvent) {
+        pad.addEventListener('pointerdown', e => {
+          const dir = resolveDir(e.clientX, e.clientY, false, null);
+          if (!dir) return;
+          e.preventDefault();
+          try { pad.setPointerCapture(e.pointerId); } catch (err) {}
+          activePointers.set(e.pointerId, dir);
+          syncSteer();
+        });
+        pad.addEventListener('pointermove', e => {
+          if (!activePointers.has(e.pointerId)) return;
+          e.preventDefault();
+          const prev = activePointers.get(e.pointerId);
+          const next = resolveDir(e.clientX, e.clientY, true, prev);
+          if (next && next !== prev) {
+            activePointers.set(e.pointerId, next);
+            syncSteer();
+          }
+        });
+        const release = e => {
+          if (!activePointers.has(e.pointerId)) return;
+          activePointers.delete(e.pointerId);
+          syncSteer();
+        };
+        pad.addEventListener('pointerup', release);
+        pad.addEventListener('pointercancel', release);
+        pad.addEventListener('lostpointercapture', release);
+      } else {
+        pad.addEventListener('touchstart', e => {
+          let handled = false;
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            const dir = resolveDir(t.clientX, t.clientY, false, null);
+            if (dir) {
+              activePointers.set(t.identifier, dir);
+              handled = true;
+            }
+          }
+          if (handled) { e.preventDefault(); syncSteer(); }
+        }, { passive: false });
+        pad.addEventListener('touchmove', e => {
+          let changed = false;
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            if (!activePointers.has(t.identifier)) continue;
+            const prev = activePointers.get(t.identifier);
+            const next = resolveDir(t.clientX, t.clientY, true, prev);
+            if (next && next !== prev) {
+              activePointers.set(t.identifier, next);
+              changed = true;
+            }
+          }
+          if (changed) { e.preventDefault(); syncSteer(); }
+        }, { passive: false });
+        const releaseTouch = e => {
+          let changed = false;
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            if (activePointers.delete(e.changedTouches[i].identifier)) changed = true;
+          }
+          if (changed) syncSteer();
+        };
+        pad.addEventListener('touchend', releaseTouch);
+        pad.addEventListener('touchcancel', releaseTouch);
+      }
+
+      this._clearSteerPointers = () => {
+        activePointers.clear();
+        curA = false;
+        curD = false;
+        leftBtn.classList.remove('pressed');
+        rightBtn.classList.remove('pressed');
+      };
+    }
+
     _bindPointerKey(elemId, keyName) {
       const el = document.getElementById(elemId);
       if (!el) return;
@@ -311,6 +436,7 @@
       this.syncManualMode(store.get('manualMode'));
       this.syncMouseLook(store.get('mouseLook'));
       this.syncWeather(store.get('weatherMode'));
+      this.syncGraphicsQuality(store.get('graphicsQuality') || 'auto');
       this.syncCameraLabel(store.get('camViewMode'));
       this.syncModeButtons(store.get('gameMode'));
       this.syncStartCamButtons(store.get('camViewMode'));
@@ -493,6 +619,11 @@
 
     setHighBeamFlashing(isOn) {
       if (this.highBeamBtn) this.highBeamBtn.classList.toggle('flashing', isOn);
+      if (this.touchFlashBtn) this.touchFlashBtn.classList.toggle('flashing', isOn);
+    }
+
+    syncGraphicsQuality(mode) {
+      document.querySelectorAll('[data-quality]').forEach(b => b.classList.toggle('active', b.dataset.quality === mode));
     }
 
     setSmokePuffing(isOn) {
@@ -570,6 +701,7 @@
       }
       if (state !== 'paused') this._drawerOpenedFromPause = false;
       if (state !== 'playing' && this.touchPad) {
+        if (this._clearSteerPointers) this._clearSteerPointers();
         this.touchPad.querySelectorAll('.touch-btn.pressed').forEach(el => el.classList.remove('pressed'));
       }
 

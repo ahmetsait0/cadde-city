@@ -9,7 +9,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="manifest" href="manifest.json">
   <title>Cadde City — Aksaray Fiat Egea HD 3D Sürüş</title>
-  <link rel="stylesheet" href="styles/main.css?v=6">
+  <link rel="stylesheet" href="styles/main.css?v=7">
   <script src="lib/three.min.js?v=128" onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';document.head.appendChild(s);"></script>
 </head>
 <body>
@@ -142,24 +142,23 @@
 
     <!-- Mobil & Tablet Çoklu Dokunmatik Ped (Sadece Dokunmatik Cihazlarda Görünür) -->
     <div id="touch-pad">
-      <!-- Sol Alt Köşe: Direksiyon Yön Tuşları -->
-      <div class="touch-left">
+      <!-- Sol Alt Köşe: Genişletilmiş & Kaydırma Destekli Direksiyon Yön Tuşları -->
+      <div class="touch-left" id="touch-steer-pad">
         <button class="touch-btn steer-btn" id="t-left" aria-label="Sola Dön">◀</button>
         <button class="touch-btn steer-btn" id="t-right" aria-label="Sağa Dön">▶</button>
       </div>
 
       <!-- Sağ Dış Kenar: Kompakt Dikey İkincil Aksiyon Şeridi -->
       <div class="touch-secondary">
-        <button class="touch-btn touch-sec-btn flash" id="t-flash" aria-label="Selektör">💡</button>
         <button class="touch-btn touch-sec-btn smoke" id="t-smoke" aria-label="Sigara Nefes Çek">🚬</button>
         <button class="touch-btn touch-sec-btn horn" id="t-horn" aria-label="Korna">📯</button>
         <button class="touch-btn touch-sec-btn flirt" id="t-flirt" aria-label="Laf At">😉</button>
       </div>
 
-      <!-- Sağ Alt Köşe: Ergonomik Gaz Pedalı, Fren Pedalı ve Üst-Sol Çapraz Nitro -->
+      <!-- Sağ Alt Köşe: Ergonomik Gaz & Fren Pedalları + Eşit Boyutlu Nitro ve Selektör -->
       <div class="touch-right">
         <div class="pedal-left-col">
-          <button class="touch-btn nitro" id="t-nitro" aria-label="Nitro">⚡</button>
+          <button class="touch-btn touch-action-orb nitro" id="t-nitro" aria-label="Nitro">⚡</button>
           <button class="touch-btn brake pedal-btn" id="t-brake" aria-label="Fren Pedalı">
             <svg class="pedal-svg" viewBox="0 0 36 28" aria-hidden="true">
               <rect x="4" y="3" width="28" height="22" rx="5" fill="none" stroke="currentColor" stroke-width="2.4"/>
@@ -170,16 +169,19 @@
             <span class="pedal-lbl">FREN</span>
           </button>
         </div>
-        <button class="touch-btn gas pedal-btn" id="t-gas" aria-label="Gaz Pedalı">
-          <svg class="pedal-svg gas-svg" viewBox="0 0 30 50" aria-hidden="true">
-            <path d="M8 4h14a4 4 0 0 1 4 4l1.5 34a4 4 0 0 1-4 4H6.5a4 4 0 0 1-4-4L4 8a4 4 0 0 1 4-4z" fill="none" stroke="currentColor" stroke-width="2.4"/>
-            <line x1="9" y1="13" x2="21" y2="13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-            <line x1="8.5" y1="20" x2="21.5" y2="20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-            <line x1="8" y1="27" x2="22" y2="27" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-            <line x1="8" y1="34" x2="22" y2="34" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-          </svg>
-          <span class="pedal-lbl">GAZ</span>
-        </button>
+        <div class="pedal-right-col">
+          <button class="touch-btn touch-action-orb flash" id="t-flash" aria-label="Selektör">💡</button>
+          <button class="touch-btn gas pedal-btn" id="t-gas" aria-label="Gaz Pedalı">
+            <svg class="pedal-svg gas-svg" viewBox="0 0 30 50" aria-hidden="true">
+              <path d="M8 4h14a4 4 0 0 1 4 4l1.5 34a4 4 0 0 1-4 4H6.5a4 4 0 0 1-4-4L4 8a4 4 0 0 1 4-4z" fill="none" stroke="currentColor" stroke-width="2.4"/>
+              <line x1="9" y1="13" x2="21" y2="13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              <line x1="8.5" y1="20" x2="21.5" y2="20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              <line x1="8" y1="27" x2="22" y2="27" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              <line x1="8" y1="34" x2="22" y2="34" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <span class="pedal-lbl">GAZ</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -284,9 +286,17 @@
           <div class="val" id="pause-dist">0.00 km</div>
         </div>
       </div>
-      <div class="vol-slider-row" style="justify-content:center;margin-bottom:14px;">
+      <div class="vol-slider-row" style="justify-content:center;margin-bottom:12px;">
         <span>🔊 Ana Ses</span>
         <input type="range" id="pause-master-vol" min="0" max="100" value="75">
+      </div>
+      <div class="quality-row">
+        <span class="quality-lbl">✨ Grafik Kalitesi</span>
+        <div class="quality-pills" role="group" aria-label="Grafik Kalitesi">
+          <button class="hud-btn quality-btn active" data-quality="auto">Oto</button>
+          <button class="hud-btn quality-btn" data-quality="low">Düşük</button>
+          <button class="hud-btn quality-btn" data-quality="high">Yüksek</button>
+        </div>
       </div>
       <div class="pause-quick-row">
         <button class="hud-btn" id="pause-mute-btn">🔊 Ses Açık (Kapat)</button>
@@ -386,16 +396,16 @@
   <!-- Modüler Scriptler (file:// ve http:// uyumlu) -->
   <script defer src="src/data/embeddedSong.js?v=4"></script>
   <script defer src="src/config.js?v=5"></script>
-  <script defer src="src/storage.js?v=4"></script>
+  <script defer src="src/storage.js?v=5"></script>
   <script defer src="src/leaderboard.js?v=4"></script>
   <script defer src="src/audio.js?v=4"></script>
-  <script defer src="src/textures.js?v=15"></script>
+  <script defer src="src/textures.js?v=16"></script>
   <script defer src="src/world.js?v=15"></script>
   <script defer src="src/playerCar.js?v=18"></script>
   <script defer src="src/traffic.js?v=5"></script>
   <script defer src="src/minimap.js?v=5"></script>
-  <script defer src="src/fx.js?v=5"></script>
-  <script defer src="src/ui.js?v=5"></script>
-  <script defer src="src/main.js?v=16"></script>
+  <script defer src="src/fx.js?v=6"></script>
+  <script defer src="src/ui.js?v=6"></script>
+  <script defer src="src/main.js?v=17"></script>
 </body>
 </html>

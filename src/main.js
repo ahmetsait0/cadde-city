@@ -67,18 +67,59 @@
     document.body.classList.toggle('is-mobile-device', isMobileDevice);
     document.body.classList.toggle('is-portrait-lock', isPortraitBlocked);
 
-    // ==================== 1. RENDERER, SCENE, CAMERA ====================
+    // ==================== 1. RENDERER, SCENE, CAMERA & ADAPTIVE DPR ====================
     const container = document.getElementById('webgl-container');
     const fxCanvas = document.getElementById('fx-canvas');
 
     let renderer;
+    let rendererAntialias = true;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: !isMobileDevice, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     } catch (e) {
+      rendererAntialias = false;
       renderer = new THREE.WebGLRenderer({ antialias: false });
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.15 : 1.5));
-    renderer.setSize(window.innerWidth, window.innerHeight);
+
+    const AUTO_DPR_LADDER = [1.0, 1.25, 1.5, 2.0, 2.25];
+    let graphicsQuality = store.get('graphicsQuality');
+    if (graphicsQuality !== 'low' && graphicsQuality !== 'high') graphicsQuality = 'auto';
+
+    function getAutoDprRungs() {
+      const devDpr = window.devicePixelRatio || 1;
+      const maxAuto = Math.min(devDpr, 2.25);
+      const rungs = AUTO_DPR_LADDER.filter(v => v <= maxAuto + 0.001);
+      if (rungs.length === 0) rungs.push(Math.min(devDpr, 1.0));
+      else if (maxAuto - rungs[rungs.length - 1] > 0.05) rungs.push(Number(maxAuto.toFixed(2)));
+      return rungs;
+    }
+
+    function getInitialAutoDpr() {
+      const devDpr = window.devicePixelRatio || 1;
+      return isMobileDevice ? Math.min(devDpr, 2.0) : Math.min(devDpr, 1.5);
+    }
+
+    const dynRes = {
+      targetDpr: getInitialAutoDpr(),
+      appliedDpr: -1,
+      sampleFrames: 0,
+      sampleTime: 0,
+      highFpsStreak: 0,
+      cooldown: 0,
+      lastAvgFps: 60
+    };
+
+    function computeDesiredDpr() {
+      const devDpr = window.devicePixelRatio || 1;
+      if (graphicsQuality === 'low') return 1.0;
+      if (graphicsQuality === 'high') return Math.min(devDpr, 2.5);
+      if (!isMobileDevice) return Math.min(devDpr, 1.5);
+      return M.clamp(dynRes.targetDpr, 1.0, Math.min(devDpr, 2.25));
+    }
+
+    const initialDpr = Number(computeDesiredDpr().toFixed(2));
+    dynRes.appliedDpr = initialDpr;
+    renderer.setPixelRatio(initialDpr);
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
     renderer.shadowMap.enabled = false;
     if ('outputEncoding' in renderer && THREE.sRGBEncoding) {
       renderer.outputEncoding = THREE.sRGBEncoding;
@@ -136,6 +177,8 @@
     const playerCar = new CC.PlayerCar(scene, texFactory);
     const traffic = new CC.TrafficManager(scene, texFactory);
     const fx = new CC.FxOverlay(fxCanvas);
+    fx.setQualityMode(graphicsQuality);
+    fx.setDynamicLow(graphicsQuality === 'auto' && isMobileDevice && dynRes.appliedDpr <= 1.25);
     const leaderboard = new CC.LeaderboardClient(store);
 
     const audio = new CC.DeepAudioEngine({
@@ -922,6 +965,7 @@
     // ==================== 6. UI & AKSARAY MINIMAP WIRING ====================
     const ui = new CC.UIManager({
       onToggleFullscreen: toggleFullscreen,
+      onGraphicsQuality: (q) => setGraphicsQuality(q, true),
       onMinimapToggle: (collapsed) => {
         if (!collapsed) {
           requestAnimationFrame(() => {
@@ -1046,11 +1090,106 @@
       }
     }
 
+    function applyRendererResolution(forceResize = false) {
+      const nextDpr = Number(computeDesiredDpr().toFixed(2));
+      const dprChanged = Math.abs(nextDpr - dynRes.appliedDpr) > 0.005;
+      if (dprChanged) {
+        dynRes.appliedDpr = nextDpr;
+        renderer.setPixelRatio(nextDpr);
+        renderer.setSize(window.innerWidth, window.innerHeight, false);
+        fx.setDynamicLow(graphicsQuality === 'auto' && isMobileDevice && nextDpr <= 1.25);
+      } else if (forceResize) {
+        renderer.setSize(window.innerWidth, window.innerHeight, false);
+      }
+    }
+
+    function resetDynamicSampler() {
+      dynRes.sampleFrames = 0;
+      dynRes.sampleTime = 0;
+      dynRes.highFpsStreak = 0;
+    }
+
+    function setGraphicsQuality(mode, notify = true) {
+      const next = (mode === 'low' || mode === 'high') ? mode : 'auto';
+      graphicsQuality = next;
+      store.set('graphicsQuality', next);
+      if (next === 'auto') {
+        dynRes.targetDpr = getInitialAutoDpr();
+        dynRes.cooldown = 3.0;
+        resetDynamicSampler();
+      }
+      fx.setQualityMode(next);
+      applyRendererResolution(true);
+      ui.syncGraphicsQuality(next);
+      if (notify) {
+        const labels = {
+          auto: `✨ Grafik: Oto (${dynRes.appliedDpr.toFixed(2)}x Dinamik)`,
+          low: '⚡ Grafik: Düşük (1.0x • Maks. FPS)',
+          high: `💎 Grafik: Yüksek (${dynRes.appliedDpr.toFixed(2)}x Tam Netlik)`
+        };
+        ui.showToast(labels[next], 2100);
+      }
+    }
+
+    function tickDynamicResolution(rawDt) {
+      if (!isMobileDevice || graphicsQuality !== 'auto' || gameState !== 'playing' || isPortraitBlocked || document.hidden) {
+        dynRes.sampleFrames = 0;
+        dynRes.sampleTime = 0;
+        return;
+      }
+      if (rawDt <= 0 || rawDt > 0.25) return;
+
+      if (dynRes.cooldown > 0) {
+        dynRes.cooldown = Math.max(0, dynRes.cooldown - rawDt);
+        return;
+      }
+
+      dynRes.sampleFrames++;
+      dynRes.sampleTime += rawDt;
+      if (dynRes.sampleTime < 2.0) return;
+
+      const avgFps = dynRes.sampleFrames / dynRes.sampleTime;
+      dynRes.lastAvgFps = Math.round(avgFps);
+      dynRes.sampleFrames = 0;
+      dynRes.sampleTime = 0;
+
+      const rungs = getAutoDprRungs();
+      let curIdx = 0;
+      let bestDiff = Infinity;
+      for (let i = 0; i < rungs.length; i++) {
+        const d = Math.abs(rungs[i] - dynRes.targetDpr);
+        if (d < bestDiff) { bestDiff = d; curIdx = i; }
+      }
+
+      if (avgFps < 45) {
+        dynRes.highFpsStreak = 0;
+        if (curIdx > 0) {
+          dynRes.targetDpr = rungs[curIdx - 1];
+          dynRes.cooldown = 3.0;
+          applyRendererResolution(false);
+        }
+      } else if (avgFps >= 55) {
+        dynRes.highFpsStreak++;
+        if (dynRes.highFpsStreak >= 2 && curIdx < rungs.length - 1) {
+          dynRes.highFpsStreak = 0;
+          dynRes.targetDpr = rungs[curIdx + 1];
+          dynRes.cooldown = 3.0;
+          applyRendererResolution(false);
+        }
+      } else {
+        dynRes.highFpsStreak = 0;
+      }
+    }
+
     function resizeAll() {
       const nextMobile = detectMobileDevice();
       if (nextMobile !== isMobileDevice) {
         isMobileDevice = nextMobile;
         document.body.classList.toggle('is-mobile-device', isMobileDevice);
+        if (graphicsQuality === 'auto') {
+          dynRes.targetDpr = getInitialAutoDpr();
+          resetDynamicSampler();
+        }
         ui.syncManualMode(manualMode);
         ui.syncAc(acState.level);
       }
@@ -1058,8 +1197,7 @@
       const vh = window.innerHeight;
       camera.aspect = vw / Math.max(1, vh);
       camera.updateProjectionMatrix();
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.15 : 1.5));
-      renderer.setSize(vw, vh);
+      applyRendererResolution(true);
       fx.resize();
       if (!ui.minimapCollapsed) minimap.resize();
       syncOrientationOverlay();
@@ -1099,6 +1237,12 @@
       isPortraitBlocked,
       gameState,
       camViewMode,
+      graphicsQuality,
+      appliedDpr: dynRes.appliedDpr,
+      deviceDpr: window.devicePixelRatio || 1,
+      lastAvgFps: dynRes.lastAvgFps,
+      antialias: rendererAntialias,
+      maxAnisotropy: Math.min(8, texFactory.maxAniso || 1),
       camAspect: camera.aspect,
       canvasW: renderer.domElement.width,
       canvasH: renderer.domElement.height,
@@ -1689,10 +1833,11 @@
       });
       updateCamera(dt, nowSec);
 
-      // Throttled GPU & 2D Canvas refreshes (relaxed cadence on mobile + skip off-screen/collapsed uploads)
-      const screenInterval = isMobileDevice ? 0.08 : 0.044;
-      const mirrorInterval = isMobileDevice ? 0.10 : 0.055;
-      const minimapInterval = isMobileDevice ? 0.065 : 0.036;
+      // Throttled GPU & 2D Canvas refreshes (adapts to mobile quality mode + skip off-screen/collapsed uploads)
+      const lightMobileCadence = graphicsQuality === 'low' || (isMobileDevice && graphicsQuality === 'auto' && dynRes.appliedDpr <= 1.25);
+      const screenInterval = lightMobileCadence ? 0.08 : (isMobileDevice ? 0.055 : 0.044);
+      const mirrorInterval = lightMobileCadence ? 0.10 : (isMobileDevice ? 0.068 : 0.055);
+      const minimapInterval = lightMobileCadence ? 0.065 : (isMobileDevice ? 0.048 : 0.036);
 
       screenRefreshAccum += dt;
       if (screenRefreshAccum >= screenInterval) {
@@ -1835,6 +1980,8 @@
       lastTime = now;
       const dt = M.clamp(rawDt, 0.001, 0.05);
       const nowSec = now * 0.001;
+
+      tickDynamicResolution(rawDt);
 
       if (gameState === 'playing') {
         if (hitStopTimer > 0) {
