@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Cadde City — Aksaray Fiat Egea HD 3D Sürüş</title>
+  <link rel="stylesheet" href="styles/main.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/three@0.128.0/build/three.min.js';document.head.appendChild(s);"></script>
+</head>
+<body>
+  <div id="webgl-container"></div>
+  <canvas id="fx-canvas"></canvas>
+
+  <!-- Minimal Modern Sürüş HUD -->
+  <div id="game-hud" class="hidden">
+    <!-- Sol Üst: Skor, High Score, Mesafe, Canlar -->
+    <div id="hud-stats" class="glass-card">
+      <div class="score-row">
+        <span class="score-label">SKOR</span>
+        <span id="hud-score">0</span>
+      </div>
+      <div class="meta-row">
+        <span class="high-pill">🏆 <span id="hud-high">0</span></span>
+        <span id="hud-dist">0.00 km</span>
+        <span class="level-badge" id="hud-level">SVY 1</span>
+      </div>
+      <div id="hud-lives"></div>
+    </div>
+
+    <!-- Orta Üst: Dinamik Kombo Sayacı -->
+    <div id="combo-wrap" class="glass-card">
+      <div id="combo-val">x2 KOMBO</div>
+      <div class="combo-bar"><div id="combo-bar-fill"></div></div>
+    </div>
+
+    <!-- Sağ Üst: Hızlı Eylem Çubuğu -->
+    <div id="hud-actions" class="glass-card">
+      <button class="hud-btn highbeam-btn" id="highbeam-btn" title="Selektör At [F]">💡 Selektör [F]</button>
+      <button class="hud-btn smoke-btn" id="smoke-hud-btn" title="Sigaradan Nefes Çek [X]">🚬 [X]</button>
+      <button class="hud-btn" id="mute-btn" title="Sesi Aç/Kapat">🔊</button>
+      <button class="hud-btn" id="cam-btn" title="Kamera Açısı [B]">🎥 Kokpit</button>
+      <button class="hud-btn" id="drawer-btn" title="Araç, Hava & Kaset Ayarları">🎛️ Araç</button>
+      <button class="hud-btn" id="pause-btn" title="Duraklat [Esc]">⏸️</button>
+    </div>
+
+    <!-- Sol Alt: Aksaray GTA Tarzı Navigasyon (Minimap) -->
+    <div id="minimap-wrap" class="glass-card">
+      <canvas id="minimap-canvas"></canvas>
+      <div id="minimap-street">📍 ATATÜRK BULVARI • AKSARAY</div>
+    </div>
+
+    <!-- Sağ Alt: Kompakt Hız / Vites / RPM / Nitro -->
+    <div id="hud-cluster" class="glass-card">
+      <div class="cluster-top">
+        <div class="speed-box">
+          <span id="hud-speed">0</span>
+          <span class="speed-unit">KM/H</span>
+        </div>
+        <div id="hud-gear">1</div>
+      </div>
+      <div class="bar-group">
+        <div class="bar-head"><span>DEVİR</span><span>RPM</span></div>
+        <div class="bar-track"><div id="hud-rpm-fill"></div></div>
+      </div>
+      <div class="bar-group">
+        <div class="bar-head"><span>⚡ NITRO</span><span>SPACE / SHIFT</span></div>
+        <div class="bar-track"><div id="hud-nitro-fill"></div></div>
+      </div>
+    </div>
+
+    <!-- Açılır Araç & Ortam Çekmecesi -->
+    <aside id="settings-drawer" class="glass-card">
+      <div class="drawer-header">
+        <h3>🎛️ EGEA ARAÇ &amp; AKSARAY PANELİ</h3>
+        <button class="hud-btn" id="drawer-close-btn">✕</button>
+      </div>
+
+      <div class="drawer-section">
+        <div class="drawer-section-title">Hava &amp; Atmosfer</div>
+        <div class="drawer-grid">
+          <button class="hud-btn active" data-weather="sunny">☀️ Güneşli</button>
+          <button class="hud-btn" data-weather="snow">❄️ Karlı</button>
+          <button class="hud-btn" data-weather="storm">⛈️ Fırtına</button>
+          <button class="hud-btn" data-weather="night">🌆 Gece Cadde</button>
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <div class="drawer-section-title">Şanzıman, Klima &amp; Bakış</div>
+        <div class="drawer-grid">
+          <button class="hud-btn" id="gear-mode-btn">⚙️ OTO [M]</button>
+          <button class="hud-btn" id="ac-btn">❄️ Klima: KAPALI [K]</button>
+          <button class="hud-btn active" id="look-btn" style="grid-column:span 2;">👁️ Fare Bakışı: AÇIK</button>
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <div class="drawer-section-title">Kasetçalar</div>
+        <div class="drawer-row">
+          <button class="hud-btn" id="tape-eject-btn">⏏ Tak/Çıkar [T]</button>
+          <button class="hud-btn" id="tape-play-btn">⏯ Çal/Dur [O]</button>
+          <button class="hud-btn" id="tape-next-btn">⏭ [N]</button>
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <div class="drawer-section-title">Aksiyonlar &amp; Tepkiler</div>
+        <div class="drawer-grid">
+          <button class="hud-btn smoke-btn" id="smoke-btn">🚬 Nefes Çek [X]</button>
+          <button class="hud-btn flirt-btn" id="flirt-btn">😉 Laf At [L]</button>
+          <button class="hud-btn horn-btn" id="horn-btn">📯 Korna [H]</button>
+          <button class="hud-btn emote-btn" id="greet-btn">👋 Selam [E]</button>
+          <button class="hud-btn rage-btn" id="rage-btn" style="grid-column:span 2;">🤬 El Kol Yap [Q]</button>
+        </div>
+      </div>
+
+      <div class="drawer-section" style="margin-bottom:0;">
+        <div class="drawer-section-title">Ses Ayarları</div>
+        <div class="vol-slider-row">
+          <span>🔊 Motor / Efekt</span>
+          <input type="range" id="master-vol" min="0" max="100" value="75">
+        </div>
+        <div class="vol-slider-row">
+          <span>📼 Teyp / Müzik</span>
+          <input type="range" id="tape-vol" min="0" max="100" value="85">
+        </div>
+      </div>
+    </aside>
+
+    <!-- Mobil Çoklu Dokunmatik Ped -->
+    <div id="touch-pad">
+      <div class="touch-cluster">
+        <button class="touch-btn" id="t-left" aria-label="Sola Dön">◀</button>
+        <button class="touch-btn" id="t-right" aria-label="Sağa Dön">▶</button>
+      </div>
+      <div class="touch-cluster">
+        <button class="touch-btn smoke" id="t-smoke" aria-label="Nefes Çek">🚬</button>
+        <button class="touch-btn flash" id="t-flash" aria-label="Selektör">💡</button>
+        <button class="touch-btn horn" id="t-horn" aria-label="Korna">📯</button>
+        <button class="touch-btn nitro" id="t-nitro" aria-label="Nitro">⚡</button>
+        <button class="touch-btn brake" id="t-brake" aria-label="Fren">S</button>
+        <button class="touch-btn gas" id="t-gas" aria-label="Gaz">W</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bildirimler & Konuşma Balonları -->
+  <div id="toast"></div>
+  <div id="gf-bubble" class="speech-bubble"></div>
+  <div id="rage-bubble" class="speech-bubble"></div>
+
+  <!-- Başlangıç Ekranı -->
+  <div id="start-screen" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="fiat-pill">AKSARAY CADDE • FIAT EGEA HD 3D</div>
+      <h1>Aksaray Bulvar Sürüşü</h1>
+      <p class="modal-sub">
+        Gerçek 6 ileri vites geçişli motor sesi, Aksaray navigasyon haritası, 19 yerel mekan tabelası, <b>Selektör [F]</b>, <b>Sigara Nefesi [X]</b>, <b>Laf Atma [L]</b> ve <b>Yakın Geçiş (Makas)</b> komboları!
+      </p>
+
+      <div class="high-trophy-bar">
+        🏆 En Yüksek Skor: <span id="start-high-score">0</span>
+      </div>
+
+      <div class="mode-picker">
+        <button class="mode-opt active" data-mode="overtake">
+          <b>🏁 Sollama Yarışı</b>
+          <span>3 can, artan zorluk, makas komboları &amp; rekor</span>
+        </button>
+        <button class="mode-opt" data-mode="freeroam">
+          <b>🌆 Serbest Cadde</b>
+          <span>Sınırsız keyif sürüşü, kaza bitirmez</span>
+        </button>
+      </div>
+
+      <div class="cam-picker">
+        <button class="hud-btn active" data-start-cam="ideal">🎥 1. Şahıs Kokpit</button>
+        <button class="hud-btn" data-start-cam="chase">🚗 3. Şahıs Takip</button>
+      </div>
+
+      <div class="keys-grid">
+        <div><b>W / S / A / D veya Oklar:</b> Sürüş</div>
+        <div><b>Space / Shift:</b> ⚡ Nitro Boost</div>
+        <div><b>F:</b> 💡 Selektör (Uzun Far Çak)</div>
+        <div><b>X:</b> 🚬 Sigaradan Nefes Çek</div>
+        <div><b>L:</b> 😉 Kaldırıma Laf At</div>
+        <div><b>B / C:</b> Kamera / Ortala</div>
+        <div><b>Esc / R:</b> Duraklat / Hızlı Restart</div>
+        <div><b>H / K / M / J-G:</b> Korna / Klima / Vites</div>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn-primary" id="start-btn">🚗 Sürüşe Başla</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Duraklatma (Pause) Menüsü -->
+  <div id="pause-screen" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width:420px;">
+      <div class="fiat-pill">DURAKLATILDI</div>
+      <h2>Sürüş Duraklatıldı</h2>
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="lbl">Anlık Skor</div>
+          <div class="val" id="pause-score">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="lbl">Mesafe</div>
+          <div class="val" id="pause-dist">0.00 km</div>
+        </div>
+      </div>
+      <div class="vol-slider-row" style="justify-content:center;margin-bottom:14px;">
+        <span>🔊 Ana Ses</span>
+        <input type="range" id="pause-master-vol" min="0" max="100" value="75">
+      </div>
+      <div style="margin-bottom:18px;">
+        <button class="hud-btn" id="pause-mute-btn">🔊 Ses Açık (Kapat)</button>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-primary" id="resume-btn">▶ Devam Et</button>
+        <button class="btn-secondary" id="pause-restart-btn">🔄 Yeniden Başla</button>
+        <button class="btn-secondary" id="pause-menu-btn">🏠 Ana Menü</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Oyun Sonu (Game Over) Ekranı -->
+  <div id="gameover-screen" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width:460px;">
+      <div class="record-badge hidden" id="go-record-badge">🎉 YENİ EN YÜKSEK SKOR!</div>
+      <h2 id="go-title">KAZA YAPTIN! 💥</h2>
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="lbl">Final Skor</div>
+          <div class="val gold" id="go-score">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="lbl">En Yüksek Skor</div>
+          <div class="val" id="go-high">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="lbl">Yakın Geçiş &amp; Kombo</div>
+          <div class="val" id="go-misses">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="lbl">Maks. Hız &amp; Mesafe</div>
+          <div class="val" id="go-max-speed">0 km/h</div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-primary" id="go-restart-btn">🔄 Hızlı Tekrar Başla [R]</button>
+        <button class="btn-secondary" id="go-menu-btn">🏠 Ana Menü</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modüler Scriptler (file:// ve http:// uyumlu kalıcı varlık yükleme) -->
+  <script defer src="src/data/embeddedSong.js"></script>
+  <script defer src="src/data/embeddedEngineAudio.js"></script>
+  <script defer src="src/config.js"></script>
+  <script defer src="src/storage.js"></script>
+  <script defer src="src/audio.js"></script>
+  <script defer src="src/textures.js"></script>
+  <script defer src="src/world.js"></script>
+  <script defer src="src/playerCar.js"></script>
+  <script defer src="src/traffic.js"></script>
+  <script defer src="src/minimap.js"></script>
+  <script defer src="src/fx.js"></script>
+  <script defer src="src/ui.js"></script>
+  <script defer src="src/main.js"></script>
+</body>
+</html>
