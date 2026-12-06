@@ -231,13 +231,14 @@
       testMode: false
     };
 
-    // Unified 5-second +0.5x independent temporary buff timers (no extra cooldown after 5s!)
+    // Independent +0.5x temporary buff timers (Compliment: 5s | Monster & Cigarette: 10s — zero extra cooldown!)
     const ACTION_BUFF_DUR = CFG.ACTION_BUFF_DURATION || 5.0;
+    const CONSUMABLE_BUFF_DUR = CFG.CONSUMABLE_BUFF_DURATION || 10.0;
     const ACTION_BUFF_VAL = CFG.ACTION_BUFF_BONUS || 0.5;
     const actionBuffs = {
       compliment: { timer: 0, duration: ACTION_BUFF_DUR, bonus: ACTION_BUFF_VAL },
-      monster:    { timer: 0, duration: ACTION_BUFF_DUR, bonus: ACTION_BUFF_VAL },
-      smoke:      { timer: 0, duration: ACTION_BUFF_DUR, bonus: ACTION_BUFF_VAL }
+      monster:    { timer: 0, duration: CONSUMABLE_BUFF_DUR, bonus: ACTION_BUFF_VAL },
+      smoke:      { timer: 0, duration: CONSUMABLE_BUFF_DUR, bonus: ACTION_BUFF_VAL }
     };
 
     function syncActionBuffBonus() {
@@ -1028,30 +1029,30 @@
       }
     }
 
-    // White Monster sip ('V' key): 5s +0.5x temporary multiplier buff (re-triggerable immediately when 5s ends!)
+    // White Monster sip ('V' key): 10s +0.5x temporary multiplier buff (re-triggerable immediately when 10s ends!)
     function triggerMonsterSip() {
       if (gameState !== 'playing' || actionBuffs.monster.timer > 0 || drinkState.active) return;
       audio.init();
       audio.resume();
-      actionBuffs.monster.timer = ACTION_BUFF_DUR;
+      actionBuffs.monster.timer = actionBuffs.monster.duration;
       const totalBonus = syncActionBuffBonus();
       checkTripleBuffMission();
       drinkState.active = true;
       drinkState.elapsed = 0;
       audio.playMonsterSip(0.95, 3);
-      ui.showToast(`🥤 White Monster • +0.5x (5 sn • Toplam +${totalBonus.toFixed(1)}x)`, 1700);
+      ui.showToast(`🥤 White Monster • +0.5x (10 sn • Toplam +${totalBonus.toFixed(1)}x)`, 1700);
       if (gfState.drinkCooldown <= 0) {
         gfState.drinkCooldown = 14;
         scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_DRINK_REACT, 2400, false); }, 1500);
       }
     }
 
-    // Cigarette Quick Deep Puff ('X' key): 5s +0.5x temporary buff + 0.25s dense smoke hold -> smooth fade
+    // Cigarette Quick Deep Puff ('X' key): 10s +0.5x temporary buff + 0.25s dense smoke hold -> smooth fade
     function triggerSmokePuff() {
       if (gameState !== 'playing' || actionBuffs.smoke.timer > 0) return;
       audio.init();
       audio.resume();
-      actionBuffs.smoke.timer = ACTION_BUFF_DUR;
+      actionBuffs.smoke.timer = actionBuffs.smoke.duration;
       const totalBonus = syncActionBuffBonus();
       checkTripleBuffMission();
 
@@ -1061,7 +1062,7 @@
 
       audio.playSmokePuff();
       ui.setSmokePuffing(true);
-      ui.showToast(`🚬 Derin Nefes • +0.5x (5 sn • Toplam +${totalBonus.toFixed(1)}x)`, 1700);
+      ui.showToast(`🚬 Derin Nefes • +0.5x (10 sn • Toplam +${totalBonus.toFixed(1)}x)`, 1700);
       scheduleSafe(() => ui.setSmokePuffing(false), 900);
       if (gfState.smokeCooldown <= 0) {
         gfState.smokeCooldown = 12;
@@ -1427,7 +1428,7 @@
       const modeLabel = run.mode === 'overtake'
         ? (isMobileDevice
             ? `🏁 İyi sürüşler ${nickCheck.value}! Aksaray caddesi senin!`
-            : `🏁 İyi sürüşler ${nickCheck.value}! Selektör [F], Sigara [X], Monster [V], İltifat [L]!`)
+            : `🏁 İyi sürüşler ${nickCheck.value}! Selektör [H], Sigara [J], Monster [K], İltifat [L]!`)
         : `🌆 Hoş geldin ${nickCheck.value} — Aksaray Serbest Cadde!`;
       ui.showToast(modeLabel, 2600);
 
@@ -2265,23 +2266,23 @@
       if (code === 'KeyD' || code === 'ArrowRight') { keys.d = true; cancelEmoteToWheel(); }
       if (code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight') keys.nitro = true;
 
-      // Selektör: F | Sigara Nefesi: X | Monster İç: V | İltifat & Bacak Okşa: L
-      if (code === 'KeyF' && !e.repeat) triggerHighBeam();
-      if (code === 'KeyX' && !e.repeat) triggerSmokePuff();
-      if (code === 'KeyV' && !e.repeat) triggerMonsterSip();
+      // Selektör: H | Sigara Nefesi: J | Monster İç: K | İltifat & Bacak Okşa: L
+      if (code === 'KeyH' && !e.repeat) triggerHighBeam();
+      if (code === 'KeyJ' && !e.repeat) triggerSmokePuff();
+      if (code === 'KeyK' && !e.repeat) triggerMonsterSip();
       if (code === 'KeyL' && !e.repeat) triggerComplimentCaress();
 
-      if (code === 'KeyH' && !e.repeat) pressCarHorn();
+      if (code === 'KeyF' && !e.repeat) pressCarHorn();
       if (code === 'KeyE' && !e.repeat) triggerGreetEmote();
       if (code === 'KeyQ' && !e.repeat) triggerRageEmote();
-      if (code === 'KeyK' && !e.repeat) ui.acBtn.click();
+      if (code === 'KeyV' && !e.repeat) ui.acBtn.click();
       if (code === 'KeyT' && !e.repeat) { showTapeOnScreen(); toggleCassetteInsert(); }
       if (code === 'KeyO' && !e.repeat) { showTapeOnScreen(); toggleTapePlay(); }
       if (code === 'KeyN' && !e.repeat) { showTapeOnScreen(); switchTrack(1); }
       if (code === 'Equal' || code === 'NumpadAdd') changeTapeVolume(0.05);
       if (code === 'Minus' || code === 'NumpadSubtract') changeTapeVolume(-0.05);
       if (code === 'KeyM' && !e.repeat) ui.gearModeBtn.click();
-      if ((code === 'KeyJ' || code === 'PageUp') && !e.repeat) manualShift(1);
+      if ((code === 'KeyU' || code === 'PageUp') && !e.repeat) manualShift(1);
       if ((code === 'KeyG' || code === 'PageDown') && !e.repeat) manualShift(-1);
       if (code === 'KeyB' && !e.repeat) cycleCameraMode();
       if (code === 'KeyC' && !e.repeat) { lookState.mouseNormX = 0; lookState.mouseNormY = 0; cancelEmoteToWheel(); }
@@ -2294,7 +2295,7 @@
       if (code === 'KeyA' || code === 'ArrowLeft') keys.a = false;
       if (code === 'KeyD' || code === 'ArrowRight') keys.d = false;
       if (code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight') keys.nitro = false;
-      if (code === 'KeyH') releaseCarHorn();
+      if (code === 'KeyF') releaseCarHorn();
     });
 
     window.addEventListener('blur', () => {

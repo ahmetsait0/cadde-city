@@ -65,8 +65,9 @@
     NITRO_ULTRA_MISS_GAIN: 26,
     BRAKE_DECEL: 88, // +12.8% over previous 78 km/h·s for firmer, natural high-speed braking
 
-    // Temporary 5-Second +0.5x Action Buffs (Compliment/Caress, Monster, Cigarette — independent timers, zero extra cooldown)
+    // Temporary +0.5x Action Buffs (Compliment/Caress: 5s | Monster & Cigarette: 10s — independent timers, zero extra cooldown)
     ACTION_BUFF_DURATION: 5.0,
+    CONSUMABLE_BUFF_DURATION: 10.0,
     ACTION_BUFF_BONUS: 0.5,
 
     // 6-Speed Fiat Egea Gear Table

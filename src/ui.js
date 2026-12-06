@@ -967,7 +967,7 @@
       const names = ['KAPALI', '1 (22°C)', '2 (19°C)', '3 BUZ (16°C)'];
       this.acBtn.textContent = mobile
         ? `❄️ Klima: ${names[level]}`
-        : `❄️ Klima: ${names[level]} [K]`;
+        : `❄️ Klima: ${names[level]} [V]`;
       this.acBtn.classList.toggle('ac-on', level > 0);
     }
 

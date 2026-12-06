@@ -85,9 +85,9 @@
 
     <!-- Sağ Üst: Hızlı Eylem Çubuğu -->
     <div id="hud-actions" class="glass-card">
-      <button class="hud-btn highbeam-btn" id="highbeam-btn" title="Selektör At [F]">💡 Selektör<span class="kbd-hint"> [F]</span></button>
-      <button class="hud-btn smoke-btn buff-btn" id="smoke-hud-btn" title="Sigaradan Nefes Çek [X] (+0.5x • 5sn)">🚬<span class="kbd-hint"> [X]</span><span class="buff-cd" aria-hidden="true"></span></button>
-      <button class="hud-btn monster-btn buff-btn" id="monster-hud-btn" title="Monster İç [V] (+0.5x • 5sn)">🥤<span class="kbd-hint"> [V]</span><span class="buff-cd" aria-hidden="true"></span></button>
+      <button class="hud-btn highbeam-btn" id="highbeam-btn" title="Selektör At [H]">💡 Selektör<span class="kbd-hint"> [H]</span></button>
+      <button class="hud-btn smoke-btn buff-btn" id="smoke-hud-btn" title="Sigaradan Nefes Çek [J] (+0.5x • 10sn)">🚬<span class="kbd-hint"> [J]</span><span class="buff-cd" aria-hidden="true"></span></button>
+      <button class="hud-btn monster-btn buff-btn" id="monster-hud-btn" title="Monster İç [K] (+0.5x • 10sn)">🥤<span class="kbd-hint"> [K]</span><span class="buff-cd" aria-hidden="true"></span></button>
       <button class="hud-btn compliment-btn buff-btn" id="compliment-hud-btn" title="İltifat Et &amp; Okşa [L] (+0.5x • 5sn)">💖<span class="kbd-hint"> [L]</span><span class="buff-cd" aria-hidden="true"></span></button>
       <button class="hud-btn" id="mute-btn" title="Sesi Aç/Kapat">🔊</button>
       <button class="hud-btn" id="cam-btn" title="Kamera Açısı [B]">🎥 Kokpit</button>
@@ -175,10 +175,10 @@
       <div class="drawer-section">
         <div class="drawer-section-title">Aksiyonlar &amp; Tepkiler</div>
         <div class="drawer-grid">
-          <button class="hud-btn smoke-btn buff-btn" id="smoke-btn">🚬 Nefes Çek<span class="kbd-hint"> [X]</span><span class="buff-cd" aria-hidden="true"></span></button>
-          <button class="hud-btn monster-btn buff-btn" id="monster-btn">🥤 Monster İç<span class="kbd-hint"> [V]</span><span class="buff-cd" aria-hidden="true"></span></button>
+          <button class="hud-btn smoke-btn buff-btn" id="smoke-btn">🚬 Nefes Çek<span class="kbd-hint"> [J]</span><span class="buff-cd" aria-hidden="true"></span></button>
+          <button class="hud-btn monster-btn buff-btn" id="monster-btn">🥤 Monster İç<span class="kbd-hint"> [K]</span><span class="buff-cd" aria-hidden="true"></span></button>
           <button class="hud-btn compliment-btn buff-btn" id="compliment-btn">💖 İltifat &amp; Okşa<span class="kbd-hint"> [L]</span><span class="buff-cd" aria-hidden="true"></span></button>
-          <button class="hud-btn horn-btn" id="horn-btn">📯 Korna<span class="kbd-hint"> [H]</span></button>
+          <button class="hud-btn horn-btn" id="horn-btn">📯 Korna<span class="kbd-hint"> [F]</span></button>
           <button class="hud-btn emote-btn" id="greet-btn">👋 Selam<span class="kbd-hint"> [E]</span></button>
           <button class="hud-btn rage-btn" id="rage-btn">🤬 El Kol Yap<span class="kbd-hint"> [Q]</span></button>
         </div>
@@ -265,7 +265,7 @@
           <div class="fiat-pill">AKSARAY CADDE • FIAT EGEA HD 3D</div>
           <h1>Aksaray Bulvar Sürüşü</h1>
           <p class="modal-sub">
-            Vitese duyarlı dinamik motor sesi, Aksaray navigasyonu, <b>Selektör<span class="kbd-hint"> [F]</span></b>, <b>Sigara<span class="kbd-hint"> [X]</span></b>, <b>Monster<span class="kbd-hint"> [V]</span></b>, <b>İltifat<span class="kbd-hint"> [L]</span></b> ve <b>Yakın Geçiş</b> komboları!
+            Vitese duyarlı dinamik motor sesi, Aksaray navigasyonu, <b>Selektör<span class="kbd-hint"> [H]</span></b>, <b>Sigara<span class="kbd-hint"> [J]</span></b>, <b>Monster<span class="kbd-hint"> [K]</span></b>, <b>İltifat<span class="kbd-hint"> [L]</span></b> ve <b>Yakın Geçiş</b> komboları!
           </p>
 
           <div class="high-trophy-bar">
@@ -327,7 +327,7 @@
           <div class="keys-grid">
             <div><b>W/S/A/D veya Oklar:</b> Sürüş</div>
             <div><b>Space / Shift:</b> ⚡ Nitro Boost</div>
-            <div><b>F / X / V / L:</b> Selektör / Sigara / Monster / İltifat &amp; Okşa</div>
+            <div><b>H / J / K / L:</b> Selektör / Sigara / Monster / İltifat &amp; Okşa</div>
             <div><b>B / C / Esc / R:</b> Kamera / Pause / Restart</div>
           </div>
 
@@ -629,7 +629,7 @@
 
   <!-- Modüler Scriptler (file:// ve http:// uyumlu) -->
   <script defer src="src/data/embeddedSong.js?v=4"></script>
-  <script defer src="src/config.js?v=13"></script>
+  <script defer src="src/config.js?v=14"></script>
   <script defer src="src/storage.js?v=11"></script>
   <script defer src="src/leaderboard.js?v=7"></script>
   <script defer src="src/audio.js?v=9"></script>
@@ -640,7 +640,7 @@
   <script defer src="src/minimap.js?v=6"></script>
   <script defer src="src/fx.js?v=12"></script>
   <script defer src="src/spotify.js?v=3"></script>
-  <script defer src="src/ui.js?v=16"></script>
-  <script defer src="src/main.js?v=35"></script>
+  <script defer src="src/ui.js?v=17"></script>
+  <script defer src="src/main.js?v=37"></script>
 </body>
 </html>
