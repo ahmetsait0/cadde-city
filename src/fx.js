@@ -280,22 +280,42 @@
 
     spawnNearMissPopup(text, subtext, side, isUltra) {
       if (side < 0) this.nearMissFlash.left = 1.0;
-      else this.nearMissFlash.right = 1.0;
+      else if (side > 0) this.nearMissFlash.right = 1.0;
       this.nearMissFlash.ultra = isUltra;
 
       if (this.popups.length > 6) this.popups.shift();
-      const px = this.w * (side < 0 ? 0.32 : side > 0 ? 0.68 : 0.5);
-      const py = this.h * 0.40 + (Math.random() - 0.5) * 32;
+      // Keep popups strictly in the upper windshield zone (16%–21% height) so center road/horizon stays 100% clear
+      const px = this.w * (side < 0 ? 0.34 : side > 0 ? 0.66 : 0.5);
+      const minY = this.isMobile ? 74 : 110;
+      const targetY = this.h * (this.isMobile ? 0.21 : 0.18) + (Math.random() - 0.5) * 14;
+      const py = Math.max(minY, Math.min(this.h * 0.25, targetY));
       this.popups.push({
         text,
         subtext,
         x: px,
         y: py,
-        vy: -78,
-        life: 1.25,
-        maxLife: 1.25,
+        vy: -34,
+        life: 1.2,
+        maxLife: 1.2,
         color: isUltra ? '#38bdf8' : '#facc15',
-        scale: isUltra ? 1.18 : 1.0
+        scale: (isUltra ? 1.12 : 0.98) * (this.isMobile ? 0.78 : 1.0)
+      });
+    }
+
+    spawnMultiplierPopup(text, subtext, color = '#4ade80') {
+      if (this.popups.length > 6) this.popups.shift();
+      const minY = this.isMobile ? 68 : 102;
+      const py = Math.max(minY, Math.min(this.h * 0.22, this.h * (this.isMobile ? 0.19 : 0.165)));
+      this.popups.push({
+        text,
+        subtext,
+        x: this.w * 0.5,
+        y: py,
+        vy: -28,
+        life: 1.15,
+        maxLife: 1.15,
+        color,
+        scale: this.isMobile ? 0.74 : 0.90
       });
     }
 

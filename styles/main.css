@@ -556,7 +556,7 @@ body.radio-hover, body.radio-hover * { cursor: pointer !important; }
 /* ==================== TOAST & SPEECH BUBBLES ==================== */
 #toast {
   position: fixed;
-  top: 76px;
+  top: clamp(74px, 14vh, 118px);
   left: 50%;
   transform: translateX(-50%) translateY(-10px);
   z-index: 30;
@@ -594,7 +594,7 @@ body.radio-hover, body.radio-hover * { cursor: pointer !important; }
 .speech-bubble.show { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 #gf-bubble {
   right: 18px;
-  top: 124px;
+  top: clamp(72px, 14vh, 114px);
   background: linear-gradient(135deg, rgba(236, 72, 153, 0.94), rgba(190, 24, 93, 0.94));
   border: 1px solid #fbcfe8;
 }
@@ -613,7 +613,7 @@ body.radio-hover, body.radio-hover * { cursor: pointer !important; }
 }
 #rage-bubble {
   left: 18px;
-  top: 134px;
+  top: clamp(128px, 17.5vh, 154px);
   background: linear-gradient(135deg, rgba(234, 88, 12, 0.95), rgba(185, 28, 28, 0.95));
   border: 1px solid #fed7aa;
 }
@@ -1070,7 +1070,7 @@ body.is-mobile-device .combo-bar {
   margin-top: 3px;
 }
 body.is-mobile-device #toast {
-  top: calc(max(6px, env(safe-area-inset-top)) + 48px);
+  top: max(calc(max(6px, env(safe-area-inset-top)) + 44px), 14vh);
   font-size: 11px;
   padding: 5px 12px;
   max-width: 62vw;
@@ -1989,7 +1989,7 @@ body.is-mobile-device.is-portrait-lock .rotate-card {
 
 #wrongway-badge {
   position: fixed;
-  top: 76px;
+  top: clamp(112px, 18vh, 152px);
   left: 50%;
   transform: translateX(-50%);
   padding: 6px 16px;
@@ -2019,7 +2019,7 @@ body.is-mobile-device.is-portrait-lock .rotate-card {
 
 #police-hud {
   position: fixed;
-  top: 114px;
+  top: clamp(146px, 21.5vh, 188px);
   left: 50%;
   transform: translateX(-50%);
   padding: 7px 16px;
@@ -2414,14 +2414,201 @@ body.is-mobile-device #mission-card {
   padding: 5px 8px;
 }
 body.is-mobile-device #wrongway-badge {
-  top: calc(max(6px, env(safe-area-inset-top)) + 44px);
+  top: max(calc(max(6px, env(safe-area-inset-top)) + 74px), 19.5vh);
   padding: 4px 10px;
   font-size: 11px;
 }
 body.is-mobile-device #police-hud {
-  top: calc(max(6px, env(safe-area-inset-top)) + 74px);
+  top: max(calc(max(6px, env(safe-area-inset-top)) + 102px), 24vh);
   min-width: 170px;
   padding: 5px 10px;
+}
+
+/* Subtle Monster / Smoke Multiplier Bonus Pill */
+.vibe-mult-pill {
+  background: rgba(34, 197, 94, 0.18);
+  border: 1px solid rgba(74, 222, 128, 0.55);
+  color: #86efac;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.vibe-mult-pill.hidden { display: none; }
+body.is-mobile-device .vibe-mult-pill {
+  font-size: 8.5px;
+  padding: 1px 5px;
+}
+
+/* 3-Tier Performance Upgrades Panel inside Garage / Modifiye */
+.perf-section {
+  margin-bottom: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.84), rgba(30, 41, 59, 0.72));
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.perf-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.perf-section-title {
+  font-size: 13px;
+  font-weight: 900;
+  color: #f8fafc;
+  letter-spacing: 0.3px;
+}
+.perf-section-sub {
+  font-size: 11px;
+  font-weight: 800;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+.perf-upgrades-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.perf-card {
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: rgba(8, 13, 25, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.perf-card.maxed {
+  border-color: rgba(74, 222, 128, 0.55);
+  box-shadow: 0 0 14px rgba(34, 197, 94, 0.16);
+}
+.perf-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.perf-card-title {
+  font-size: 13px;
+  font-weight: 900;
+  color: #f8fafc;
+}
+.perf-level-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.16);
+  color: #fde047;
+  white-space: nowrap;
+}
+.perf-card.maxed .perf-level-tag {
+  background: rgba(34, 197, 94, 0.22);
+  color: #86efac;
+}
+.perf-tier-name {
+  font-size: 11px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+.perf-seg-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.perf-seg {
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  transition: all 0.2s ease;
+}
+.perf-seg.filled {
+  background: linear-gradient(90deg, #38bdf8, #4ade80);
+  border-color: rgba(134, 239, 172, 0.75);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.45);
+}
+.perf-preview-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.7);
+  padding: 5px 9px;
+  border-radius: 8px;
+}
+.perf-preview-next {
+  color: #4ade80;
+}
+.perf-upgrade-btn {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(250, 204, 21, 0.72);
+  background: linear-gradient(135deg, #d97706, #b45309);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: transform 0.12s ease, opacity 0.15s ease, filter 0.15s ease;
+}
+.perf-upgrade-btn:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+.perf-upgrade-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.perf-upgrade-btn:disabled {
+  background: rgba(30, 41, 59, 0.72);
+  border-color: rgba(148, 163, 184, 0.25);
+  color: #94a3b8;
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+.perf-upgrade-btn.maxed {
+  background: rgba(34, 197, 94, 0.20);
+  border-color: rgba(74, 222, 128, 0.65);
+  color: #86efac;
+  opacity: 1;
+}
+@media (max-width: 560px) {
+  .perf-upgrades-grid { grid-template-columns: 1fr; }
+}
+@media (max-height: 430px) {
+  body.is-mobile-device #toast {
+    top: calc(max(6px, env(safe-area-inset-top)) + 42px);
+  }
+  body.is-mobile-device #wrongway-badge {
+    top: calc(max(6px, env(safe-area-inset-top)) + 68px);
+  }
+  body.is-mobile-device #police-hud {
+    top: calc(max(6px, env(safe-area-inset-top)) + 94px);
+  }
+  .garage-card {
+    padding: 12px 14px;
+    max-height: 92dvh;
+  }
+  .garage-top { margin-bottom: 8px; }
+  .garage-heading { font-size: 16px; }
+  .garage-tabs { margin-bottom: 8px; gap: 6px; }
+  .garage-tab { padding: 6px 8px; font-size: 11.5px; }
+  .perf-section { padding: 8px 10px; margin-bottom: 8px; }
+  .perf-card { padding: 8px 10px; gap: 5px; }
+  .perf-card-title { font-size: 12px; }
+  .perf-preview-row { font-size: 11px; padding: 4px 7px; }
+  .perf-upgrade-btn { padding: 6px 8px; font-size: 11.5px; }
 }
 @media (max-width: 680px) {
   .garage-cars-grid, .mod-grid, .badges-grid { grid-template-columns: 1fr; }

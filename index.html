@@ -9,7 +9,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="manifest" href="manifest.json">
   <title>Cadde City — Aksaray Fiat Egea HD 3D Sürüş</title>
-  <link rel="stylesheet" href="styles/main.css?v=10">
+  <link rel="stylesheet" href="styles/main.css?v=11">
   <script src="lib/three.min.js?v=128" onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';document.head.appendChild(s);"></script>
   <script src="lib/GLTFLoader.js?v=128" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js';document.head.appendChild(s);"></script>
 </head>
@@ -34,6 +34,7 @@
         <span class="high-pill">🏆 <span id="hud-high">0</span></span>
         <span class="cash-pill">₺ <span id="hud-cash">0</span></span>
         <span id="hud-dist">0.00 km</span>
+        <span class="vibe-mult-pill hidden" id="hud-vibe-mult">⚡ +0.0x</span>
         <span class="level-badge" id="hud-level">SVY 1</span>
       </div>
       <div id="hud-lives"></div>
@@ -448,18 +449,20 @@
       </div>
 
       <div class="garage-tabs" role="tablist">
-        <button class="garage-tab active" data-garage-tab="cars">🚗 Araçlar</button>
-        <button class="garage-tab" data-garage-tab="mods">🔧 Modifiye</button>
+        <button class="garage-tab active" data-garage-tab="mods">🔧 Modifiye</button>
+        <button class="garage-tab" data-garage-tab="cars">🚗 Araçlar</button>
         <button class="garage-tab" data-garage-tab="badges">🏅 Rozetler (<span id="garage-badges-count">0/10</span>)</button>
       </div>
 
-      <!-- Sekme 1: Araç Seçimi -->
-      <div class="garage-pane" id="garage-pane-cars">
-        <div id="garage-cars-grid" class="garage-cars-grid"></div>
-      </div>
-
-      <!-- Sekme 2: Modifiye (Boya, Plaka, LED, Tesbih, Jant, Pop-Bang) -->
-      <div class="garage-pane hidden" id="garage-pane-mods">
+      <!-- Sekme 1: Performans Yükseltmeleri + Kozmetik Modifiye -->
+      <div class="garage-pane" id="garage-pane-mods">
+        <div class="perf-section">
+          <div class="perf-section-head">
+            <span class="perf-section-title">🏎️ Performans Yükseltmeleri (3 Kademe)</span>
+            <span class="perf-section-sub" id="perf-car-summary">Fiat Egea 1.6</span>
+          </div>
+          <div id="perf-upgrades-grid" class="perf-upgrades-grid"></div>
+        </div>
         <div class="mod-grid">
           <div class="mod-box">
             <div class="mod-label">🎨 Boya Rengi</div>
@@ -489,6 +492,11 @@
             <button class="hud-btn" id="mod-popbang-btn" style="width:100%;">🔒 Aç — 1.200 ₺</button>
           </div>
         </div>
+      </div>
+
+      <!-- Sekme 2: Araç Seçimi -->
+      <div class="garage-pane hidden" id="garage-pane-cars">
+        <div id="garage-cars-grid" class="garage-cars-grid"></div>
       </div>
 
       <!-- Sekme 3: Başarım Rozetleri -->
@@ -530,18 +538,18 @@
 
   <!-- Modüler Scriptler (file:// ve http:// uyumlu) -->
   <script defer src="src/data/embeddedSong.js?v=4"></script>
-  <script defer src="src/config.js?v=7"></script>
-  <script defer src="src/storage.js?v=7"></script>
+  <script defer src="src/config.js?v=8"></script>
+  <script defer src="src/storage.js?v=8"></script>
   <script defer src="src/leaderboard.js?v=5"></script>
-  <script defer src="src/audio.js?v=5"></script>
+  <script defer src="src/audio.js?v=6"></script>
   <script defer src="src/textures.js?v=17"></script>
   <script defer src="src/world.js?v=17"></script>
   <script defer src="src/playerCar.js?v=21"></script>
   <script defer src="src/traffic.js?v=6"></script>
   <script defer src="src/minimap.js?v=5"></script>
-  <script defer src="src/fx.js?v=7"></script>
+  <script defer src="src/fx.js?v=8"></script>
   <script defer src="src/spotify.js?v=2"></script>
-  <script defer src="src/ui.js?v=7"></script>
-  <script defer src="src/main.js?v=20"></script>
+  <script defer src="src/ui.js?v=8"></script>
+  <script defer src="src/main.js?v=21"></script>
 </body>
 </html>

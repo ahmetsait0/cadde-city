@@ -42,6 +42,9 @@
     popBangOwned: false,
     popBangEnabled: false,
     plateText: '68 AKS 068',
+    // 3-Tier Performance Upgrades (0 = Stock, 1..3 = Upgraded)
+    upgradeAccel: 0,
+    upgradeTopSpeed: 0,
     // Progression & Badges
     achievements: [],
     totalMissionsDone: 0,
@@ -118,6 +121,8 @@
           if (!this.data.ownedTesbihs.includes('amber')) this.data.ownedTesbihs.unshift('amber');
           if (!this.data.ownedRims.includes('sport')) this.data.ownedRims.unshift('sport');
           if (!Number.isFinite(this.data.cash) || this.data.cash < 0) this.data.cash = 0;
+          this.data.upgradeAccel = Math.max(0, Math.min(3, Math.floor(Number(this.data.upgradeAccel) || 0)));
+          this.data.upgradeTopSpeed = Math.max(0, Math.min(3, Math.floor(Number(this.data.upgradeTopSpeed) || 0)));
         }
       } catch (e) {
         // localStorage unavailable (private browsing / sandboxed file)
@@ -184,7 +189,9 @@
         tesbihColor: this.data.tesbihColor || 'amber',
         rimStyle: this.data.rimStyle || 'sport',
         popBangEnabled: !!(this.data.popBangOwned && this.data.popBangEnabled),
-        plateText: this.data.plateText || '68 AKS 068'
+        plateText: this.data.plateText || '68 AKS 068',
+        upgradeAccel: Math.max(0, Math.min(3, Math.floor(Number(this.data.upgradeAccel) || 0))),
+        upgradeTopSpeed: Math.max(0, Math.min(3, Math.floor(Number(this.data.upgradeTopSpeed) || 0)))
       };
     }
 

@@ -55,7 +55,7 @@
     COMBO_TIMEOUT: 3.8,
     MAX_COMBO: 10,
 
-    // Nitro / Turbo
+    // Nitro / Turbo & Braking
     NITRO_MAX: 100,
     NITRO_DRAIN_PER_SEC: 28,
     NITRO_PASSIVE_REGEN: 2.8,
@@ -63,6 +63,14 @@
     NITRO_ACCEL_MULT: 1.85,
     NITRO_NEAR_MISS_GAIN: 16,
     NITRO_ULTRA_MISS_GAIN: 26,
+    BRAKE_DECEL: 88, // +12.8% over previous 78 km/h·s for firmer, natural high-speed braking
+
+    // Monster & Cigarette Multiplier Bonus (gentle additive boost with anti-spam cap)
+    VIBE_MULT_MONSTER_GAIN: 0.10,
+    VIBE_MULT_SMOKE_GAIN: 0.10,
+    VIBE_MULT_MAX_BONUS: 0.60,
+    VIBE_MULT_MIN_SPEED: 25,
+    VIBE_MULT_COOLDOWN: 4.5,
 
     // 6-Speed Fiat Egea Gear Table
     GEARS: {
@@ -279,6 +287,34 @@
     ],
 
     POPBANG_COST: 1200,
+
+    // 3-Tier Performance Upgrades (Stock 0 -> Tier 1 -> Tier 2 -> Tier 3)
+    PERF_UPGRADES: {
+      accel: {
+        id: 'accel',
+        storageKey: 'upgradeAccel',
+        icon: '⚡',
+        title: 'Hızlanma (Motor / Performans)',
+        tiers: [
+          { level: 0, name: 'Stok 1.6 Motor',        mult: 0.72, cost: 0,    preview: '%72 İvme' },
+          { level: 1, name: 'Stage 1 Hava & Yazılım', mult: 0.86, cost: 600,  preview: '%86 İvme' },
+          { level: 2, name: 'Büyük Turbo & Cooler',  mult: 1.00, cost: 1400, preview: '%100 İvme' },
+          { level: 3, name: 'Stage 3 Yarış Motoru',  mult: 1.16, cost: 2800, preview: '%116 İvme' }
+        ]
+      },
+      topSpeed: {
+        id: 'topSpeed',
+        storageKey: 'upgradeTopSpeed',
+        icon: '🏁',
+        title: 'Son Hız (Şanzıman / Yazılım)',
+        tiers: [
+          { level: 0, name: 'Stok Şanzıman',         mult: 0.75, cost: 0,    preview: '176 km/h' },
+          { level: 1, name: 'Hız Limiti İptali',     mult: 0.88, cost: 600,  preview: '207 km/h' },
+          { level: 2, name: 'Uzun 6 İleri Oran',     mult: 1.00, cost: 1400, preview: '235 km/h' },
+          { level: 3, name: 'Stage 3 Otoban ECU',    mult: 1.13, cost: 2800, preview: '266 km/h' }
+        ]
+      }
+    },
 
     // EDS Radar & Police Chase Tuning
     EDS_SPEED_LIMIT: 115,

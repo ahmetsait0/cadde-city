@@ -220,7 +220,9 @@
       maxCombo: 1,
       nearMisses: 0,
       maxSpeed: 0,
-      difficulty: 1
+      difficulty: 1,
+      vibeMultBonus: 0,
+      vibeMultCooldown: 0
     };
 
     const car = {
@@ -373,6 +375,79 @@
       playerCar.applyGarageConfig(gCfg);
       audio.setEngineProfile(activeCarDef);
       ui.syncEconomySummary(store);
+    }
+
+    function getPerfUpgradeMultipliers() {
+      const pu = CFG.PERF_UPGRADES;
+      if (!pu) return { accelMult: 1, speedMult: 1, accelLevel: 2, speedLevel: 2 };
+      const accLvl = Math.max(0, Math.min(3, Math.floor(Number(store.get('upgradeAccel')) || 0)));
+      const spdLvl = Math.max(0, Math.min(3, Math.floor(Number(store.get('upgradeTopSpeed')) || 0)));
+      const accTier = pu.accel.tiers[accLvl] || pu.accel.tiers[0];
+      const spdTier = pu.topSpeed.tiers[spdLvl] || pu.topSpeed.tiers[0];
+      return {
+        accelMult: accTier.mult,
+        speedMult: spdTier.mult,
+        accelLevel: accLvl,
+        speedLevel: spdLvl
+      };
+    }
+
+    function handleBuyPerfUpgrade(category) {
+      audio.init();
+      audio.resume();
+      const cat = CFG.PERF_UPGRADES && CFG.PERF_UPGRADES[category];
+      if (!cat) return;
+      const curLvl = Math.max(0, Math.min(3, Math.floor(Number(store.get(cat.storageKey)) || 0)));
+      if (curLvl >= 3) {
+        ui.showToast(`✓ ${cat.title} zaten maksimum seviyede!`, 1800);
+        return;
+      }
+      const nextTier = cat.tiers[curLvl + 1];
+      if (!nextTier) return;
+      if (!store.spendCash(nextTier.cost)) {
+        ui.showToast(`💰 Yetersiz bakiye! ${nextTier.cost.toLocaleString('tr-TR')} ₺ gerekiyor.`, 2100);
+        return;
+      }
+      store.set(cat.storageKey, curLvl + 1);
+      audio.playRewardChime(false);
+      applyGarageToGame();
+      ui.renderGarage(store);
+      ui.showToast(`✅ ${cat.icon} Kademe ${curLvl + 1} takıldı: ${nextTier.name}`, 2200);
+      checkUnlockBadge('modifiyeci');
+    }
+
+    function applyVibeMultiplierBonus(kind) {
+      const gain = kind === 'monster'
+        ? (CFG.VIBE_MULT_MONSTER_GAIN || 0.10)
+        : (CFG.VIBE_MULT_SMOKE_GAIN || 0.10);
+      const maxBonus = CFG.VIBE_MULT_MAX_BONUS || 0.60;
+      const minSpd = CFG.VIBE_MULT_MIN_SPEED || 25;
+      const cd = CFG.VIBE_MULT_COOLDOWN || 4.5;
+
+      if (Math.abs(car.speed) < minSpd) {
+        return { applied: false, reason: 'stopped' };
+      }
+      if (run.vibeMultCooldown > 0) {
+        return { applied: false, reason: 'cooldown' };
+      }
+      if (run.vibeMultBonus >= maxBonus - 0.001) {
+        return { applied: false, reason: 'maxed' };
+      }
+
+      const prev = run.vibeMultBonus;
+      run.vibeMultBonus = Math.min(maxBonus, Math.round((prev + gain) * 100) / 100);
+      const actualGain = Math.round((run.vibeMultBonus - prev) * 100) / 100;
+      run.vibeMultCooldown = cd;
+
+      if (actualGain > 0) {
+        const gainStr = `+${actualGain.toFixed(1)}x`;
+        const sub = kind === 'monster'
+          ? `🥤 MONSTER • TOPLAM +${run.vibeMultBonus.toFixed(1)}x`
+          : `🚬 NEFES • TOPLAM +${run.vibeMultBonus.toFixed(1)}x`;
+        fx.spawnMultiplierPopup(gainStr, sub, kind === 'monster' ? '#38bdf8' : '#4ade80');
+        return { applied: true, gainStr, total: run.vibeMultBonus };
+      }
+      return { applied: false, reason: 'maxed' };
     }
 
     function handleSelectGarageItem(itemType, itemId) {
@@ -766,7 +841,14 @@
       drinkState.elapsed = 0;
       drinkState.cooldown = DRINK_DURATION + 0.6;
       audio.playMonsterSip(0.95, 3);
-      ui.showToast('🥤 White Monster — buz gibi!', 1300);
+      const vibeRes = applyVibeMultiplierBonus('monster');
+      if (vibeRes.applied) {
+        ui.showToast(`🥤 White Monster  ${vibeRes.gainStr} Çarpan`, 1350);
+      } else if (vibeRes.reason === 'maxed') {
+        ui.showToast(`🥤 White Monster — Çarpan MAKS (+${(CFG.VIBE_MULT_MAX_BONUS || 0.6).toFixed(1)}x)`, 1350);
+      } else {
+        ui.showToast('🥤 White Monster — buz gibi!', 1300);
+      }
       if (gfState.drinkCooldown <= 0) {
         gfState.drinkCooldown = 14;
         scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_DRINK_REACT, 2400, false, false); }, 1500);
@@ -786,7 +868,14 @@
 
       audio.playSmokePuff();
       ui.setSmokePuffing(true);
-      ui.showToast('🚬 Derin nefes çekildi!', 1300);
+      const vibeRes = applyVibeMultiplierBonus('smoke');
+      if (vibeRes.applied) {
+        ui.showToast(`🚬 Derin Nefes  ${vibeRes.gainStr} Çarpan`, 1350);
+      } else if (vibeRes.reason === 'maxed') {
+        ui.showToast(`🚬 Derin Nefes — Çarpan MAKS (+${(CFG.VIBE_MULT_MAX_BONUS || 0.6).toFixed(1)}x)`, 1350);
+      } else {
+        ui.showToast('🚬 Derin nefes çekildi!', 1300);
+      }
       scheduleSafe(() => ui.setSmokePuffing(false), 1050);
       if (gfState.smokeCooldown <= 0) {
         gfState.smokeCooldown = 12;
@@ -971,6 +1060,8 @@
       run.nearMisses = 0;
       run.maxSpeed = 0;
       run.difficulty = 1;
+      run.vibeMultBonus = 0;
+      run.vibeMultCooldown = 0;
 
       car.x = CFG.LANES[2];
       car.speed = 24;
@@ -1312,6 +1403,7 @@
         ui.openGarage(store, tab);
       },
       onSelectGarageItem: handleSelectGarageItem,
+      onBuyPerfUpgrade: handleBuyPerfUpgrade,
       onSavePlate: handleSavePlate,
       onTogglePopBang: handleTogglePopBang,
       onCustomMp3Files: handleCustomMp3Files,
@@ -1845,6 +1937,10 @@
       if (flirtCooldown > 0) flirtCooldown = Math.max(0, flirtCooldown - dt);
       if (smokeState.cooldown > 0) smokeState.cooldown = Math.max(0, smokeState.cooldown - dt);
       if (drinkState.cooldown > 0) drinkState.cooldown = Math.max(0, drinkState.cooldown - dt);
+      if (run.vibeMultCooldown > 0) run.vibeMultCooldown = Math.max(0, run.vibeMultCooldown - dt);
+      if (run.vibeMultBonus > 0 && Math.abs(car.speed) < 20) {
+        run.vibeMultBonus = Math.max(0, run.vibeMultBonus - 0.02 * dt);
+      }
       if (drinkState.active) {
         drinkState.elapsed += dt;
         if (drinkState.elapsed >= drinkState.duration) { drinkState.active = false; drinkState.elapsed = 0; }
@@ -1910,10 +2006,13 @@
       prevThrottleKey = !!keys.w;
       if (car.shiftClutch > 0) car.shiftClutch = Math.max(0, car.shiftClutch - dt);
 
-      const cSpdMult = activeCarDef ? activeCarDef.speedMult : 1.0;
-      const cAccMult = activeCarDef ? activeCarDef.accelMult : 1.0;
-      const cNitMult = activeCarDef ? activeCarDef.nitroMult : 1.0;
+      const perfUp = getPerfUpgradeMultipliers();
+      const cSpdMult = (activeCarDef ? activeCarDef.speedMult : 1.0) * perfUp.speedMult;
+      const cAccMult = (activeCarDef ? activeCarDef.accelMult : 1.0) * perfUp.accelMult;
+      const cNitMult = (activeCarDef ? activeCarDef.nitroMult : 1.0) * perfUp.speedMult;
       const cStrMult = activeCarDef ? activeCarDef.steerMult : 1.0;
+      const brakeDecel = CFG.BRAKE_DECEL || 88;
+      const isBraking = !!(keys.s && !keys.w && !car.nitroActive && car.speed > 1.5);
 
       if (keys.w || car.nitroActive) {
         if (car.gear === -1 && car.speed < 2) {
@@ -1932,7 +2031,7 @@
           car.speed = M.expDamp(car.speed, gearMax, 1.35, dt);
         }
       } else if (keys.s) {
-        if (car.speed > 1.5) car.speed = Math.max(0, car.speed - 78 * grip * dt);
+        if (car.speed > 1.5) car.speed = Math.max(0, car.speed - brakeDecel * grip * dt);
         else { car.gear = -1; car.speed = Math.max(-28, car.speed - 22 * dt); }
       } else {
         if (car.speed > 0) car.speed = Math.max(0, car.speed - (7 + car.speed * 0.085) * dt);
@@ -1955,13 +2054,15 @@
         }
       }
 
-      // RPM Calculation
+      // Dynamic Upgrade-Scaled RPM Calculation (keeps audio & tachometer clean at all 0..3 top-speed tiers & during braking)
       if (car.gear >= 1) {
         const gInfo = CFG.GEARS[car.gear] || CFG.GEARS[1];
-        const span = Math.max(1, gInfo.max - gInfo.min);
-        const ratio = M.clamp((car.speed - gInfo.min) / span, 0, 1.12);
+        const gMin = gInfo.min * cSpdMult;
+        const gMax = gInfo.max * cSpdMult;
+        const span = Math.max(1, gMax - gMin);
+        const ratio = M.clamp((car.speed - gMin) / span, 0, 1.12);
         const targetRpm = car.shiftClutch > 0 ? 3100 : (920 + ratio * 5450 + (car.throttle ? 260 : 0) + (car.nitroActive ? 350 : 0));
-        car.rpm = M.expDamp(car.rpm, targetRpm, 11, dt);
+        car.rpm = M.expDamp(car.rpm, targetRpm, isBraking ? 13.5 : 11, dt);
       } else {
         const revRpm = 950 + Math.abs(car.speed) * 110;
         car.rpm = M.expDamp(car.rpm, revRpm, 10, dt);
@@ -2043,7 +2144,8 @@
         const oncomingMult = wrongWayState.active ? wrongWayState.mult : (car.x < -0.5 ? 1.85 : 1.0);
         const speedBonus = car.speed > 120 ? 1.4 : 1.0;
         const nitroMult = car.nitroActive ? 1.5 : 1.0;
-        run.score += moveZ * 0.85 * oncomingMult * speedBonus * nitroMult;
+        const vibeMult = 1 + (run.vibeMultBonus || 0);
+        run.score += moveZ * 0.85 * oncomingMult * speedBonus * nitroMult * vibeMult;
         if (run.score >= 30000) checkUnlockBadge('aksaray_krali');
       }
 
@@ -2109,7 +2211,8 @@
         let basePts = nm.isUltra ? 240 : 130;
         if (nm.isOncoming) basePts += 110;
         if (nm.isTruck) basePts += 90;
-        const gained = Math.round(basePts * run.combo);
+        const effectiveCombo = run.combo + (run.vibeMultBonus || 0);
+        const gained = Math.round(basePts * effectiveCombo);
         run.score += gained;
 
         const nitroGain = nm.isUltra ? CFG.NITRO_ULTRA_MISS_GAIN : CFG.NITRO_NEAR_MISS_GAIN;
@@ -2137,6 +2240,9 @@
 
         run.combo = 0;
         run.comboTimer = 0;
+        if (run.vibeMultBonus > 0) {
+          run.vibeMultBonus = Math.round(run.vibeMultBonus * 0.5 * 100) / 100;
+        }
 
         audio.playCrash(col.isHeadOn ? 1.0 : 0.85);
         audio.playHorn(330, 415, 0.35, 0.2);
@@ -2314,7 +2420,8 @@
       }
 
       // Update gear- & RPM-responsive warm lowpass Web Audio synthetic engine + Police Siren
-      audio.updateEngine(car.rpm, Math.abs(car.speed), car.throttle, car.gear, acState.level, car.nitroActive, screech);
+      const upgradedTopKmh = (CFG.GEARS[6] ? CFG.GEARS[6].max : 235) * cSpdMult;
+      audio.updateEngine(car.rpm, Math.abs(car.speed), car.throttle, car.gear, acState.level, car.nitroActive, screech, upgradedTopKmh);
       audio.updatePoliceSiren(polState.active, polState.proximity, nowSec);
       ui.updateHud(run, car, store.get('highScore'), {
         cash: store.get('cash'),

@@ -28,6 +28,7 @@
       this.hudHigh = document.getElementById('hud-high');
       this.hudCash = document.getElementById('hud-cash');
       this.hudDist = document.getElementById('hud-dist');
+      this.hudVibeMult = document.getElementById('hud-vibe-mult');
       this.hudLevel = document.getElementById('hud-level');
       this.hudLives = document.getElementById('hud-lives');
       this.comboWrap = document.getElementById('combo-wrap');
@@ -67,6 +68,8 @@
       this.garageCash = document.getElementById('garage-cash');
       this.garageBadgesCount = document.getElementById('garage-badges-count');
       this.garageCarsGrid = document.getElementById('garage-cars-grid');
+      this.perfUpgradesGrid = document.getElementById('perf-upgrades-grid');
+      this.perfCarSummary = document.getElementById('perf-car-summary');
       this.modPaintList = document.getElementById('mod-paint-list');
       this.modLedList = document.getElementById('mod-led-list');
       this.modTesbihList = document.getElementById('mod-tesbih-list');
@@ -84,7 +87,7 @@
       this.badgePopName = document.getElementById('badge-pop-name');
       this.badgePopSub = document.getElementById('badge-pop-sub');
       this._badgeTid = null;
-      this._garageActiveTab = 'cars';
+      this._garageActiveTab = 'mods';
 
       this.pauseScore = document.getElementById('pause-score');
       this.pauseDist = document.getElementById('pause-dist');
@@ -130,7 +133,7 @@
       this._rageTid = null;
 
       this._last = {
-        score: -1, high: -1, cash: -1, dist: '', level: -1, hp: -99, mode: '',
+        score: -1, high: -1, cash: -1, dist: '', vibeMult: '', level: -1, hp: -99, mode: '',
         combo: -1, comboPct: -1, speed: -1, gear: '', rpmPct: -1, redline: false,
         nitroPct: -1, nitroActive: false, wwOn: false, wwDist: -1, wwMult: '',
         policeOn: false, policePct: -1, missionKey: '', missionPct: -1
@@ -314,9 +317,9 @@
       const openBadgesBtn = document.getElementById('open-badges-btn');
       const goGarageBtn = document.getElementById('go-garage-btn');
       const garageCloseBtn = document.getElementById('garage-close-btn');
-      if (openGarageBtn) openGarageBtn.addEventListener('click', () => { if (cb.onOpenGarage) cb.onOpenGarage('cars'); });
+      if (openGarageBtn) openGarageBtn.addEventListener('click', () => { if (cb.onOpenGarage) cb.onOpenGarage('mods'); });
       if (openBadgesBtn) openBadgesBtn.addEventListener('click', () => { if (cb.onOpenGarage) cb.onOpenGarage('badges'); });
-      if (goGarageBtn) goGarageBtn.addEventListener('click', () => { if (cb.onOpenGarage) cb.onOpenGarage('cars'); });
+      if (goGarageBtn) goGarageBtn.addEventListener('click', () => { if (cb.onOpenGarage) cb.onOpenGarage('mods'); });
       if (garageCloseBtn) garageCloseBtn.addEventListener('click', () => this.closeGarage());
       if (this.garageModal) {
         this.garageModal.addEventListener('click', e => {
@@ -868,10 +871,10 @@
       }
     }
 
-    openGarage(store, tab = 'cars') {
+    openGarage(store, tab = 'mods') {
       if (!this.garageModal) return;
       this.renderGarage(store);
-      this.switchGarageTab(tab || 'cars');
+      this.switchGarageTab(tab || 'mods');
       this.garageModal.classList.remove('hidden');
     }
 
@@ -896,6 +899,92 @@
       const hiScore = Math.floor(store.get('highScore') || 0);
       const ownedCars = store.get('ownedCars') || ['egea'];
       const curCar = store.get('carModel') || 'egea';
+      const activeCar = (CFG.PLAYER_CARS || []).find(c => c.id === curCar) || (CFG.PLAYER_CARS && CFG.PLAYER_CARS[0]);
+
+      // 0. 3-Tier Performance Upgrades (Hızlanma & Son Hız)
+      if (this.perfCarSummary && activeCar) {
+        this.perfCarSummary.textContent = `${activeCar.name} • Aktif Araç`;
+      }
+      if (this.perfUpgradesGrid && CFG.PERF_UPGRADES) {
+        this.perfUpgradesGrid.textContent = '';
+        const baseTop = Math.round((CFG.GEARS[6] ? CFG.GEARS[6].max : 235) * (activeCar ? activeCar.speedMult : 1));
+        const baseAcc = activeCar ? activeCar.accelMult : 1;
+
+        ['accel', 'topSpeed'].forEach(catKey => {
+          const cat = CFG.PERF_UPGRADES[catKey];
+          if (!cat || !Array.isArray(cat.tiers)) return;
+          const lvl = Math.max(0, Math.min(3, Math.floor(Number(store.get(cat.storageKey)) || 0)));
+          const curTier = cat.tiers[lvl] || cat.tiers[0];
+          const nextTier = lvl < 3 ? cat.tiers[lvl + 1] : null;
+          const isMax = !nextTier;
+
+          const fmtVal = (tier) => {
+            if (catKey === 'topSpeed') {
+              return `${Math.round(baseTop * tier.mult)} km/h`;
+            }
+            return `%${Math.round(baseAcc * tier.mult * 100)} İvme`;
+          };
+
+          const card = document.createElement('div');
+          card.className = 'perf-card' + (isMax ? ' maxed' : '');
+
+          const top = document.createElement('div');
+          top.className = 'perf-card-top';
+          const title = document.createElement('div');
+          title.className = 'perf-card-title';
+          title.textContent = `${cat.icon} ${cat.title}`;
+          const tag = document.createElement('span');
+          tag.className = 'perf-level-tag';
+          tag.textContent = isMax ? 'KADEME 3/3 • MAKS' : (lvl === 0 ? 'STOK 0/3' : `KADEME ${lvl}/3`);
+          top.appendChild(title);
+          top.appendChild(tag);
+
+          const tierName = document.createElement('div');
+          tierName.className = 'perf-tier-name';
+          tierName.textContent = isMax
+            ? `Takılı: ${curTier.name}`
+            : `Mevcut: ${curTier.name} → Sonraki: ${nextTier.name}`;
+
+          const segBar = document.createElement('div');
+          segBar.className = 'perf-seg-bar';
+          for (let s = 1; s <= 3; s++) {
+            const seg = document.createElement('div');
+            seg.className = 'perf-seg' + (lvl >= s ? ' filled' : '');
+            segBar.appendChild(seg);
+          }
+
+          const preview = document.createElement('div');
+          preview.className = 'perf-preview-row';
+          const curSpan = document.createElement('span');
+          curSpan.textContent = `Mevcut: ${fmtVal(curTier)}`;
+          const nextSpan = document.createElement('span');
+          nextSpan.className = 'perf-preview-next';
+          nextSpan.textContent = isMax ? '✓ MAKSİMUM' : `→ ${fmtVal(nextTier)}`;
+          preview.appendChild(curSpan);
+          preview.appendChild(nextSpan);
+
+          const btn = document.createElement('button');
+          btn.className = 'perf-upgrade-btn' + (isMax ? ' maxed' : '');
+          if (isMax) {
+            btn.textContent = '✓ MAKS';
+            btn.disabled = true;
+          } else {
+            const canAfford = cash >= nextTier.cost;
+            btn.textContent = `⬆️ Kademe ${lvl + 1} Yükselt — ${nextTier.cost.toLocaleString('tr-TR')} ₺`;
+            btn.disabled = !canAfford;
+            btn.addEventListener('click', () => {
+              if (cb.onBuyPerfUpgrade) cb.onBuyPerfUpgrade(catKey);
+            });
+          }
+
+          card.appendChild(top);
+          card.appendChild(tierName);
+          card.appendChild(segBar);
+          card.appendChild(preview);
+          card.appendChild(btn);
+          this.perfUpgradesGrid.appendChild(card);
+        });
+      }
 
       // 1. Cars Grid
       if (this.garageCarsGrid) {
@@ -1089,6 +1178,19 @@
       if (this._last.dist !== distStr) {
         this._last.dist = distStr;
         this.hudDist.textContent = distStr;
+      }
+      if (this.hudVibeMult) {
+        const vb = Number(run.vibeMultBonus || 0);
+        const vbKey = vb > 0.005 ? `+${vb.toFixed(1)}x` : '';
+        if (this._last.vibeMult !== vbKey) {
+          this._last.vibeMult = vbKey;
+          if (vbKey) {
+            this.hudVibeMult.textContent = `⚡ ${vbKey}`;
+            this.hudVibeMult.classList.remove('hidden');
+          } else {
+            this.hudVibeMult.classList.add('hidden');
+          }
+        }
       }
       if (this._last.level !== run.difficulty) {
         this._last.level = run.difficulty;
