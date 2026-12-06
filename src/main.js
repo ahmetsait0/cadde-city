@@ -673,7 +673,7 @@
     function showTapeOnScreen() { if (spotify) spotify.setOnScreen(false); }
     function updateSpotifyScreen() {
       if (!spotify) return;
-      const inCar = (gameState === 'playing' || gameState === 'paused') && camViewMode !== 'chase' &&
+      const inCar = (gameState === 'playing' || gameState === 'paused' || gameState === 'perk') && camViewMode !== 'chase' &&
         playerCar.cockpitRoot && playerCar.cockpitRoot.visible;
       spotify.updateScreen(camera, playerCar.radioScreen, inCar);
     }
@@ -1128,6 +1128,7 @@
 
       run.score = 0;
       run.hp = CFG.MAX_HP;
+      perks.reset();
       run.combo = 0;
       run.comboTimer = 0;
       run.maxCombo = 1;
@@ -1544,6 +1545,35 @@
         if (down && (k === 'a' || k === 'd' || k === 's')) cancelEmoteToWheel();
       }
     });
+
+    // Run perks: every CFG.PERK_INTERVAL_KM the game pauses and offers 3 perks (src/perks.js)
+    const perks = new CC.PerkSystem({
+      cfg: CFG,
+      onOpen: () => {
+        gameState = 'perk';
+        keys.w = keys.s = keys.a = keys.d = keys.nitro = false;
+        releaseCarHorn();
+        audio.setPaused(true);
+        try { if (!htmlAudio.paused) htmlAudio.pause(); } catch (e) {}
+        audio.playRewardChime(true);
+      },
+      onClose: (p) => {
+        if (p.id === 'tamir' && run.mode === 'overtake') run.hp = Math.min(CFG.MAX_HP, run.hp + 1);
+        gameState = 'playing';
+        audio.resume();
+        audio.setPaused(false);
+        const tr = currentTrack();
+        if (tapeState.inserted && tapeState.playing && tr && tr.type === 'mp3') {
+          try { htmlAudio.play().catch(() => {}); } catch (e) {}
+        }
+        ui.showToast(`${p.icon} ${p.name} alındı!`, 1800);
+      }
+    });
+    // Bereketli Yol perk: scale every cash reward earned during a run
+    {
+      const baseAddCash = store.addCash.bind(store);
+      store.addCash = (amount) => baseAddCash(Math.round(amount * (gameState === 'menu' ? 1 : perks.mod.cashMult)));
+    }
 
     // Spotify playlist player in the Araç drawer; it and the cassette deck never play over each other
     spotify = CC.SpotifyPlayer ? new CC.SpotifyPlayer({
@@ -2091,10 +2121,10 @@
             speakGf(CFG.GF_NITRO_REACT, 2300, false, false);
           }
         }
-        car.nitro = Math.max(0, car.nitro - CFG.NITRO_DRAIN_PER_SEC * dt);
+        car.nitro = Math.max(0, car.nitro - CFG.NITRO_DRAIN_PER_SEC * perks.mod.nitroDrainMult * dt);
       } else {
         const fastBonus = car.speed > 110 ? 1.8 : 0.7;
-        car.nitro = Math.min(CFG.NITRO_MAX, car.nitro + CFG.NITRO_PASSIVE_REGEN * fastBonus * dt);
+        car.nitro = Math.min(CFG.NITRO_MAX, car.nitro + CFG.NITRO_PASSIVE_REGEN * fastBonus * perks.mod.nitroGainMult * dt);
       }
       car.wasNitroActive = car.nitroActive;
 
@@ -2107,9 +2137,9 @@
       if (car.shiftClutch > 0) car.shiftClutch = Math.max(0, car.shiftClutch - dt);
 
       const perfUp = getPerfUpgradeMultipliers();
-      const cSpdMult = (activeCarDef ? activeCarDef.speedMult : 1.0) * perfUp.speedMult;
-      const cAccMult = (activeCarDef ? activeCarDef.accelMult : 1.0) * perfUp.accelMult;
-      const cNitMult = (activeCarDef ? activeCarDef.nitroMult : 1.0) * perfUp.speedMult;
+      const cSpdMult = (activeCarDef ? activeCarDef.speedMult : 1.0) * perfUp.speedMult * perks.mod.speedMult;
+      const cAccMult = (activeCarDef ? activeCarDef.accelMult : 1.0) * perfUp.accelMult * perks.mod.accelMult;
+      const cNitMult = (activeCarDef ? activeCarDef.nitroMult : 1.0) * perfUp.speedMult * perks.mod.speedMult;
       const cStrMult = activeCarDef ? activeCarDef.steerMult : 1.0;
       const brakeDecel = CFG.BRAKE_DECEL || 88;
       const isBraking = !!(keys.s && !keys.w && !car.nitroActive && car.speed > 1.5);
@@ -2208,6 +2238,7 @@
         car.odo += kmStep;
         car.trip += kmStep;
         if (car.speed > run.maxSpeed) run.maxSpeed = car.speed;
+        if (perks.check(car.trip, { mode: run.mode, hp: run.hp, maxHp: CFG.MAX_HP })) return;
 
         // Wrong-Way Risk Multiplier (driving fast in oncoming left lanes x < -0.55)
         if (car.x < -0.55 && car.speed > 65) {
@@ -2262,7 +2293,7 @@
       // EDS Speed Radar Detection & Police Chase Trigger
       if (worldEvents && worldEvents.edsPassed) {
         const spdInt = Math.round(Math.abs(car.speed));
-        const limit = CFG.EDS_SPEED_LIMIT || 115;
+        const limit = (CFG.EDS_SPEED_LIMIT || 115) + perks.mod.radarBonus;
         if (spdInt > limit) {
           worldEvents.edsPassed.flashTimer = 0.28;
           fx.triggerRadarFlash();
@@ -2281,18 +2312,21 @@
       // Police Chase Update (Escape reward vs Caught fine)
       const polRes = traffic.updatePolice(dt, nowSec, car, true);
       if (polRes.escaped) {
-        run.score += 1800;
-        store.addCash(380);
+        const polReward = Math.round(1800 * perks.mod.policeRewardMult);
+        const polCash = Math.round(380 * perks.mod.policeRewardMult);
+        run.score += polReward;
+        store.addCash(polCash);
         store.set('totalPoliceEscapes', (store.get('totalPoliceEscapes') || 0) + 1);
         audio.playRewardChime(false);
-        fx.spawnNearMissPopup('+1800', '🚨 POLİS ATLATILDI! • +380 ₺', 0, true);
-        ui.showToast('🚨 Trafik Polisini atlattın! +1.800 Puan, +380 ₺', 2800);
+        fx.spawnNearMissPopup('+' + polReward, `🚨 POLİS ATLATILDI! • +${Math.round(polCash * perks.mod.cashMult)} ₺`, 0, true);
+        ui.showToast(`🚨 Trafik Polisini atlattın! +${polReward.toLocaleString('tr-TR')} Puan, +${Math.round(polCash * perks.mod.cashMult)} ₺`, 2800);
         speakGf(CFG.GF_POLICE_ESCAPE, 2500, false, true);
         advanceMission('police_escape', 1);
         checkUnlockBadge('polis_atlatan');
       } else if (polRes.caught) {
-        store.spendCash(150);
-        ui.showToast('🚨 Trafik Polisi yakaladı! Hız cezası: -150 ₺', 2800);
+        const fine = Math.round(150 * perks.mod.policeFineMult);
+        store.spendCash(fine);
+        ui.showToast(`🚨 Trafik Polisi yakaladı! Hız cezası: -${fine} ₺`, 2800);
       }
 
       // Near-Misses
@@ -2300,7 +2334,7 @@
         const nm = tEvents.nearMisses[i];
         run.nearMisses++;
         run.combo = Math.min(CFG.MAX_COMBO, run.combo + 1);
-        run.comboTimer = CFG.COMBO_TIMEOUT;
+        run.comboTimer = CFG.COMBO_TIMEOUT * perks.mod.comboMult;
         if (run.combo > run.maxCombo) run.maxCombo = run.combo;
         advanceMission('near_miss', 1);
         if (run.combo >= 5) checkUnlockBadge('jilet_makasci');
@@ -2312,10 +2346,10 @@
         if (nm.isOncoming) basePts += 110;
         if (nm.isTruck) basePts += 90;
         const effectiveCombo = run.combo + (run.vibeMultBonus || 0);
-        const gained = Math.round(basePts * effectiveCombo);
+        const gained = Math.round(basePts * effectiveCombo * perks.mod.nearMissMult);
         run.score += gained;
 
-        const nitroGain = nm.isUltra ? CFG.NITRO_ULTRA_MISS_GAIN : CFG.NITRO_NEAR_MISS_GAIN;
+        const nitroGain = Math.round((nm.isUltra ? CFG.NITRO_ULTRA_MISS_GAIN : CFG.NITRO_NEAR_MISS_GAIN) * perks.mod.nitroGainMult);
         car.nitro = Math.min(CFG.NITRO_MAX, car.nitro + nitroGain);
         audio.playNearMiss(run.combo, nm.isUltra, nm.isOncoming);
 
@@ -2335,13 +2369,19 @@
         car.speed *= col.isHeadOn ? 0.28 : 0.46;
         car.shake = 1.0;
         car.hitFlash = 1.0;
-        car.invulnTimer = CFG.INVULN_DURATION;
+        car.invulnTimer = CFG.INVULN_DURATION * perks.mod.invulnMult;
         tesbihPhys.angVel += col.pushDir * 12;
 
-        run.combo = 0;
-        run.comboTimer = 0;
-        if (run.vibeMultBonus > 0) {
-          run.vibeMultBonus = Math.round(run.vibeMultBonus * 0.5 * 100) / 100;
+        // Darbe Kalkanı perk absorbs the hit: no combo or life loss
+        const shielded = perks.consumeShield();
+        if (shielded) {
+          fx.spawnNearMissPopup('🛡️ KALKAN!', 'Darbe Kalkanı kazayı emdi', 0, true);
+        } else {
+          run.combo = 0;
+          run.comboTimer = 0;
+          if (run.vibeMultBonus > 0) {
+            run.vibeMultBonus = Math.round(run.vibeMultBonus * 0.5 * 100) / 100;
+          }
         }
 
         audio.playCrash(col.isHeadOn ? 1.0 : 0.85);
@@ -2350,7 +2390,7 @@
         gfState.shockTimer = 1.4;
         speakGf(col.isHeadOn ? CFG.GF_CRASH_HEADON_LINES : CFG.GF_CRASH_LINES, 2300, false, true);
 
-        if (run.mode === 'overtake') {
+        if (run.mode === 'overtake' && !shielded) {
           const dmg = (col.isHeadOn && col.relSpeed > 155) ? 2 : 1;
           run.hp = Math.max(0, run.hp - dmg);
           if (run.hp <= 0) triggerGameOver();
@@ -2535,6 +2575,7 @@
       const upgradedTopKmh = (CFG.GEARS[6] ? CFG.GEARS[6].max : 235) * cSpdMult;
       audio.updateEngine(car.rpm, Math.abs(car.speed), car.throttle, car.gear, acState.level, car.nitroActive, screech, upgradedTopKmh);
       audio.updatePoliceSiren(polState.active, polState.proximity, nowSec);
+      perks.renderHud(car.trip);
       ui.updateHud(run, car, store.get('highScore'), {
         cash: store.get('cash'),
         wrongWay: wrongWayState,
