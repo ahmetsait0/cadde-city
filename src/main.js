@@ -178,6 +178,8 @@
     const world = new CC.CityWorld(scene, texFactory);
     const playerCar = new CC.PlayerCar(scene, texFactory);
     const traffic = new CC.TrafficManager(scene, texFactory);
+    const intro = CC.IntroScene ? new CC.IntroScene(scene, playerCar) : null;
+    const introBlend = { fromPos: new THREE.Vector3(), fromQuat: new THREE.Quaternion(), active: false };
     const pickups = new CC.RoadPickups(scene);
     const roadFx = { boostTimer: 0, slowTimer: 0 };
     const fx = new CC.FxOverlay(fxCanvas);
@@ -1370,8 +1372,36 @@
       audio.setPaused(false);
 
       resetRunState();
-      gameState = 'playing';
       pausedByPortrait = false;
+
+      // Opening cutscene: the driver leaves T.C. Aksaray Valiliği and gets into the car parked at the curb
+      if (intro) {
+        gameState = 'intro';
+        car.x = CFG.LANES[CFG.LANES.length - 1];
+        car.speed = 0;
+        car.prevSpeed = 0;
+        chaseCam.x = car.x;
+        ui.setScreenState('intro');
+        document.body.classList.add('intro-active');
+        playerCar.setViewMode('chase');
+        introBlend.active = false;
+        introBlend.switched = false;
+        intro.start(car.x, () => {
+          // Character is seated: switch the car back to the chosen view and blend the camera into it
+          intro.getPose(introBlend.fromPos, introBlend.fromQuat, camera);
+          introBlend.active = true;
+        }, () => {
+          introBlend.active = false;
+          beginDriving(nickCheck.value);
+        });
+        return;
+      }
+      beginDriving(nickCheck.value);
+    }
+
+    function beginDriving(nick) {
+      gameState = 'playing';
+      document.body.classList.remove('intro-active');
       ui.setScreenState('playing');
       ui.updateHud(run, car, store.get('highScore'), {
         cash: store.get('cash'),
@@ -1392,9 +1422,9 @@
 
       const modeLabel = run.mode === 'overtake'
         ? (isMobileDevice
-            ? `🏁 İyi sürüşler ${nickCheck.value}! Aksaray caddesi senin!`
-            : `🏁 İyi sürüşler ${nickCheck.value}! Selektör [F], Sigara [X], Monster [V], İltifat [L]!`)
-        : `🌆 Hoş geldin ${nickCheck.value} — Aksaray Serbest Cadde!`;
+            ? `🏁 İyi sürüşler ${nick}! Aksaray caddesi senin!`
+            : `🏁 İyi sürüşler ${nick}! Selektör [F], Sigara [X], Monster [V], İltifat [L]!`)
+        : `🌆 Hoş geldin ${nick} — Aksaray Serbest Cadde!`;
       ui.showToast(modeLabel, 2600);
 
       scheduleSafe(() => {
@@ -1435,7 +1465,9 @@
 
     function restartGame() {
       if (gameState === 'menu') { startGame(); return; }
+      if (gameState === 'intro') return;
       persistBestProgress();
+      if (intro) intro.hide();
       audio.init();
       audio.resume();
       audio.setPaused(false);
@@ -1461,6 +1493,9 @@
       persistBestProgress();
       clearScheduled();
       releaseCarHorn();
+      if (intro) intro.hide();
+      document.body.classList.remove('intro-active');
+      playerCar.setViewMode(camViewMode);
       gameState = 'menu';
       audio.setPaused(true);
       if (spotify) spotify.pause();
@@ -2045,6 +2080,11 @@
         e.preventDefault();
       }
 
+      if (gameState === 'intro') {
+        if ((code === 'Enter' || code === 'Space' || code === 'Escape') && !e.repeat && intro) intro.skip();
+        return;
+      }
+
       if ((code === 'Escape' || code === 'KeyP') && !e.repeat) {
         if (code === 'Escape' && ui.garageModal && !ui.garageModal.classList.contains('hidden')) {
           ui.closeGarage();
@@ -2439,6 +2479,7 @@
       run.difficulty = M.clamp(1 + Math.floor(car.trip / 0.55 + run.score / 1800), 1, 10);
 
       const worldEvents = world.update(dt, nowSec, car.x, moveZ, audio, true);
+      if (intro) intro.scroll(moveZ);
       const tEvents = traffic.update(dt, nowSec, car, run.difficulty, true);
 
       const pickupHit = pickups.update(dt, nowSec, car.x, Math.max(0, moveZ), traffic.pool);
@@ -2889,6 +2930,25 @@
       updateCamera(dt, nowSec);
     }
 
+    function updateIntro(dt, nowSec) {
+      car.speed = 0;
+      world.update(dt, nowSec, car.x, 0, null, false);
+      playerCar.updateAnimations(dt, nowSec, {
+        car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, drinkState, complimentState, audio, lookYaw: lookState.yaw
+      });
+      const w = intro.update(dt, nowSec, camera, audio);
+      if (w >= 0 && introBlend.active) {
+        // Hold the last cutscene shot until the screen is black, then cut to the gameplay camera
+        if (w < 0.5) {
+          camera.position.copy(introBlend.fromPos);
+          camera.quaternion.copy(introBlend.fromQuat);
+        } else {
+          if (!introBlend.switched) { introBlend.switched = true; playerCar.setViewMode(camViewMode); }
+          updateCamera(dt, nowSec);
+        }
+      }
+    }
+
     // ==================== 9. MAIN REQUESTANIMATIONFRAME LOOP ====================
     let lastTime = performance.now();
     function animate(now) {
@@ -2913,6 +2973,8 @@
           return;
         }
         updatePlayingPhysics(dt, nowSec);
+      } else if (gameState === 'intro') {
+        updateIntro(dt, nowSec);
       } else if (gameState === 'menu') {
         updateMenuBackdrop(dt, nowSec);
       } else if (gameState === 'gameover') {

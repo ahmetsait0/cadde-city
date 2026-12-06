@@ -3489,3 +3489,70 @@ body.is-mobile-device .perf-stock-banner {
     gap: 7px;
   }
 }
+
+/* ==================== OPENING CUTSCENE (Aksaray Valiliği) ==================== */
+body.intro-active #game-hud,
+body.intro-active #gf-bubble,
+body.intro-active #rage-bubble { display: none !important; }
+#intro-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+#intro-overlay.hidden { display: none; }
+#intro-overlay .intro-bar,
+#intro-overlay .intro-caption,
+#intro-overlay .intro-skip { transition: opacity 0.4s ease; }
+#intro-overlay.out .intro-bar,
+#intro-overlay.out .intro-caption,
+#intro-overlay.out .intro-skip { opacity: 0; }
+.intro-fade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+}
+.intro-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 9vh;
+  background: #000;
+  animation: introBarIn 0.6s ease both;
+}
+.intro-bar.top { top: 0; }
+.intro-bar.bottom { bottom: 0; }
+@keyframes introBarIn { from { height: 0; } }
+.intro-caption {
+  position: absolute;
+  left: 4vw;
+  bottom: calc(9vh + 18px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px 10px 12px;
+  border-left: 4px solid #e30a17;
+  background: linear-gradient(90deg, rgba(8, 12, 22, 0.82), rgba(8, 12, 22, 0));
+  color: #fff;
+  animation: introCaptionIn 0.9s 0.5s ease both;
+}
+.intro-caption b { display: block; font-size: 20px; letter-spacing: 0.6px; }
+.intro-caption small { display: block; font-size: 12px; opacity: 0.75; letter-spacing: 1.2px; text-transform: uppercase; }
+.intro-pin { font-size: 24px; }
+@keyframes introCaptionIn { from { opacity: 0; transform: translateX(-24px); } }
+.intro-skip {
+  position: absolute;
+  right: 3vw;
+  bottom: calc(9vh + 18px);
+  pointer-events: auto;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(8, 12, 22, 0.6);
+  color: #fff;
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+}
+.intro-skip:hover { background: rgba(227, 10, 23, 0.75); }

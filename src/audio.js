@@ -649,6 +649,38 @@
       });
     }
 
+    // Car door: soft latch click when opening, a deep body thud when shutting
+    playCarDoor(closing) {
+      if (!this.ready || !this.ctx || this.muted || this.paused) return;
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = closing ? 'lowpass' : 'bandpass';
+      flt.frequency.value = closing ? 420 : 2600;
+      const g = this.ctx.createGain();
+      const dur = closing ? 0.28 : 0.09;
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(closing ? 0.55 : 0.16, now + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      src.connect(flt); flt.connect(g); g.connect(this.master);
+      this._autoClean(src, [src, flt, g]);
+      src.start(now); src.stop(now + dur + 0.02);
+      if (closing) {
+        const o = this.ctx.createOscillator();
+        const og = this.ctx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(95, now);
+        o.frequency.exponentialRampToValueAtTime(48, now + 0.22);
+        og.gain.setValueAtTime(0.001, now);
+        og.gain.linearRampToValueAtTime(0.45, now + 0.01);
+        og.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
+        o.connect(og); og.connect(this.master);
+        this._autoClean(o, [o, og]);
+        o.start(now); o.stop(now + 0.28);
+      }
+    }
+
     // Road slow pad (oil spill): wet skid hiss + falling "wah" tone
     playSlowPad() {
       if (!this.ready || !this.ctx || this.muted || this.paused) return;
