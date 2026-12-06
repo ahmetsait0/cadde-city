@@ -847,6 +847,46 @@
         {
           title: 'ABİLERE SELAM', artist: 'DJ JANTİ', sub: 'ÇATIŞMAYA DEVAM • 1 DK',
           type: 'mp3', url: 'assets/music/abilere-selam.mp3', pos: 0, color: '#a855f7', color2: '#ec4899'
+        },
+        {
+          title: 'CENNETTEN ÇİÇEK', artist: 'CADDE CLUB REMIX', sub: 'GECE SÜRÜŞ MIX • 1 DK',
+          type: 'mp3', url: 'assets/music/cennetten-cicek.mp3', pos: 0, color: '#f43f5e', color2: '#9f1239'
+        },
+        {
+          title: 'YOLU UZUN BU AŞKIN', artist: 'DEEP CLUB REMIX', sub: 'SADECE ALIŞTIM • 1 DK',
+          type: 'mp3', url: 'assets/music/yolu-uzun-bu-askin.mp3', pos: 0, color: '#3b82f6', color2: '#1e3a8a'
+        },
+        {
+          title: 'EZER GEÇERİM', artist: 'CADDE CLUB REMIX', sub: 'BEN SENİN YERİNDE OLSAM • 1 DK',
+          type: 'mp3', url: 'assets/music/ezer-gecerim.mp3', pos: 0, color: '#f97316', color2: '#9a3412'
+        },
+        {
+          title: 'GİTME BABA', artist: 'CADDE REMIX', sub: 'KADER HEP KADER • 1 DK',
+          type: 'mp3', url: 'assets/music/gitme-baba.mp3', pos: 0, color: '#8b5cf6', color2: '#4c1d95'
+        },
+        {
+          title: 'ÇİNGENEM', artist: 'ORIENTAL CLUB REMIX', sub: 'KARA GÖZLÜ • 1 DK',
+          type: 'mp3', url: 'assets/music/cingenem.mp3', pos: 0, color: '#eab308', color2: '#a16207'
+        },
+        {
+          title: 'YAR YAR', artist: 'ANADOLU CLUB REMIX', sub: 'EDALINA MOLANA • 1 DK',
+          type: 'mp3', url: 'assets/music/yar-yar.mp3', pos: 0, color: '#22c55e', color2: '#15803d'
+        },
+        {
+          title: 'DÜNYADAN UZAK', artist: 'DEEP CLUB REMIX', sub: 'DERYAYA YAKIN • 1 DK',
+          type: 'mp3', url: 'assets/music/dunyadan-uzak.mp3', pos: 0, color: '#0ea5e9', color2: '#0369a1'
+        },
+        {
+          title: 'YAK GEL', artist: 'CADDE CLUB REMIX', sub: 'VAKTİMİZ DARALDI • 1 DK',
+          type: 'mp3', url: 'assets/music/yak-gel.mp3', pos: 0, color: '#e11d48', color2: '#881337'
+        },
+        {
+          title: 'YANA YANA (TUTTUR)', artist: 'CLUB REMIX', sub: 'GİTMEM SENDEN • 1 DK',
+          type: 'mp3', url: 'assets/music/yana-yana-tuttur.mp3', pos: 0, color: '#d946ef', color2: '#86198f'
+        },
+        {
+          title: 'BONCUK BONCUK', artist: 'DEEP CLUB REMIX', sub: 'AKLIMI ALDIN SEN • 1 DK',
+          type: 'mp3', url: 'assets/music/boncuk-boncuk.mp3', pos: 0, color: '#14b8a6', color2: '#115e59'
         }
       ]
     };
