@@ -2510,110 +2510,116 @@
       eg.add(this.extBodyTilt);
       const bt = this.extBodyTilt;
 
+      // Procedural fallback chassis group (visible while GLB loads or offline, hidden once Fiat Tipo Sedan GLB loads!)
+      this.extProceduralBody = new THREE.Group();
+      bt.add(this.extProceduralBody);
+      const pb = this.extProceduralBody;
+
       const paintMat = new THREE.MeshStandardMaterial({ color: 0xb01418, metalness: 0.62, roughness: 0.24, envMapIntensity: 0.72 });
       this.extPaintMat = paintMat;
       const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x0b0e14, roughness: 0.68, metalness: 0.22, envMapIntensity: 0.35 });
       const glassMat = new THREE.MeshStandardMaterial({ color: 0x060b14, metalness: 0.88, roughness: 0.08, envMapIntensity: 0.65 });
       const diffuserMat = new THREE.MeshStandardMaterial({ color: 0x0f141e, roughness: 0.75, metalness: 0.2, envMapIntensity: 0.25 });
 
-      // Lower chassis, sculpted wheel-arch shoulders & rear diffuser
+      // Lower chassis, sculpted wheel-arch shoulders & rear diffuser (fallback)
       const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.50, 4.38), paintMat);
       lowerBody.position.set(0, 0.56, 0);
-      bt.add(lowerBody);
+      pb.add(lowerBody);
 
       const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(1.90, 0.22, 0.28), diffuserMat);
       rearBumper.position.set(0, 0.32, 2.08);
-      bt.add(rearBumper);
+      pb.add(rearBumper);
 
       const lowerSkirt = new THREE.Mesh(new THREE.BoxGeometry(1.90, 0.14, 4.40), darkTrimMat);
       lowerSkirt.position.set(0, 0.28, 0);
-      bt.add(lowerSkirt);
+      pb.add(lowerSkirt);
 
       // Sculpted hood & trunk deck
       const hood = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.10, 1.38), paintMat);
       hood.position.set(0, 0.83, -1.42);
       hood.rotation.x = 0.06;
-      bt.add(hood);
+      pb.add(hood);
 
       const trunk = new THREE.Mesh(new THREE.BoxGeometry(1.80, 0.13, 0.96), paintMat);
       trunk.position.set(0, 0.85, 1.66);
-      bt.add(trunk);
+      pb.add(trunk);
 
       // Sport trunk lip spoiler
       const spoiler = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.05, 0.13), this.pianoBlackMat);
       spoiler.position.set(0, 0.935, 2.09);
       spoiler.rotation.x = -0.15;
-      bt.add(spoiler);
+      pb.add(spoiler);
       this.extSpoiler = spoiler;
 
-      // Sleek Flush Greenhouse + Tapered Roof + Integrated Rear Glass & C-Pillars (no awkward step!)
+      // Sleek Flush Greenhouse + Tapered Roof + Integrated Rear Glass & C-Pillars
       const greenhouse = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.44, 1.88), glassMat);
       greenhouse.position.set(0, 1.07, 0.04);
-      bt.add(greenhouse);
+      pb.add(greenhouse);
 
       const roof = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.07, 1.66), paintMat);
       roof.position.set(0, 1.31, 0.04);
-      bt.add(roof);
+      pb.add(roof);
 
-      // Flush sloped rear fastback window + painted C-pillars framing it
       const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.05, 0.72), glassMat);
       rearGlass.position.set(0, 1.09, 1.12);
       rearGlass.rotation.x = -0.62;
-      bt.add(rearGlass);
+      pb.add(rearGlass);
       [-0.72, 0.72].forEach(px => {
         const cPillar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.07, 0.78), paintMat);
         cPillar.position.set(px, 1.09, 1.12);
         cPillar.rotation.x = -0.62;
-        bt.add(cPillar);
+        pb.add(cPillar);
         const aPillar = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.78), paintMat);
         aPillar.position.set(px, 1.08, -0.96);
         aPillar.rotation.x = 0.62;
-        bt.add(aPillar);
+        pb.add(aPillar);
       });
       const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.05, 0.76), glassMat);
       windshield.position.set(0, 1.08, -0.96);
       windshield.rotation.x = 0.62;
-      bt.add(windshield);
+      pb.add(windshield);
 
       // Side mirrors
       [-1.02, 1.02].forEach(sx => {
         const sm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.10, 0.14), paintMat);
         sm.position.set(sx, 0.94, -0.64);
-        bt.add(sm);
+        pb.add(sm);
       });
 
       // Front grille + Fiat badge
       const grille = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.24, 0.06), darkTrimMat);
       grille.position.set(0, 0.55, -2.19);
-      bt.add(grille);
+      pb.add(grille);
       const badgeGeo = new THREE.CircleGeometry(0.08, 20);
       const badgeMat = new THREE.MeshBasicMaterial({ map: tf.makeFiatLogoTexture(), transparent: true });
       const frontBadge = new THREE.Mesh(badgeGeo, badgeMat);
       frontBadge.position.set(0, 0.58, -2.225);
       frontBadge.rotation.y = Math.PI;
-      bt.add(frontBadge);
+      pb.add(frontBadge);
       const rearBadge = new THREE.Mesh(badgeGeo, badgeMat);
       rearBadge.position.set(0, 0.78, 2.205);
-      bt.add(rearBadge);
+      pb.add(rearBadge);
 
-      // Turkish license plates (customizable 68 AKS 068)
+      // Turkish license plates (customizable 68 AKS 068 — kept on bt so GLB exterior shares them live!)
       const plateMat = new THREE.MeshBasicMaterial({ map: tf.getLicensePlateTexture('68 AKS 068') });
       this.extPlateMat = plateMat;
       const plateGeo = new THREE.PlaneGeometry(0.56, 0.13);
       const rearPlate = new THREE.Mesh(plateGeo, plateMat);
       rearPlate.position.set(0, 0.48, 2.228);
       bt.add(rearPlate);
+      this.extRearPlate = rearPlate;
       const frontPlate = new THREE.Mesh(plateGeo, plateMat);
       frontPlate.position.set(0, 0.36, -2.228);
       frontPlate.rotation.y = Math.PI;
       bt.add(frontPlate);
+      this.extFrontPlate = frontPlate;
 
-      // Headlights (Default warm Halogen yellow; upgrades to crisp ice-white Xenon)
+      // Headlights (Default warm Halogen yellow; upgrades to crisp ice-white LED/Xenon)
       this.extHeadlightMat = new THREE.MeshBasicMaterial({ color: 0xffe184, toneMapped: false });
       [-0.68, 0.68].forEach(hx => {
         const hl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.13, 0.06), this.extHeadlightMat);
         hl.position.set(hx, 0.64, -2.19);
-        bt.add(hl);
+        pb.add(hl);
       });
 
       // Underglow Neon LED Tubes mounted under side skirts, front lip & rear diffuser
@@ -2634,32 +2640,34 @@
       });
       bt.add(this.underglowTubeGroup);
 
-      // Smoked Housing + High-Contrast Glowing Rear LED Taillights + 3rd Brake Bar
+      // Smoked Housing + High-Contrast Glowing Rear LED Taillights + 3rd Brake Bar (fallback)
       this.extTailMat = new THREE.MeshBasicMaterial({ color: 0xff2424, toneMapped: false });
       this.extCenterBrakeMat = new THREE.MeshBasicMaterial({ color: 0x3b0a0a, toneMapped: false });
       [-0.66, 0.66].forEach(tx => {
         const housing = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.19, 0.05), darkTrimMat);
         housing.position.set(tx, 0.72, 2.185);
-        bt.add(housing);
+        pb.add(housing);
         const tl = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.11, 0.06), this.extTailMat);
         tl.position.set(tx, 0.74, 2.20);
-        bt.add(tl);
+        pb.add(tl);
       });
       const thirdBrake = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.036, 0.04), this.extCenterBrakeMat);
       thirdBrake.position.set(0, 1.25, 0.98);
-      bt.add(thirdBrake);
+      pb.add(thirdBrake);
 
-      // Dynamic Rear Turn Signals (left & right amber inside smoked taillight bezel)
+      // Dynamic Rear Turn Signals (kept on bt & aligned to GLB taillight clusters on load)
       this.extSigLeftMat = new THREE.MeshBasicMaterial({ color: 0x451a03, toneMapped: false });
       this.extSigRightMat = new THREE.MeshBasicMaterial({ color: 0x451a03, toneMapped: false });
       const sigL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.055, 0.065), this.extSigLeftMat);
       sigL.position.set(-0.80, 0.66, 2.202);
       bt.add(sigL);
+      this.extSigLeftMesh = sigL;
       const sigR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.055, 0.065), this.extSigRightMat);
       sigR.position.set(0.80, 0.66, 2.202);
       bt.add(sigR);
+      this.extSigRightMesh = sigR;
 
-      // Dual Chrome Exhaust Tips with Realistic Dark Inner Bores + Nitro Flames
+      // Dual Chrome Exhaust Tips (fallback) + Nitro Flames (shared with GLB exterior!)
       this.nitroFlames = [];
       const exhaustGeo = new THREE.CylinderGeometry(0.062, 0.068, 0.22, 16);
       exhaustGeo.rotateX(Math.PI / 2);
@@ -2680,10 +2688,10 @@
       [-0.56, 0.56].forEach(ex => {
         const pipe = new THREE.Mesh(exhaustGeo, this.aluMat);
         pipe.position.set(ex, 0.25, 2.20);
-        bt.add(pipe);
+        pb.add(pipe);
         const bore = new THREE.Mesh(boreGeo, boreMat);
         bore.position.set(ex, 0.25, 2.315);
-        bt.add(bore);
+        pb.add(bore);
 
         const fg = new THREE.Group();
         fg.position.set(ex, 0.25, 2.74);
@@ -2697,12 +2705,20 @@
         this.nitroFlames.push(fg);
       });
 
-      // 4 Detailed Rotating Wheels (front wheels steer!)
+      // 4 Procedural Fallback Rotating Wheels (hidden once Fiat Tipo Sedan GLB wheels mount!)
+      this.extProceduralWheels = new THREE.Group();
+      eg.add(this.extProceduralWheels);
       this.extWheels = [];
       this.extFrontWheelPivots = [];
       const treadMat = new THREE.MeshStandardMaterial({ color: 0x11151d, roughness: 0.92 });
       const rimMat = new THREE.MeshBasicMaterial({ map: tf.getWheelRimTexture('sport') });
       this.extRimMat = rimMat;
+      this.extGlbRimMat = new THREE.MeshStandardMaterial({
+        color: 0xd0d7e2, metalness: 0.78, roughness: 0.22, envMapIntensity: 0.95
+      });
+      this.extGlbTailMats = [];
+      this.extGlbReady = false;
+      this._lastGarageCfg = null;
       this.popBangFlameTimer = 0;
       this._ledRgbMode = false;
       this._carDef = (CFG.PLAYER_CARS && CFG.PLAYER_CARS[0]) || { id: 'egea', clusterName: 'FIAT EGEA', clusterSub: '1.6 MULTIJET' };
@@ -2719,15 +2735,148 @@
         piv.position.set(w.x, 0.35, w.z);
         const mesh = new THREE.Mesh(wheelGeo, [treadMat, rimMat, rimMat]);
         piv.add(mesh);
-        eg.add(piv);
+        this.extProceduralWheels.add(piv);
         this.extWheels.push(mesh);
         if (w.front) this.extFrontWheelPivots.push(piv);
       });
+
+      // Load real 3D Fiat Tipo / Egea Sedan exterior GLB (replaces exterior ONLY; interior cockpit stays 100% untouched!)
+      this._loadExteriorGlb();
+    }
+
+    _loadExteriorGlb() {
+      const canFetchGlb = (typeof THREE !== 'undefined' && typeof THREE.GLTFLoader === 'function') &&
+        (window.location.protocol === 'http:' || window.location.protocol === 'https:');
+      if (!canFetchGlb) return;
+
+      const loader = new THREE.GLTFLoader();
+      loader.load(
+        'assets/models/fiat_tipo_sedan.glb?v=1',
+        (gltf) => {
+          const model = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+          if (!model) return;
+
+          const chassisNode = model.getObjectByName('Chassis') || model;
+          const wheelSpecs = [
+            ['Wheel_FL', true],
+            ['Wheel_FR', true],
+            ['Wheel_RL', false],
+            ['Wheel_RR', false]
+          ];
+          const foundWheels = [];
+          for (let i = 0; i < wheelSpecs.length; i++) {
+            const wObj = model.getObjectByName(wheelSpecs[i][0]);
+            if (wObj) foundWheels.push({ node: wObj, isFront: wheelSpecs[i][1] });
+          }
+
+          // Bind live Garage & Driving materials cleanly onto GLB meshes (Zero-GC at runtime!)
+          this.extGlbTailMats.length = 0;
+          const tailSet = new Set();
+          model.traverse((child) => {
+            if (!child.isMesh || !child.material) return;
+            const mName = (child.material.name || '').toLowerCase();
+            const isWheelChild = !!(child.parent && /^Wheel_/.test(child.parent.name || ''));
+
+            if (mName === 'body') {
+              child.material = this.extPaintMat;
+            } else if (mName === 'white_led') {
+              child.material = this.extHeadlightMat;
+            } else if (mName === 'silver' && isWheelChild) {
+              child.material = this.extGlbRimMat;
+            } else if (mName === 'r_glass') {
+              if (!tailSet.has(child.material)) {
+                tailSet.add(child.material);
+                child.material.emissive = new THREE.Color(0xdc1414);
+                child.material.emissiveIntensity = 0.65;
+                child.material.envMapIntensity = 0.75;
+                this.extGlbTailMats.push(child.material);
+              }
+            } else if (mName === 'd_glass') {
+              child.material.transparent = true;
+              child.material.opacity = 0.90;
+              child.material.envMapIntensity = 0.95;
+            } else if (mName === 'glass') {
+              child.material.transparent = true;
+              child.material.depthWrite = false;
+              child.material.envMapIntensity = 0.90;
+            } else if (child.material.isMeshStandardMaterial) {
+              child.material.envMapIntensity = 0.85;
+            }
+          });
+
+          // Mount sculpted Chassis inside extBodyTilt so roll, squat & dive animate naturally
+          if (chassisNode.parent) chassisNode.parent.remove(chassisNode);
+          this.extBodyTilt.add(chassisNode);
+          this.extGlbChassis = chassisNode;
+
+          // Mount 4 centered GLB wheels with steering & rolling pivots
+          if (foundWheels.length === 4) {
+            this.extGlbWheelsGroup = new THREE.Group();
+            this.exteriorRoot.add(this.extGlbWheelsGroup);
+            this.extWheels = [];
+            this.extFrontWheelPivots = [];
+            for (let i = 0; i < foundWheels.length; i++) {
+              const { node, isFront } = foundWheels[i];
+              const pos = node.position.clone();
+              if (node.parent) node.parent.remove(node);
+              node.position.set(0, 0, 0);
+              const piv = new THREE.Group();
+              piv.position.copy(pos);
+              piv.add(node);
+              this.extGlbWheelsGroup.add(piv);
+              this.extWheels.push(node);
+              if (isFront) this.extFrontWheelPivots.push(piv);
+            }
+          }
+
+          // Align customizable 68 Aksaray plates, turn signals, underglow & nitro exhaust flames flush to Fiat Tipo Sedan
+          if (this.extRearPlate) {
+            this.extRearPlate.position.set(0, 0.868, 2.295);
+            this.extRearPlate.rotation.set(-0.08, 0, 0);
+            this.extRearPlate.scale.set(0.92, 0.88, 1);
+          }
+          if (this.extFrontPlate) {
+            this.extFrontPlate.position.set(0, 0.468, -2.164);
+            this.extFrontPlate.rotation.set(0, Math.PI, 0);
+            this.extFrontPlate.scale.set(0.92, 0.86, 1);
+          }
+          if (this.extSigLeftMesh && this.extSigRightMesh) {
+            this.extSigLeftMesh.position.set(-0.63, 0.895, 2.155);
+            this.extSigRightMesh.position.set(0.63, 0.895, 2.155);
+            this.extSigLeftMesh.scale.set(0.76, 0.70, 0.60);
+            this.extSigRightMesh.scale.set(0.76, 0.70, 0.60);
+            this.extSigLeftMesh.visible = false;
+            this.extSigRightMesh.visible = false;
+          }
+          if (this.nitroFlames && this.nitroFlames.length >= 2) {
+            this.nitroFlames[0].position.set(-0.50, 0.24, 2.68);
+            this.nitroFlames[1].position.set(0.50, 0.24, 2.68);
+          }
+          if (this.underglowTubeGroup) {
+            this.underglowTubeGroup.position.set(0, -0.02, 0.04);
+            this.underglowTubeGroup.scale.set(0.93, 1, 1.02);
+          }
+
+          // Hide procedural exterior fallback cleanly
+          if (this.extProceduralBody) this.extProceduralBody.visible = false;
+          if (this.extProceduralWheels) this.extProceduralWheels.visible = false;
+          this.extGlbReady = true;
+
+          if (this._lastGarageCfg) {
+            this.applyGarageConfig(this._lastGarageCfg);
+          }
+        },
+        undefined,
+        () => {
+          // Graceful fallback: procedural exterior remains visible if GLB cannot be fetched
+        }
+      );
     }
 
     // Apply live Garage customizations (paint, plate, cabin RGB LED, underglow LED, halogen/xenon headlights, tesbih, rims)
     applyGarageConfig(cfg) {
       if (!cfg) return;
+      this._lastGarageCfg = cfg;
       const carDef = (CFG.PLAYER_CARS && CFG.PLAYER_CARS[0]) || { id: 'egea', clusterName: 'FIAT EGEA', clusterSub: '1.6 MULTIJET' };
       this._carDef = carDef;
       if (this.extBodyTilt) {
@@ -2804,10 +2953,29 @@
         this.tesbihBeadMat.emissive.setHex(tesbihDef.emissive || 0x111111);
       }
 
-      // Wheel rim texture
+      // Wheel rim texture (procedural fallback) + real 3D GLB alloy rim finish!
       if (this.extRimMat && cfg.rimStyle) {
         this.extRimMat.map = this.tf.getWheelRimTexture(cfg.rimStyle);
         this.extRimMat.needsUpdate = true;
+      }
+      if (this.extGlbRimMat && cfg.rimStyle) {
+        if (cfg.rimStyle === 'black') {
+          this.extGlbRimMat.color.setHex(0x161b24);
+          this.extGlbRimMat.metalness = 0.35;
+          this.extGlbRimMat.roughness = 0.52;
+        } else if (cfg.rimStyle === 'gold') {
+          this.extGlbRimMat.color.setHex(0xd9a11e);
+          this.extGlbRimMat.metalness = 0.86;
+          this.extGlbRimMat.roughness = 0.22;
+        } else if (cfg.rimStyle === 'chrome') {
+          this.extGlbRimMat.color.setHex(0xf4f7fb);
+          this.extGlbRimMat.metalness = 0.96;
+          this.extGlbRimMat.roughness = 0.08;
+        } else {
+          this.extGlbRimMat.color.setHex(0xd0d7e2);
+          this.extGlbRimMat.metalness = 0.78;
+          this.extGlbRimMat.roughness = 0.22;
+        }
       }
 
       // Custom 68 license plate (front & rear bumper procedural canvas texture)
@@ -3382,8 +3550,9 @@
         this.extBodyTilt.rotation.x = this._extPitch;
         this.extBodyTilt.position.y = Math.sin(nowSec * 36) * Math.min(0.008, Math.abs(car.speed) * 0.00005);
 
-        // Spin wheels & turn front wheels
-        this._wheelSpin -= (car.speed / 3.6) * dt / 0.35;
+        // Spin wheels & turn front wheels (uses exact 0.324m tire radius for GLB Fiat Tipo Sedan)
+        const wheelRad = this.extGlbReady ? 0.324 : 0.35;
+        this._wheelSpin -= (car.speed / 3.6) * dt / wheelRad;
         for (let i = 0; i < this.extWheels.length; i++) {
           this.extWheels[i].rotation.x = this._wheelSpin;
         }
@@ -3392,10 +3561,16 @@
           this.extFrontWheelPivots[i].rotation.y = frontAngle;
         }
 
-        // Dynamic brake lights
+        // Dynamic brake lights (procedural fallback + real GLB LED taillights)
         const braking = keys.s && car.speed > 2;
         this.extTailMat.color.setHex(braking ? 0xff4545 : 0xdc1e1e);
         this.extCenterBrakeMat.color.setHex(braking ? 0xff3b3b : 0x2a0808);
+        if (this.extGlbTailMats && this.extGlbTailMats.length) {
+          const tailInt = braking ? 2.4 : 0.65;
+          for (let i = 0; i < this.extGlbTailMats.length; i++) {
+            this.extGlbTailMats[i].emissiveIntensity = tailInt;
+          }
+        }
 
         // Turn signals on firm steering
         const blink = Math.floor(nowSec * 6.5) % 2 === 0;
@@ -3403,6 +3578,10 @@
         const rightSig = car.steer > 0.35 && blink;
         this.extSigLeftMat.color.setHex(leftSig ? 0xffa500 : 0x451a03);
         this.extSigRightMat.color.setHex(rightSig ? 0xffa500 : 0x451a03);
+        if (this.extGlbReady && this.extSigLeftMesh && this.extSigRightMesh) {
+          this.extSigLeftMesh.visible = leftSig;
+          this.extSigRightMesh.visible = rightSig;
+        }
 
         // Nitro flames & Pop-Bang exhaust backfire bursts
         if (this.popBangFlameTimer > 0) this.popBangFlameTimer = Math.max(0, this.popBangFlameTimer - dt);
