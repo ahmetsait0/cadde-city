@@ -9,7 +9,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="manifest" href="manifest.json">
   <title>Cadde City — Aksaray Fiat Egea HD 3D Sürüş</title>
-  <link rel="stylesheet" href="styles/main.css?v=10">
+  <link rel="stylesheet" href="styles/main.css?v=14">
   <script src="lib/three.min.js?v=128" onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';document.head.appendChild(s);"></script>
   <script src="lib/GLTFLoader.js?v=128" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js';document.head.appendChild(s);"></script>
 </head>
@@ -34,6 +34,7 @@
         <span class="high-pill">🏆 <span id="hud-high">0</span></span>
         <span class="cash-pill">₺ <span id="hud-cash">0</span></span>
         <span id="hud-dist">0.00 km</span>
+        <span class="vibe-mult-pill hidden" id="hud-vibe-mult">⚡ +0.0x</span>
         <span class="level-badge" id="hud-level">SVY 1</span>
       </div>
       <div id="hud-lives"></div>
@@ -148,7 +149,7 @@
 
       <div class="drawer-section">
         <div class="drawer-section-title">📻 Spotify</div>
-        <button class="hud-btn active" id="spotify-screen-btn" style="width:100%;">🖥️ Ekranda: Spotify</button>
+        <button class="hud-btn" id="spotify-screen-btn" style="width:100%;">🖥️ Ekranda: Kaset (Spotify Aç)</button>
         <div class="spotify-url-row">
           <input type="text" id="spotify-url" placeholder="Kendi Spotify liste linkini yapıştır" autocomplete="off" spellcheck="false">
           <button class="hud-btn" id="spotify-load-btn">Yükle</button>
@@ -190,17 +191,16 @@
         <button class="touch-btn steer-btn" id="t-right" aria-label="Sağa Dön">▶</button>
       </div>
 
-      <!-- Sağ Dış Kenar: Kompakt Dikey İkincil Aksiyon Şeridi -->
+      <!-- Sağ Dış Kenar: Kompakt Dikey İkincil Aksiyon Şeridi (Korna & Laf At) -->
       <div class="touch-secondary">
-        <button class="touch-btn touch-sec-btn smoke" id="t-smoke" aria-label="Sigara Nefes Çek">🚬</button>
-        <button class="touch-btn touch-sec-btn monster" id="t-monster" aria-label="Monster İç">🥤</button>
         <button class="touch-btn touch-sec-btn horn" id="t-horn" aria-label="Korna">📯</button>
         <button class="touch-btn touch-sec-btn flirt" id="t-flirt" aria-label="Laf At">😉</button>
       </div>
 
-      <!-- Sağ Alt Köşe: Ergonomik Gaz & Fren Pedalları + Eşit Boyutlu Nitro ve Selektör -->
+      <!-- Sağ Alt Köşe: Büyük Eşit Gaz & Fren Pedalları + Üstünde Nitro/Selektör + Üstünde Büyük Sigara/Monster -->
       <div class="touch-right">
         <div class="pedal-left-col">
+          <button class="touch-btn touch-action-orb smoke" id="t-smoke" aria-label="Sigara Nefes Çek">🚬</button>
           <button class="touch-btn touch-action-orb nitro" id="t-nitro" aria-label="Nitro">⚡</button>
           <button class="touch-btn brake pedal-btn" id="t-brake" aria-label="Fren Pedalı">
             <svg class="pedal-svg" viewBox="0 0 36 28" aria-hidden="true">
@@ -213,6 +213,7 @@
           </button>
         </div>
         <div class="pedal-right-col">
+          <button class="touch-btn touch-action-orb monster" id="t-monster" aria-label="Monster İç">🥤</button>
           <button class="touch-btn touch-action-orb flash" id="t-flash" aria-label="Selektör">💡</button>
           <button class="touch-btn gas pedal-btn" id="t-gas" aria-label="Gaz Pedalı">
             <svg class="pedal-svg gas-svg" viewBox="0 0 30 50" aria-hidden="true">
@@ -275,6 +276,22 @@
               placeholder="Takma adını yaz (örn: Aksaray68)"
             >
             <div id="nickname-hint" class="nick-hint">Başlamak için 2–15 karakterlik bir takma ad gir.</div>
+          </div>
+
+          <div class="plate-box" id="start-plate-box">
+            <div class="plate-head">
+              <label for="start-plate-mid">🪪 ÖZEL AKSARAY PLAKASI <span class="plate-opt">(İsteğe bağlı)</span></label>
+              <span class="plate-live-badge" id="start-plate-preview-txt">68 AKS 068</span>
+            </div>
+            <div class="plate-editor-row">
+              <div class="tr-plate-preview tr-plate-segmented">
+                <span class="tr-blue">TR</span>
+                <span class="tr-city" aria-label="Sabit il kodu 68">68</span>
+                <input type="text" id="start-plate-mid" class="tr-seg-input" maxlength="3" placeholder="AKS" autocomplete="off" spellcheck="false" aria-label="Plaka orta bölüm">
+                <input type="text" id="start-plate-end" class="tr-seg-input" maxlength="3" placeholder="068" autocomplete="off" spellcheck="false" aria-label="Plaka son bölüm">
+              </div>
+              <button type="button" class="hud-btn plate-rand-btn" id="start-plate-rand" title="Rastgele 68 plaka üret">🎲</button>
+            </div>
           </div>
 
           <div class="mode-picker">
@@ -448,19 +465,28 @@
       </div>
 
       <div class="garage-tabs" role="tablist">
-        <button class="garage-tab active" data-garage-tab="cars">🚗 Araçlar</button>
-        <button class="garage-tab" data-garage-tab="mods">🔧 Modifiye</button>
+        <button class="garage-tab active" data-garage-tab="mods">🔧 Egea Modifiye</button>
         <button class="garage-tab" data-garage-tab="badges">🏅 Rozetler (<span id="garage-badges-count">0/10</span>)</button>
       </div>
 
-      <!-- Sekme 1: Araç Seçimi -->
-      <div class="garage-pane" id="garage-pane-cars">
-        <div id="garage-cars-grid" class="garage-cars-grid"></div>
-      </div>
-
-      <!-- Sekme 2: Modifiye (Boya, Plaka, LED, Tesbih, Jant, Pop-Bang) -->
-      <div class="garage-pane hidden" id="garage-pane-mods">
+      <!-- Sekme 1: Performans Yükseltmeleri + Kozmetik Modifiye -->
+      <div class="garage-pane" id="garage-pane-mods">
+        <div class="perf-section">
+          <div class="perf-section-head">
+            <span class="perf-section-title">🏎️ Performans Yükseltmeleri (3 Kademe)</span>
+            <span class="perf-section-sub" id="perf-car-summary">Fiat Egea 1.6</span>
+          </div>
+          <div id="perf-upgrades-grid" class="perf-upgrades-grid"></div>
+        </div>
         <div class="mod-grid">
+          <div class="mod-box">
+            <div class="mod-label">🌈 Araç Altı LED Döşeme</div>
+            <div id="mod-underglow-list" class="swatch-row"></div>
+          </div>
+          <div class="mod-box">
+            <div class="mod-label">💡 Far Tipi (Halojen Sarı → Xenon Far)</div>
+            <button class="hud-btn" id="mod-xenon-btn" style="width:100%;">🔒 Xenon Far Yükselt — 950 ₺</button>
+          </div>
           <div class="mod-box">
             <div class="mod-label">🎨 Boya Rengi</div>
             <div id="mod-paint-list" class="swatch-row"></div>
@@ -478,10 +504,19 @@
             <div id="mod-rim-list" class="chip-row"></div>
           </div>
           <div class="mod-box">
-            <div class="mod-label">🪪 Özel 68 Plaka</div>
+            <div class="mod-label-row">
+              <span class="mod-label" style="margin:0;">🪪 Özel 68 Aksaray Plakası</span>
+              <span class="plate-live-badge" id="garage-plate-preview-txt">68 AKS 068</span>
+            </div>
             <div class="plate-editor-row">
-              <div class="tr-plate-preview"><span class="tr-blue">TR</span><input type="text" id="garage-plate-input" maxlength="11" value="68 AKS 068" spellcheck="false"></div>
-              <button class="hud-btn active" id="garage-plate-save">Kaydet</button>
+              <div class="tr-plate-preview tr-plate-segmented">
+                <span class="tr-blue">TR</span>
+                <span class="tr-city" aria-label="Sabit il kodu 68">68</span>
+                <input type="text" id="garage-plate-mid" class="tr-seg-input" maxlength="3" placeholder="AKS" autocomplete="off" spellcheck="false" aria-label="Garaj plaka orta bölüm">
+                <input type="text" id="garage-plate-end" class="tr-seg-input" maxlength="3" placeholder="068" autocomplete="off" spellcheck="false" aria-label="Garaj plaka son bölüm">
+              </div>
+              <button type="button" class="hud-btn plate-rand-btn" id="garage-plate-rand" title="Rastgele 68 plaka üret">🎲</button>
+              <button type="button" class="hud-btn active" id="garage-plate-save">Kaydet</button>
             </div>
           </div>
           <div class="mod-box">
@@ -530,18 +565,18 @@
 
   <!-- Modüler Scriptler (file:// ve http:// uyumlu) -->
   <script defer src="src/data/embeddedSong.js?v=4"></script>
-  <script defer src="src/config.js?v=7"></script>
-  <script defer src="src/storage.js?v=7"></script>
-  <script defer src="src/leaderboard.js?v=5"></script>
-  <script defer src="src/audio.js?v=5"></script>
-  <script defer src="src/textures.js?v=17"></script>
-  <script defer src="src/world.js?v=17"></script>
-  <script defer src="src/playerCar.js?v=22"></script>
+  <script defer src="src/config.js?v=9"></script>
+  <script defer src="src/storage.js?v=10"></script>
+  <script defer src="src/leaderboard.js?v=6"></script>
+  <script defer src="src/audio.js?v=6"></script>
+  <script defer src="src/textures.js?v=19"></script>
+  <script defer src="src/world.js?v=18"></script>
+  <script defer src="src/playerCar.js?v=25"></script>
   <script defer src="src/traffic.js?v=6"></script>
   <script defer src="src/minimap.js?v=5"></script>
-  <script defer src="src/fx.js?v=7"></script>
-  <script defer src="src/spotify.js?v=2"></script>
-  <script defer src="src/ui.js?v=7"></script>
-  <script defer src="src/main.js?v=20"></script>
+  <script defer src="src/fx.js?v=10"></script>
+  <script defer src="src/spotify.js?v=3"></script>
+  <script defer src="src/ui.js?v=10"></script>
+  <script defer src="src/main.js?v=24"></script>
 </body>
 </html>

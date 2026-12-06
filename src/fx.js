@@ -21,12 +21,12 @@
       this.nearMissFlash = { left: 0, right: 0, ultra: false };
       this.radarFlash = 0;
 
-      // Full-screen heavy cigarette exhale smoke (500ms dense full cover + smooth dissipation)
+      // Full-screen cigarette exhale smoke (halved duration: 250ms dense hold + 820ms smooth fade)
       this.smokeScreen = {
         active: false,
         elapsed: 0,
-        holdDuration: 0.50,  // Exact 500ms full-screen heavy smoke coverage
-        fadeDuration: 1.65,  // Smooth soft dissipation afterwards
+        holdDuration: 0.25,
+        fadeDuration: 0.82,
         clouds: []
       };
 
@@ -176,14 +176,15 @@
     resize() {
       const isMobile = document.body.classList.contains('is-mobile-device');
       this.isMobile = isMobile;
-      this.lowEffects = this.qualityMode === 'low' || (isMobile && this.qualityMode === 'auto' && this._dynLow);
+      this.lowEffects = this.qualityMode === 'low' || (this.qualityMode === 'auto' && this._dynLow);
       const rawDpr = window.devicePixelRatio || 1;
+      // Soft 2D overlay (speed lines, rain, vignette, popups): 1.0x DPR in auto/low saves huge GPU fill-rate on PC!
       if (this.qualityMode === 'low') {
         this.dpr = 1;
       } else if (this.qualityMode === 'high') {
-        this.dpr = Math.min(rawDpr, isMobile ? 1.5 : 1.75);
+        this.dpr = Math.min(rawDpr, isMobile ? 1.5 : 1.25);
       } else {
-        this.dpr = isMobile ? Math.min(rawDpr, 1.25) : Math.min(rawDpr, 1.5);
+        this.dpr = isMobile ? Math.min(rawDpr, 1.15) : 1.0;
       }
       this.w = window.innerWidth;
       this.h = window.innerHeight;
@@ -192,6 +193,7 @@
       this.canvas.style.width = this.w + 'px';
       this.canvas.style.height = this.h + 'px';
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this._isClean = true;
       this._rebuildGradients();
     }
 
@@ -199,7 +201,7 @@
       const next = !!isLow;
       if (this._dynLow === next) return;
       this._dynLow = next;
-      this.lowEffects = this.qualityMode === 'low' || (this.isMobile && this.qualityMode === 'auto' && this._dynLow);
+      this.lowEffects = this.qualityMode === 'low' || (this.qualityMode === 'auto' && this._dynLow);
     }
 
     reset() {
@@ -280,22 +282,42 @@
 
     spawnNearMissPopup(text, subtext, side, isUltra) {
       if (side < 0) this.nearMissFlash.left = 1.0;
-      else this.nearMissFlash.right = 1.0;
+      else if (side > 0) this.nearMissFlash.right = 1.0;
       this.nearMissFlash.ultra = isUltra;
 
       if (this.popups.length > 6) this.popups.shift();
-      const px = this.w * (side < 0 ? 0.32 : side > 0 ? 0.68 : 0.5);
-      const py = this.h * 0.40 + (Math.random() - 0.5) * 32;
+      // Keep popups strictly in the upper windshield zone (16%–21% height) so center road/horizon stays 100% clear
+      const px = this.w * (side < 0 ? 0.34 : side > 0 ? 0.66 : 0.5);
+      const minY = this.isMobile ? 74 : 110;
+      const targetY = this.h * (this.isMobile ? 0.21 : 0.18) + (Math.random() - 0.5) * 14;
+      const py = Math.max(minY, Math.min(this.h * 0.25, targetY));
       this.popups.push({
         text,
         subtext,
         x: px,
         y: py,
-        vy: -78,
-        life: 1.25,
-        maxLife: 1.25,
+        vy: -34,
+        life: 1.2,
+        maxLife: 1.2,
         color: isUltra ? '#38bdf8' : '#facc15',
-        scale: isUltra ? 1.18 : 1.0
+        scale: (isUltra ? 1.12 : 0.98) * (this.isMobile ? 0.78 : 1.0)
+      });
+    }
+
+    spawnMultiplierPopup(text, subtext, color = '#4ade80') {
+      if (this.popups.length > 6) this.popups.shift();
+      const minY = this.isMobile ? 68 : 102;
+      const py = Math.max(minY, Math.min(this.h * 0.22, this.h * (this.isMobile ? 0.19 : 0.165)));
+      this.popups.push({
+        text,
+        subtext,
+        x: this.w * 0.5,
+        y: py,
+        vy: -28,
+        life: 1.15,
+        maxLife: 1.15,
+        color,
+        scale: this.isMobile ? 0.74 : 0.90
       });
     }
 
@@ -381,14 +403,48 @@
       const grads = this._grads;
       const { car, weatherMode, lightningFlash, gameMode, hp, nowSec, isPlaying, policeState, wrongWayIntensity = 0 } = state;
 
-      g.clearRect(0, 0, w, h);
-
-      // 1. High-Speed Radial Speed Lines (batched into 2 single-stroke passes instead of 46 individual strokes!)
       const spd = Math.abs(car.speed);
       const speedIntensity = M.clamp((spd - 122) / 115, 0, 1);
       const nitroIntensity = car.nitroActive ? 1.0 : 0;
       const lineAlpha = Math.max(speedIntensity * 0.42, nitroIntensity * 0.72);
+      const hb = car.highBeam || 0;
+      const lowHpPulse = (gameMode === 'overtake' && hp === 1 && isPlaying)
+        ? (0.14 + Math.sin(nowSec * 6) * 0.08)
+        : 0;
+      const dangerAlpha = Math.max(car.hitFlash * 0.65, lowHpPulse);
 
+      const hasWork = (
+        lineAlpha > 0.02 ||
+        car.nitroActive ||
+        hb > 0.02 ||
+        this.nearMissFlash.left > 0.01 ||
+        this.nearMissFlash.right > 0.01 ||
+        dangerAlpha > 0.01 ||
+        (wrongWayIntensity > 0.02 && isPlaying) ||
+        (policeState && policeState.active && isPlaying) ||
+        this.radarFlash > 0.01 ||
+        (lightningFlash || 0) > 0.02 ||
+        weatherMode === 'storm' ||
+        this.sparks.length > 0 ||
+        this.hornWaves.length > 0 ||
+        this.hearts.length > 0 ||
+        this.rageIcons.length > 0 ||
+        this.popups.length > 0 ||
+        this.smokeScreen.active
+      );
+
+      if (!hasWork) {
+        if (!this._isClean) {
+          g.clearRect(0, 0, w, h);
+          this._isClean = true;
+        }
+        return;
+      }
+
+      this._isClean = false;
+      g.clearRect(0, 0, w, h);
+
+      // 1. High-Speed Radial Speed Lines (batched into 2 single-stroke passes instead of 46 individual strokes!)
       if (lineAlpha > 0.02) {
         const cx = w * 0.5;
         const cy = h * 0.46;
@@ -455,7 +511,6 @@
       }
 
       // 2b. High-Beam Selektör Screen Bloom + Anamorphic Light Flare (cached gradients)
-      const hb = car.highBeam || 0;
       if (hb > 0.02) {
         const cy = h * 0.44;
         g.globalAlpha = hb;
@@ -483,10 +538,6 @@
       }
 
       // 4. Hit flash & Low-HP subtle danger pulse (cached gradient)
-      const lowHpPulse = (gameMode === 'overtake' && hp === 1 && isPlaying)
-        ? (0.14 + Math.sin(nowSec * 6) * 0.08)
-        : 0;
-      const dangerAlpha = Math.max(car.hitFlash * 0.65, lowHpPulse);
       if (dangerAlpha > 0.01) {
         g.globalAlpha = M.clamp(dangerAlpha, 0, 1);
         g.fillStyle = grads.danger;

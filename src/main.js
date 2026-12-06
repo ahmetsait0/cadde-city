@@ -80,14 +80,16 @@
       renderer = new THREE.WebGLRenderer({ antialias: false });
     }
 
-    const AUTO_DPR_LADDER = [1.0, 1.25, 1.5, 2.0, 2.25];
+    const AUTO_DPR_LADDER_MOBILE = [1.0, 1.25, 1.5, 2.0, 2.25];
+    const AUTO_DPR_LADDER_DESKTOP = [0.85, 1.0, 1.15, 1.25, 1.5];
     let graphicsQuality = store.get('graphicsQuality');
     if (graphicsQuality !== 'low' && graphicsQuality !== 'high') graphicsQuality = 'auto';
 
     function getAutoDprRungs() {
       const devDpr = window.devicePixelRatio || 1;
-      const maxAuto = Math.min(devDpr, 2.25);
-      const rungs = AUTO_DPR_LADDER.filter(v => v <= maxAuto + 0.001);
+      const ladder = isMobileDevice ? AUTO_DPR_LADDER_MOBILE : AUTO_DPR_LADDER_DESKTOP;
+      const maxAuto = isMobileDevice ? Math.min(devDpr, 2.25) : Math.min(Math.max(devDpr, 1.0), 1.5);
+      const rungs = ladder.filter(v => v <= maxAuto + 0.001);
       if (rungs.length === 0) rungs.push(Math.min(devDpr, 1.0));
       else if (maxAuto - rungs[rungs.length - 1] > 0.05) rungs.push(Number(maxAuto.toFixed(2)));
       return rungs;
@@ -95,7 +97,7 @@
 
     function getInitialAutoDpr() {
       const devDpr = window.devicePixelRatio || 1;
-      return isMobileDevice ? Math.min(devDpr, 2.0) : Math.min(devDpr, 1.5);
+      return isMobileDevice ? Math.min(devDpr, 2.0) : Math.min(devDpr, 1.25);
     }
 
     const dynRes = {
@@ -110,10 +112,10 @@
 
     function computeDesiredDpr() {
       const devDpr = window.devicePixelRatio || 1;
-      if (graphicsQuality === 'low') return 1.0;
-      if (graphicsQuality === 'high') return Math.min(devDpr, 2.5);
-      if (!isMobileDevice) return Math.min(devDpr, 1.5);
-      return M.clamp(dynRes.targetDpr, 1.0, Math.min(devDpr, 2.25));
+      if (graphicsQuality === 'low') return isMobileDevice ? 1.0 : 0.9;
+      if (graphicsQuality === 'high') return Math.min(devDpr, isMobileDevice ? 2.5 : 2.0);
+      const maxAuto = isMobileDevice ? Math.min(devDpr, 2.25) : Math.min(Math.max(devDpr, 1.0), 1.5);
+      return M.clamp(dynRes.targetDpr, isMobileDevice ? 1.0 : 0.85, maxAuto);
     }
 
     const initialDpr = Number(computeDesiredDpr().toFixed(2));
@@ -220,7 +222,9 @@
       maxCombo: 1,
       nearMisses: 0,
       maxSpeed: 0,
-      difficulty: 1
+      difficulty: 1,
+      vibeMultBonus: 0,
+      vibeMultCooldown: 0
     };
 
     const car = {
@@ -375,15 +379,88 @@
       ui.syncEconomySummary(store);
     }
 
+    function getPerfUpgradeMultipliers() {
+      const pu = CFG.PERF_UPGRADES;
+      if (!pu) return { accelMult: 1, speedMult: 1, accelLevel: 2, speedLevel: 2 };
+      const accLvl = Math.max(0, Math.min(3, Math.floor(Number(store.get('upgradeAccel')) || 0)));
+      const spdLvl = Math.max(0, Math.min(3, Math.floor(Number(store.get('upgradeTopSpeed')) || 0)));
+      const accTier = pu.accel.tiers[accLvl] || pu.accel.tiers[0];
+      const spdTier = pu.topSpeed.tiers[spdLvl] || pu.topSpeed.tiers[0];
+      return {
+        accelMult: accTier.mult,
+        speedMult: spdTier.mult,
+        accelLevel: accLvl,
+        speedLevel: spdLvl
+      };
+    }
+
+    function handleBuyPerfUpgrade(category) {
+      audio.init();
+      audio.resume();
+      const cat = CFG.PERF_UPGRADES && CFG.PERF_UPGRADES[category];
+      if (!cat) return;
+      const curLvl = Math.max(0, Math.min(3, Math.floor(Number(store.get(cat.storageKey)) || 0)));
+      if (curLvl >= 3) {
+        ui.showToast(`✓ ${cat.title} zaten maksimum seviyede!`, 1800);
+        return;
+      }
+      const nextTier = cat.tiers[curLvl + 1];
+      if (!nextTier) return;
+      if (!store.spendCash(nextTier.cost)) {
+        ui.showToast(`💰 Yetersiz bakiye! ${nextTier.cost.toLocaleString('tr-TR')} ₺ gerekiyor.`, 2100);
+        return;
+      }
+      store.set(cat.storageKey, curLvl + 1);
+      audio.playRewardChime(false);
+      applyGarageToGame();
+      ui.renderGarage(store);
+      ui.showToast(`✅ ${cat.icon} Kademe ${curLvl + 1} takıldı: ${nextTier.name}`, 2200);
+      checkUnlockBadge('modifiyeci');
+    }
+
+    function applyVibeMultiplierBonus(kind) {
+      const gain = kind === 'monster'
+        ? (CFG.VIBE_MULT_MONSTER_GAIN || 0.10)
+        : (CFG.VIBE_MULT_SMOKE_GAIN || 0.10);
+      const maxBonus = CFG.VIBE_MULT_MAX_BONUS || 0.60;
+      const minSpd = CFG.VIBE_MULT_MIN_SPEED || 25;
+      const cd = CFG.VIBE_MULT_COOLDOWN || 4.5;
+
+      if (Math.abs(car.speed) < minSpd) {
+        return { applied: false, reason: 'stopped' };
+      }
+      if (run.vibeMultCooldown > 0) {
+        return { applied: false, reason: 'cooldown' };
+      }
+      if (run.vibeMultBonus >= maxBonus - 0.001) {
+        return { applied: false, reason: 'maxed' };
+      }
+
+      const prev = run.vibeMultBonus;
+      run.vibeMultBonus = Math.min(maxBonus, Math.round((prev + gain) * 100) / 100);
+      const actualGain = Math.round((run.vibeMultBonus - prev) * 100) / 100;
+      run.vibeMultCooldown = cd;
+
+      if (actualGain > 0) {
+        const gainStr = `+${actualGain.toFixed(1)}x`;
+        const sub = kind === 'monster'
+          ? `🥤 MONSTER • TOPLAM +${run.vibeMultBonus.toFixed(1)}x`
+          : `🚬 NEFES • TOPLAM +${run.vibeMultBonus.toFixed(1)}x`;
+        fx.spawnMultiplierPopup(gainStr, sub, kind === 'monster' ? '#38bdf8' : '#4ade80');
+        return { applied: true, gainStr, total: run.vibeMultBonus };
+      }
+      return { applied: false, reason: 'maxed' };
+    }
+
     function handleSelectGarageItem(itemType, itemId) {
       audio.init();
       audio.resume();
       const hiScore = Math.floor(store.get('highScore') || 0);
       let list = [], ownedKey = '', activeKey = '', label = '';
 
-      if (itemType === 'car') { list = CFG.PLAYER_CARS; ownedKey = 'ownedCars'; activeKey = 'carModel'; label = 'Araç'; }
-      else if (itemType === 'paint') { list = CFG.PAINT_COLORS; ownedKey = 'ownedPaints'; activeKey = 'paintColor'; label = 'Boya'; }
+      if (itemType === 'paint') { list = CFG.PAINT_COLORS; ownedKey = 'ownedPaints'; activeKey = 'paintColor'; label = 'Boya'; }
       else if (itemType === 'led') { list = CFG.LED_COLORS; ownedKey = 'ownedLeds'; activeKey = 'ledColor'; label = 'Ambiyans LED'; }
+      else if (itemType === 'underglow') { list = CFG.UNDERGLOW_COLORS; ownedKey = 'ownedUnderglows'; activeKey = 'underglowColor'; label = 'Araç Altı LED'; }
       else if (itemType === 'tesbih') { list = CFG.TESBIH_COLORS; ownedKey = 'ownedTesbihs'; activeKey = 'tesbihColor'; label = 'Tesbih'; }
       else if (itemType === 'rim') { list = CFG.RIM_STYLES; ownedKey = 'ownedRims'; activeKey = 'rimStyle'; label = 'Jant'; }
       else return;
@@ -415,18 +492,66 @@
       checkUnlockBadge('modifiyeci');
     }
 
-    function handleSavePlate(rawPlate) {
+    function getActivePlate() {
+      const uiPlate = ui.getPlateValue ? ui.getPlateValue() : '';
+      return CC.LeaderboardClient.sanitizePlate(uiPlate || store.get('plateText') || '');
+    }
+
+    function syncOnlinePlateIfPossible(cleanPlate) {
+      const activeNick = getActiveNickname();
+      if (!activeNick) return;
+      const scope = gameState === 'gameover' ? lbScopes.gameover : lbScopes.start;
+      leaderboard.updatePlate(activeNick, cleanPlate, 10, scope).then(res => {
+        if (gameState === 'gameover') {
+          ui.renderLeaderboard('gameover', res, activeNick, Math.floor(run.score));
+        } else if (gameState === 'menu') {
+          ui.renderLeaderboard('start', res, activeNick);
+        }
+      });
+    }
+
+    function handlePlateLiveChange(cleanPlate) {
+      if (cleanPlate) {
+        store.set('plateText', cleanPlate);
+        applyGarageToGame();
+      }
+    }
+
+    function handlePlateCommit(cleanPlate, mid = '', end = '', notify = false) {
+      if (!cleanPlate && !mid && !end) {
+        store.set('plateText', '');
+        applyGarageToGame();
+        syncOnlinePlateIfPossible('');
+        return;
+      }
+      if (!cleanPlate) return;
+      store.set('plateText', cleanPlate);
+      applyGarageToGame();
+      syncOnlinePlateIfPossible(cleanPlate);
+      if (notify) ui.showToast(`🪪 Plaka ayarlandı: ${cleanPlate}`, 1700);
+    }
+
+    function handleSavePlate(rawPlate, mid = '', end = '') {
       audio.init();
       audio.resume();
-      const clean = String(rawPlate || '').toUpperCase().replace(/[^A-Z0-9 ]/g, '').replace(/\s+/g, ' ').trim().slice(0, 11);
-      if (clean.length < 4) {
-        ui.showToast('🪪 Geçerli bir plaka yaz (örn: 68 AKS 068)', 2000);
+      const clean = CC.LeaderboardClient.sanitizePlate(rawPlate || '');
+      if (!clean && !mid && !end) {
+        store.set('plateText', '');
+        applyGarageToGame();
+        ui.renderGarage(store);
+        syncOnlinePlateIfPossible('');
+        ui.showToast('🪪 Özel plaka temizlendi', 1600);
+        return;
+      }
+      if (!clean) {
+        ui.showToast('🪪 Plakanın her iki bölümünü doldur (örn: 68 AKS 068)', 2100);
         return;
       }
       store.set('plateText', clean);
       applyGarageToGame();
       audio.playGarageClick();
       ui.renderGarage(store);
+      syncOnlinePlateIfPossible(clean);
       ui.showToast(`🪪 Özel plaka takıldı: ${clean}`, 1900);
       checkUnlockBadge('modifiyeci');
     }
@@ -451,6 +576,30 @@
         if (next) audio.playPopBang(2);
         else audio.playGarageClick();
         ui.showToast(next ? '🔥 Egzoz Pop-Bang: AÇIK' : '🔇 Egzoz Pop-Bang: KAPALI', 1600);
+      }
+      applyGarageToGame();
+      ui.renderGarage(store);
+    }
+
+    function handleToggleXenon() {
+      audio.init();
+      audio.resume();
+      if (!store.get('xenonOwned')) {
+        const cost = CFG.XENON_COST || 950;
+        if (!store.spendCash(cost)) {
+          ui.showToast(`💰 Yetersiz bakiye! Xenon Far için ${cost.toLocaleString('tr-TR')} ₺ gerek.`, 2200);
+          return;
+        }
+        store.set('xenonOwned', true);
+        store.set('xenonEnabled', true);
+        audio.playRewardChime(false);
+        ui.showToast('💎 6000K Xenon Far takıldı!', 2200);
+        checkUnlockBadge('modifiyeci');
+      } else {
+        const next = !store.get('xenonEnabled');
+        store.set('xenonEnabled', next);
+        audio.playHighBeamClick();
+        ui.showToast(next ? '💎 Xenon Far: AÇIK' : '🟡 Halojen Sarı Far: AKTİF', 1700);
       }
       applyGarageToGame();
       ui.renderGarage(store);
@@ -766,7 +915,14 @@
       drinkState.elapsed = 0;
       drinkState.cooldown = DRINK_DURATION + 0.6;
       audio.playMonsterSip(0.95, 3);
-      ui.showToast('🥤 White Monster — buz gibi!', 1300);
+      const vibeRes = applyVibeMultiplierBonus('monster');
+      if (vibeRes.applied) {
+        ui.showToast(`🥤 White Monster  ${vibeRes.gainStr} Çarpan`, 1350);
+      } else if (vibeRes.reason === 'maxed') {
+        ui.showToast(`🥤 White Monster — Çarpan MAKS (+${(CFG.VIBE_MULT_MAX_BONUS || 0.6).toFixed(1)}x)`, 1350);
+      } else {
+        ui.showToast('🥤 White Monster — buz gibi!', 1300);
+      }
       if (gfState.drinkCooldown <= 0) {
         gfState.drinkCooldown = 14;
         scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_DRINK_REACT, 2400, false, false); }, 1500);
@@ -786,7 +942,14 @@
 
       audio.playSmokePuff();
       ui.setSmokePuffing(true);
-      ui.showToast('🚬 Derin nefes çekildi!', 1300);
+      const vibeRes = applyVibeMultiplierBonus('smoke');
+      if (vibeRes.applied) {
+        ui.showToast(`🚬 Derin Nefes  ${vibeRes.gainStr} Çarpan`, 1350);
+      } else if (vibeRes.reason === 'maxed') {
+        ui.showToast(`🚬 Derin Nefes — Çarpan MAKS (+${(CFG.VIBE_MULT_MAX_BONUS || 0.6).toFixed(1)}x)`, 1350);
+      } else {
+        ui.showToast('🚬 Derin nefes çekildi!', 1300);
+      }
       scheduleSafe(() => ui.setSmokePuffing(false), 1050);
       if (gfState.smokeCooldown <= 0) {
         gfState.smokeCooldown = 12;
@@ -971,6 +1134,8 @@
       run.nearMisses = 0;
       run.maxSpeed = 0;
       run.difficulty = 1;
+      run.vibeMultBonus = 0;
+      run.vibeMultCooldown = 0;
 
       car.x = CFG.LANES[2];
       car.speed = 24;
@@ -1081,6 +1246,9 @@
       store.set('nickname', nickCheck.value);
       ui.syncNickname(nickCheck.value, true);
       ui.blurNicknameInput();
+      const startPlate = getActivePlate();
+      store.set('plateText', startPlate);
+      applyGarageToGame();
 
       // Bonus: best-effort landscape orientation lock on supporting mobile browsers (silent fallback on iOS Safari)
       tryLockLandscape();
@@ -1092,7 +1260,6 @@
 
       resetRunState();
       gameState = 'playing';
-      if (spotify) spotify.ensureLoaded();
       pausedByPortrait = false;
       ui.setScreenState('playing');
       ui.updateHud(run, car, store.get('highScore'), {
@@ -1193,7 +1360,7 @@
 
       if (prevMode === 'freeroam' && prevScore > 0 && activeNick) {
         ui.setLeaderboardLoading('start', 'Skor güncelleniyor...');
-        leaderboard.submitScore(activeNick, prevScore, 10, lbScopes.start).then(res => {
+        leaderboard.submitScore(activeNick, prevScore, 10, lbScopes.start, getActivePlate()).then(res => {
           ui.renderLeaderboard('start', res, activeNick);
         });
       } else {
@@ -1228,7 +1395,7 @@
 
         ui.setLeaderboardLoading('gameover', 'Skorun tabloya kaydediliyor...');
         ui.syncLeaderboardScope('gameover', lbScopes.gameover);
-        leaderboard.submitScore(activeNick, finalScore, 10, lbScopes.gameover).then(res => {
+        leaderboard.submitScore(activeNick, finalScore, 10, lbScopes.gameover, getActivePlate()).then(res => {
           if (gameState === 'gameover') {
             ui.renderLeaderboard('gameover', res, activeNick, finalScore);
           }
@@ -1312,8 +1479,12 @@
         ui.openGarage(store, tab);
       },
       onSelectGarageItem: handleSelectGarageItem,
+      onBuyPerfUpgrade: handleBuyPerfUpgrade,
+      onPlateLiveChange: handlePlateLiveChange,
+      onPlateCommit: handlePlateCommit,
       onSavePlate: handleSavePlate,
       onTogglePopBang: handleTogglePopBang,
+      onToggleXenon: handleToggleXenon,
       onCustomMp3Files: handleCustomMp3Files,
       onStartGame: startGame,
       onTogglePause: togglePause,
@@ -1436,7 +1607,7 @@
         dynRes.appliedDpr = nextDpr;
         renderer.setPixelRatio(nextDpr);
         renderer.setSize(window.innerWidth, window.innerHeight, false);
-        fx.setDynamicLow(graphicsQuality === 'auto' && isMobileDevice && nextDpr <= 1.25);
+        fx.setDynamicLow(graphicsQuality === 'auto' && nextDpr <= (isMobileDevice ? 1.25 : 1.0));
       } else if (forceResize) {
         renderer.setSize(window.innerWidth, window.innerHeight, false);
       }
@@ -1471,7 +1642,7 @@
     }
 
     function tickDynamicResolution(rawDt) {
-      if (!isMobileDevice || graphicsQuality !== 'auto' || gameState !== 'playing' || isPortraitBlocked || document.hidden) {
+      if (graphicsQuality !== 'auto' || gameState !== 'playing' || isPortraitBlocked || document.hidden) {
         dynRes.sampleFrames = 0;
         dynRes.sampleTime = 0;
         return;
@@ -1648,14 +1819,33 @@
       else if (id === 'voldown') changeTapeVolume(-0.05);
     }
 
+    let _lastRadioRaycastAt = 0;
+    let _lastRadioHover = false;
     window.addEventListener('mousemove', e => {
       if (isMobileDevice || gameState !== 'playing') return;
-      const hit = (e.target === renderer.domElement || e.target === fxCanvas) ? radioHitTest(e.clientX, e.clientY) : null;
-      tapeState.hover = hit && hit.kind === 'btn' ? hit.id : null;
-      document.body.classList.toggle('radio-hover', !!(hit && hit.kind !== 'screen'));
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const inDashZone = e.clientX > vw * 0.34 && e.clientY > vh * 0.40;
+      let hit = null;
+      if (inDashZone && (e.target === renderer.domElement || e.target === fxCanvas)) {
+        const nowMs = performance.now();
+        if (nowMs - _lastRadioRaycastAt >= 65) {
+          _lastRadioRaycastAt = nowMs;
+          hit = radioHitTest(e.clientX, e.clientY);
+          tapeState.hover = hit && hit.kind === 'btn' ? hit.id : null;
+          const nextHover = !!(hit && hit.kind !== 'screen');
+          if (nextHover !== _lastRadioHover) {
+            _lastRadioHover = nextHover;
+            document.body.classList.toggle('radio-hover', nextHover);
+          }
+        }
+      } else if (_lastRadioHover || tapeState.hover) {
+        tapeState.hover = null;
+        _lastRadioHover = false;
+        document.body.classList.remove('radio-hover');
+      }
       if (hit || !mouseLookEnabled || camViewMode === 'chase') return;
-      let nx = (e.clientX / window.innerWidth) * 2 - 1;
-      let ny = (e.clientY / window.innerHeight) * 2 - 1;
+      let nx = (e.clientX / vw) * 2 - 1;
+      let ny = (e.clientY / vh) * 2 - 1;
       if (Math.abs(nx) < 0.14) nx = 0; else nx = (nx - Math.sign(nx) * 0.14) / 0.86;
       if (Math.abs(ny) < 0.18) ny = 0; else ny = (ny - Math.sign(ny) * 0.18) / 0.82;
       lookState.mouseNormX = M.clamp(nx, -1, 1);
@@ -1772,9 +1962,11 @@
     });
 
     // ==================== 8. ZERO-GC PHYSICS & SCORING STEP ====================
-    let screenRefreshAccum = 0;
-    let mirrorRefreshAccum = 0;
-    let minimapRefreshAccum = 0;
+    // Staggered initial offsets so cluster, radio, mirror & minimap NEVER upload GPU textures on the same frame!
+    let clusterRefreshAccum = 0.0;
+    let radioRefreshAccum = 0.037;
+    let mirrorRefreshAccum = 0.021;
+    let minimapRefreshAccum = 0.011;
 
     function updateCassetteLogic(dt) {
       if (tapeState.lookTimer > 0) tapeState.lookTimer = Math.max(0, tapeState.lookTimer - dt);
@@ -1845,6 +2037,10 @@
       if (flirtCooldown > 0) flirtCooldown = Math.max(0, flirtCooldown - dt);
       if (smokeState.cooldown > 0) smokeState.cooldown = Math.max(0, smokeState.cooldown - dt);
       if (drinkState.cooldown > 0) drinkState.cooldown = Math.max(0, drinkState.cooldown - dt);
+      if (run.vibeMultCooldown > 0) run.vibeMultCooldown = Math.max(0, run.vibeMultCooldown - dt);
+      if (run.vibeMultBonus > 0 && Math.abs(car.speed) < 20) {
+        run.vibeMultBonus = Math.max(0, run.vibeMultBonus - 0.02 * dt);
+      }
       if (drinkState.active) {
         drinkState.elapsed += dt;
         if (drinkState.elapsed >= drinkState.duration) { drinkState.active = false; drinkState.elapsed = 0; }
@@ -1910,10 +2106,13 @@
       prevThrottleKey = !!keys.w;
       if (car.shiftClutch > 0) car.shiftClutch = Math.max(0, car.shiftClutch - dt);
 
-      const cSpdMult = activeCarDef ? activeCarDef.speedMult : 1.0;
-      const cAccMult = activeCarDef ? activeCarDef.accelMult : 1.0;
-      const cNitMult = activeCarDef ? activeCarDef.nitroMult : 1.0;
+      const perfUp = getPerfUpgradeMultipliers();
+      const cSpdMult = (activeCarDef ? activeCarDef.speedMult : 1.0) * perfUp.speedMult;
+      const cAccMult = (activeCarDef ? activeCarDef.accelMult : 1.0) * perfUp.accelMult;
+      const cNitMult = (activeCarDef ? activeCarDef.nitroMult : 1.0) * perfUp.speedMult;
       const cStrMult = activeCarDef ? activeCarDef.steerMult : 1.0;
+      const brakeDecel = CFG.BRAKE_DECEL || 88;
+      const isBraking = !!(keys.s && !keys.w && !car.nitroActive && car.speed > 1.5);
 
       if (keys.w || car.nitroActive) {
         if (car.gear === -1 && car.speed < 2) {
@@ -1932,7 +2131,7 @@
           car.speed = M.expDamp(car.speed, gearMax, 1.35, dt);
         }
       } else if (keys.s) {
-        if (car.speed > 1.5) car.speed = Math.max(0, car.speed - 78 * grip * dt);
+        if (car.speed > 1.5) car.speed = Math.max(0, car.speed - brakeDecel * grip * dt);
         else { car.gear = -1; car.speed = Math.max(-28, car.speed - 22 * dt); }
       } else {
         if (car.speed > 0) car.speed = Math.max(0, car.speed - (7 + car.speed * 0.085) * dt);
@@ -1955,13 +2154,15 @@
         }
       }
 
-      // RPM Calculation
+      // Dynamic Upgrade-Scaled RPM Calculation (keeps audio & tachometer clean at all 0..3 top-speed tiers & during braking)
       if (car.gear >= 1) {
         const gInfo = CFG.GEARS[car.gear] || CFG.GEARS[1];
-        const span = Math.max(1, gInfo.max - gInfo.min);
-        const ratio = M.clamp((car.speed - gInfo.min) / span, 0, 1.12);
+        const gMin = gInfo.min * cSpdMult;
+        const gMax = gInfo.max * cSpdMult;
+        const span = Math.max(1, gMax - gMin);
+        const ratio = M.clamp((car.speed - gMin) / span, 0, 1.12);
         const targetRpm = car.shiftClutch > 0 ? 3100 : (920 + ratio * 5450 + (car.throttle ? 260 : 0) + (car.nitroActive ? 350 : 0));
-        car.rpm = M.expDamp(car.rpm, targetRpm, 11, dt);
+        car.rpm = M.expDamp(car.rpm, targetRpm, isBraking ? 13.5 : 11, dt);
       } else {
         const revRpm = 950 + Math.abs(car.speed) * 110;
         car.rpm = M.expDamp(car.rpm, revRpm, 10, dt);
@@ -2043,7 +2244,8 @@
         const oncomingMult = wrongWayState.active ? wrongWayState.mult : (car.x < -0.5 ? 1.85 : 1.0);
         const speedBonus = car.speed > 120 ? 1.4 : 1.0;
         const nitroMult = car.nitroActive ? 1.5 : 1.0;
-        run.score += moveZ * 0.85 * oncomingMult * speedBonus * nitroMult;
+        const vibeMult = 1 + (run.vibeMultBonus || 0);
+        run.score += moveZ * 0.85 * oncomingMult * speedBonus * nitroMult * vibeMult;
         if (run.score >= 30000) checkUnlockBadge('aksaray_krali');
       }
 
@@ -2109,7 +2311,8 @@
         let basePts = nm.isUltra ? 240 : 130;
         if (nm.isOncoming) basePts += 110;
         if (nm.isTruck) basePts += 90;
-        const gained = Math.round(basePts * run.combo);
+        const effectiveCombo = run.combo + (run.vibeMultBonus || 0);
+        const gained = Math.round(basePts * effectiveCombo);
         run.score += gained;
 
         const nitroGain = nm.isUltra ? CFG.NITRO_ULTRA_MISS_GAIN : CFG.NITRO_NEAR_MISS_GAIN;
@@ -2137,6 +2340,9 @@
 
         run.combo = 0;
         run.comboTimer = 0;
+        if (run.vibeMultBonus > 0) {
+          run.vibeMultBonus = Math.round(run.vibeMultBonus * 0.5 * 100) / 100;
+        }
 
         audio.playCrash(col.isHeadOn ? 1.0 : 0.85);
         audio.playHorn(330, 415, 0.35, 0.2);
@@ -2279,32 +2485,44 @@
       });
       updateCamera(dt, nowSec);
 
-      // Throttled GPU & 2D Canvas refreshes (adapts to mobile quality mode + skip off-screen/collapsed uploads)
-      const lightMobileCadence = graphicsQuality === 'low' || (isMobileDevice && graphicsQuality === 'auto' && dynRes.appliedDpr <= 1.25);
-      const screenInterval = lightMobileCadence ? 0.08 : (isMobileDevice ? 0.055 : 0.044);
-      const mirrorInterval = lightMobileCadence ? 0.10 : (isMobileDevice ? 0.068 : 0.055);
-      const minimapInterval = lightMobileCadence ? 0.065 : (isMobileDevice ? 0.048 : 0.036);
+      // Staggered GPU & 2D Canvas refreshes (max 1 heavy WebGL texImage2D upload per frame -> zero PC micro-stutter!)
+      const lightCadence = graphicsQuality === 'low' || (graphicsQuality === 'auto' && dynRes.appliedDpr <= (isMobileDevice ? 1.25 : 1.0));
+      const clusterInterval = lightCadence ? 0.095 : (isMobileDevice ? 0.075 : 0.068);
+      const radioInterval = lightCadence ? 0.16 : (isMobileDevice ? 0.13 : 0.115);
+      const mirrorInterval = lightCadence ? 0.12 : (isMobileDevice ? 0.095 : 0.088);
+      const minimapInterval = lightCadence ? 0.085 : (isMobileDevice ? 0.068 : 0.062);
 
-      screenRefreshAccum += dt;
-      if (screenRefreshAccum >= screenInterval) {
-        if (camViewMode !== 'chase') {
-          if (lookState.yaw > -1.25 && lookState.yaw < 0.85) {
-            playerCar.drawRadioScreen(nowSec, screenRefreshAccum, tapeState, htmlAudio, audio);
-          }
-          if (lookState.yaw > -0.58 && lookState.yaw < 0.65) {
-            playerCar.updateCluster(nowSec, car, weatherMode, manualMode, acState.level, tapeState);
-          }
-        }
-        screenRefreshAccum = 0;
-      }
       const polState = traffic.getPoliceState();
+      let didTextureUpload = false;
+
+      clusterRefreshAccum += dt;
+      if (clusterRefreshAccum >= clusterInterval) {
+        if (camViewMode !== 'chase' && lookState.yaw > -0.58 && lookState.yaw < 0.65) {
+          playerCar.updateCluster(nowSec, car, weatherMode, manualMode, acState.level, tapeState);
+          didTextureUpload = true;
+        }
+        clusterRefreshAccum = 0;
+      }
+
+      radioRefreshAccum += dt;
+      if (!didTextureUpload && radioRefreshAccum >= radioInterval) {
+        const spotifyCovers = !!(spotify && spotify.isVisibleOnScreen());
+        if (camViewMode !== 'chase' && !spotifyCovers && lookState.yaw > -1.25 && lookState.yaw < 0.85) {
+          playerCar.drawRadioScreen(nowSec, radioRefreshAccum, tapeState, htmlAudio, audio);
+          didTextureUpload = true;
+        }
+        radioRefreshAccum = 0;
+      }
+
       mirrorRefreshAccum += dt;
-      if (mirrorRefreshAccum >= mirrorInterval) {
+      if (!didTextureUpload && mirrorRefreshAccum >= mirrorInterval) {
         if (camViewMode !== 'chase' && lookState.yaw > -0.75 && lookState.yaw < 1.15) {
           playerCar.updateMirror(car.x, weatherMode, traffic.pool, polState);
+          didTextureUpload = true;
         }
         mirrorRefreshAccum = 0;
       }
+
       minimapRefreshAccum += dt;
       if (minimapRefreshAccum >= minimapInterval) {
         if (!ui.minimapCollapsed) {
@@ -2314,7 +2532,8 @@
       }
 
       // Update gear- & RPM-responsive warm lowpass Web Audio synthetic engine + Police Siren
-      audio.updateEngine(car.rpm, Math.abs(car.speed), car.throttle, car.gear, acState.level, car.nitroActive, screech);
+      const upgradedTopKmh = (CFG.GEARS[6] ? CFG.GEARS[6].max : 235) * cSpdMult;
+      audio.updateEngine(car.rpm, Math.abs(car.speed), car.throttle, car.gear, acState.level, car.nitroActive, screech, upgradedTopKmh);
       audio.updatePoliceSiren(polState.active, polState.proximity, nowSec);
       ui.updateHud(run, car, store.get('highScore'), {
         cash: store.get('cash'),
@@ -2332,7 +2551,7 @@
       const speedFov = M.clamp((Math.abs(car.speed) - 80) * 0.055, 0, 8.5);
       const targetFov = (camViewMode === 'chase' ? 68 : 75) + speedFov + (car.nitroActive ? 8.5 : 0);
       chaseCam.fov = M.expDamp(chaseCam.fov, targetFov, 7, dt);
-      if (Math.abs(camera.fov - chaseCam.fov) > 0.04) {
+      if (Math.abs(camera.fov - chaseCam.fov) > 0.12) {
         camera.fov = chaseCam.fov;
         camera.updateProjectionMatrix();
       }

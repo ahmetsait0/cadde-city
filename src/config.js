@@ -55,7 +55,7 @@
     COMBO_TIMEOUT: 3.8,
     MAX_COMBO: 10,
 
-    // Nitro / Turbo
+    // Nitro / Turbo & Braking
     NITRO_MAX: 100,
     NITRO_DRAIN_PER_SEC: 28,
     NITRO_PASSIVE_REGEN: 2.8,
@@ -63,6 +63,14 @@
     NITRO_ACCEL_MULT: 1.85,
     NITRO_NEAR_MISS_GAIN: 16,
     NITRO_ULTRA_MISS_GAIN: 26,
+    BRAKE_DECEL: 88, // +12.8% over previous 78 km/h·s for firmer, natural high-speed braking
+
+    // Monster & Cigarette Multiplier Bonus (gentle additive boost with anti-spam cap)
+    VIBE_MULT_MONSTER_GAIN: 0.10,
+    VIBE_MULT_SMOKE_GAIN: 0.10,
+    VIBE_MULT_MAX_BONUS: 0.60,
+    VIBE_MULT_MIN_SPEED: 25,
+    VIBE_MULT_COOLDOWN: 4.5,
 
     // 6-Speed Fiat Egea Gear Table
     GEARS: {
@@ -169,7 +177,7 @@
       }
     ],
 
-    // Selectable Player Vehicles (Unlockable with Cadde ₺ Cash or High Score)
+    // Player Vehicle (Fiat Egea 1.6)
     PLAYER_CARS: [
       {
         id: 'egea',
@@ -188,60 +196,6 @@
         engineCutoff: 1.00,
         desc: 'Dengeli ve akıcı Aksaray klasiği',
         stats: { speed: 78, accel: 76, handling: 82 }
-      },
-      {
-        id: 'sahin',
-        name: 'Tofaş Şahin 1.6S',
-        badge: 'ŞAHİN',
-        clusterName: 'TOFAŞ ŞAHİN',
-        clusterSub: '1.6 S KARB.',
-        cost: 1500,
-        unlockScore: 6000,
-        speedMult: 0.97,
-        accelMult: 1.10,
-        nitroMult: 1.12,
-        steerMult: 1.12,
-        enginePitch: 0.85,
-        engineGrit: 0.34,
-        engineCutoff: 0.92,
-        desc: 'Kıvrak direksiyon, tok karbüratör sesi',
-        stats: { speed: 74, accel: 85, handling: 92 }
-      },
-      {
-        id: 'civic',
-        name: 'Honda Civic RS',
-        badge: 'CIVIC',
-        clusterName: 'HONDA CIVIC',
-        clusterSub: 'VTEC TURBO',
-        cost: 3500,
-        unlockScore: 16000,
-        speedMult: 1.09,
-        accelMult: 1.18,
-        nitroMult: 1.16,
-        steerMult: 1.08,
-        enginePitch: 1.24,
-        engineGrit: 0.24,
-        engineCutoff: 1.18,
-        desc: 'Yüksek devir VTEC sesi & agresif hızlanma',
-        stats: { speed: 90, accel: 94, handling: 88 }
-      },
-      {
-        id: 'passat',
-        name: 'VW Passat 2.0 TSI',
-        badge: 'PASSAT',
-        clusterName: 'VW PASSAT',
-        clusterSub: '2.0 TSI R-LINE',
-        cost: 6000,
-        unlockScore: 30000,
-        speedMult: 1.16,
-        accelMult: 1.14,
-        nitroMult: 1.22,
-        steerMult: 1.02,
-        enginePitch: 0.78,
-        engineGrit: 0.22,
-        engineCutoff: 0.96,
-        desc: 'Otoban kralı, derin motor & en yüksek son hız',
-        stats: { speed: 98, accel: 90, handling: 84 }
       }
     ],
 
@@ -279,6 +233,47 @@
     ],
 
     POPBANG_COST: 1200,
+    XENON_COST: 950,
+
+    // Underglow Neon LED Strips under the car
+    UNDERGLOW_COLORS: [
+      { id: 'none',   name: 'Kapalı',        hex: 0x000000, css: '#1e293b', cost: 0 },
+      { id: 'cyan',   name: 'Buz Mavisi',    hex: 0x38bdf8, css: '#38bdf8', cost: 550 },
+      { id: 'red',    name: 'Ateş Kırmızısı',hex: 0xef4444, css: '#ef4444', cost: 600 },
+      { id: 'purple', name: 'Mor Neon',      hex: 0xa855f7, css: '#a855f7', cost: 650 },
+      { id: 'green',  name: 'Neon Yeşil',    hex: 0x22c55e, css: '#22c55e', cost: 650 },
+      { id: 'gold',   name: 'Kehribar Sarı', hex: 0xfacc15, css: '#facc15', cost: 700 },
+      { id: 'white',  name: 'Kristal Beyaz', hex: 0xf8fafc, css: '#f8fafc', cost: 750 },
+      { id: 'rgb',    name: 'Gökkuşağı RGB', hex: 0x38bdf8, css: 'linear-gradient(90deg,#ef4444,#eab308,#22c55e,#38bdf8,#a855f7)', cost: 1150, animated: true }
+    ],
+
+    // 3-Tier Performance Upgrades (Stock 0 -> Tier 1 -> Tier 2 -> Tier 3)
+    PERF_UPGRADES: {
+      accel: {
+        id: 'accel',
+        storageKey: 'upgradeAccel',
+        icon: '⚡',
+        title: 'Hızlanma (Motor / Performans)',
+        tiers: [
+          { level: 0, name: 'Stok 1.6 Motor',        mult: 0.72, cost: 0,    preview: '%72 İvme' },
+          { level: 1, name: 'Stage 1 Hava & Yazılım', mult: 0.86, cost: 600,  preview: '%86 İvme' },
+          { level: 2, name: 'Büyük Turbo & Cooler',  mult: 1.00, cost: 1400, preview: '%100 İvme' },
+          { level: 3, name: 'Stage 3 Yarış Motoru',  mult: 1.16, cost: 2800, preview: '%116 İvme' }
+        ]
+      },
+      topSpeed: {
+        id: 'topSpeed',
+        storageKey: 'upgradeTopSpeed',
+        icon: '🏁',
+        title: 'Son Hız (Şanzıman / Yazılım)',
+        tiers: [
+          { level: 0, name: 'Stok Şanzıman',         mult: 0.75, cost: 0,    preview: '176 km/h' },
+          { level: 1, name: 'Hız Limiti İptali',     mult: 0.88, cost: 600,  preview: '207 km/h' },
+          { level: 2, name: 'Uzun 6 İleri Oran',     mult: 1.00, cost: 1400, preview: '235 km/h' },
+          { level: 3, name: 'Stage 3 Otoban ECU',    mult: 1.13, cost: 2800, preview: '266 km/h' }
+        ]
+      }
+    },
 
     // EDS Radar & Police Chase Tuning
     EDS_SPEED_LIMIT: 115,

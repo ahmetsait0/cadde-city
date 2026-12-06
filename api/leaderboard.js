@@ -1,11 +1,18 @@
 'use strict';
 
 const LEADERBOARD_KEY = 'leaderboard';
+const PLATES_KEY = 'leaderboard:plates';
 const TOP_LIMIT = 15;
 const MIN_NICK_LEN = 2;
 const MAX_NICK_LEN = 15;
 const MAX_VALID_SCORE = 100000000;
 const DAILY_TTL_SEC = 60 * 60 * 48; // 48 hours
+const PLATE_REGEX = /^68 [A-Z0-9]{1,3} [A-Z0-9]{1,3}$/;
+const TR_CHAR_MAP = {
+  'Ç': 'C', 'ç': 'C', 'Ğ': 'G', 'ğ': 'G',
+  'İ': 'I', 'I': 'I', 'ı': 'I',
+  'Ö': 'O', 'ö': 'O', 'Ş': 'S', 'ş': 'S', 'Ü': 'U', 'ü': 'U'
+};
 
 function getTurkeyDateKey() {
   const trMs = Date.now() + 3 * 3600 * 1000;
@@ -43,6 +50,19 @@ function sanitizeNickname(raw) {
     .trim();
 }
 
+function sanitizePlate(raw) {
+  if (typeof raw !== 'string') return '';
+  const clean = raw
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<[^>]*>/g, '')
+    .replace(/[ÇçĞğİIıÖöŞşÜü]/g, ch => TR_CHAR_MAP[ch] || ch)
+    .toUpperCase()
+    .replace(/[^A-Z0-9 ]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return PLATE_REGEX.test(clean) ? clean : '';
+}
+
 function parseTopEntries(rawArray) {
   if (!Array.isArray(rawArray)) return [];
   const entries = [];
@@ -53,10 +73,47 @@ function parseTopEntries(rawArray) {
     entries.push({
       rank: entries.length + 1,
       nickname: sanitizeNickname(member) || 'Oyuncu',
-      score
+      score,
+      plate: ''
     });
   }
   return entries;
+}
+
+async function attachPlates(redis, entryLists) {
+  const uniqueMembers = [];
+  const seen = new Set();
+  for (const list of entryLists) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (item && item.nickname && !seen.has(item.nickname)) {
+        seen.add(item.nickname);
+        uniqueMembers.push(item.nickname);
+      }
+    }
+  }
+  if (uniqueMembers.length === 0) return;
+
+  let rawPlates = null;
+  try {
+    rawPlates = await redisCommand(redis, ['HMGET', PLATES_KEY, ...uniqueMembers]);
+  } catch (err) {
+    console.error('[leaderboard HMGET plates]', err);
+    return;
+  }
+  if (!Array.isArray(rawPlates)) return;
+
+  const plateMap = new Map();
+  for (let i = 0; i < uniqueMembers.length; i++) {
+    const p = sanitizePlate(rawPlates[i]);
+    if (p) plateMap.set(uniqueMembers[i], p);
+  }
+  for (const list of entryLists) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      item.plate = plateMap.get(item.nickname) || '';
+    }
+  }
 }
 
 async function redisCommand(config, commandArgs) {
@@ -153,6 +210,7 @@ module.exports = async function handler(req, res) {
         'WITHSCORES'
       ]);
       const entries = parseTopEntries(raw);
+      await attachPlates(redis, [entries]);
       sendJson(res, 200, { ok: true, scope, date: dateKey, entries });
     } catch (err) {
       console.error('[leaderboard GET]', err);
@@ -177,6 +235,48 @@ module.exports = async function handler(req, res) {
       return;
     }
 
+    const rawPlate = typeof body.plate === 'string' ? body.plate.trim() : '';
+    const cleanPlate = rawPlate ? sanitizePlate(rawPlate) : '';
+    const isPlateOnly = body.plateOnly === true || (body.score === undefined && rawPlate !== '');
+
+    if (isPlateOnly) {
+      if (rawPlate && !cleanPlate) {
+        sendJson(res, 400, {
+          ok: false,
+          error: 'Plaka formatı "68 XXX XXX" şeklinde olmalıdır.'
+        });
+        return;
+      }
+      try {
+        if (cleanPlate) {
+          await redisCommand(redis, ['HSET', PLATES_KEY, nickname, cleanPlate]);
+        } else {
+          await redisCommand(redis, ['HDEL', PLATES_KEY, nickname]);
+        }
+        const respScope = body.scope === 'daily' ? 'daily' : scope;
+        const [rawAll, rawDaily] = await Promise.all([
+          redisCommand(redis, ['ZREVRANGE', LEADERBOARD_KEY, 0, TOP_LIMIT - 1, 'WITHSCORES']),
+          redisCommand(redis, ['ZREVRANGE', dailyRedisKey, 0, TOP_LIMIT - 1, 'WITHSCORES'])
+        ]);
+        const allEntries = parseTopEntries(rawAll);
+        const dailyEntries = parseTopEntries(rawDaily);
+        await attachPlates(redis, [allEntries, dailyEntries]);
+        sendJson(res, 200, {
+          ok: true,
+          scope: respScope,
+          date: dateKey,
+          plateUpdated: { nickname, plate: cleanPlate },
+          entries: respScope === 'daily' ? dailyEntries : allEntries,
+          allEntries,
+          dailyEntries
+        });
+      } catch (err) {
+        console.error('[leaderboard POST plateOnly]', err);
+        sendJson(res, 502, { ok: false, error: 'Plaka kaydedilemedi.' });
+      }
+      return;
+    }
+
     const rawScore = body.score;
     const isValidScore =
       typeof rawScore === 'number' &&
@@ -195,10 +295,15 @@ module.exports = async function handler(req, res) {
 
     try {
       // Update BOTH All-Time and Today's Daily Leaderboard (strictly greater scores only via GT)
-      await Promise.all([
+      // Always keep valid plate up-to-date in separate hash even if score did not beat PB
+      const writes = [
         redisCommand(redis, ['ZADD', LEADERBOARD_KEY, 'GT', String(rawScore), nickname]),
         redisCommand(redis, ['ZADD', dailyRedisKey, 'GT', String(rawScore), nickname])
-      ]);
+      ];
+      if (cleanPlate) {
+        writes.push(redisCommand(redis, ['HSET', PLATES_KEY, nickname, cleanPlate]));
+      }
+      await Promise.all(writes);
       // Ensure daily key expires cleanly after 48h
       redisCommand(redis, ['EXPIRE', dailyRedisKey, String(DAILY_TTL_SEC)]).catch(() => {});
 
@@ -209,12 +314,13 @@ module.exports = async function handler(req, res) {
       ]);
       const allEntries = parseTopEntries(rawAll);
       const dailyEntries = parseTopEntries(rawDaily);
+      await attachPlates(redis, [allEntries, dailyEntries]);
 
       sendJson(res, 200, {
         ok: true,
         scope: respScope,
         date: dateKey,
-        submitted: { nickname, score: rawScore },
+        submitted: { nickname, score: rawScore, plate: cleanPlate },
         entries: respScope === 'daily' ? dailyEntries : allEntries,
         allEntries,
         dailyEntries

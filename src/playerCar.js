@@ -146,9 +146,33 @@
       this.cabinLight.position.set(0.24, 1.44, 0.25);
       this.cockpitRoot.add(this.cabinLight);
 
-      // Headlight beams (low road-hugging pools visible in night/storm)
+      // Aesthetic Headlight Road Projection (Default: Warm Halogen Yellow; Upgradeable: 6000K Ice-White Xenon)
+      this._xenonMode = false;
+      this._baseBeamOpacity = 0.0;
+      this._underglowActive = false;
+      this._underglowRgbMode = false;
+
+      const roadBeamTex = texFactory.getHeadlightRoadTexture();
+      const beamFadeTex = texFactory.getBeamFadeTexture();
+      const underglowTex = texFactory.getUnderglowTexture();
+
+      this.headlightRoadMat = new THREE.MeshBasicMaterial({
+        map: roadBeamTex,
+        color: 0xffcc66, // Default warm Halogen yellow
+        transparent: true,
+        opacity: 0.14,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      this.headlightRoadMesh = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 34), this.headlightRoadMat);
+      this.headlightRoadMesh.rotation.x = -Math.PI / 2;
+      this.headlightRoadMesh.position.set(0, 0.042, -18.8);
+      this.root.add(this.headlightRoadMesh);
+
+      // Subtle volumetric low-beam haze cones (soft longitudinal fade, zero hard edges)
       this.headlightBeamMat = new THREE.MeshBasicMaterial({
-        color: 0xfef9c3,
+        map: beamFadeTex,
+        color: 0xffd97d,
         transparent: true,
         opacity: 0.0,
         side: THREE.DoubleSide,
@@ -156,16 +180,48 @@
         depthWrite: false
       });
       [-0.64, 0.64].forEach(x => {
-        const beam = new THREE.Mesh(new THREE.ConeGeometry(2.6, 26, 14, 1, true), this.headlightBeamMat);
-        beam.rotation.x = Math.PI / 2;
-        beam.scale.set(1, 1, 0.36);
-        beam.position.set(x, 0.46, -15.4);
+        const beam = new THREE.Mesh(new THREE.ConeGeometry(2.1, 22, 16, 1, true), this.headlightBeamMat);
+        beam.rotation.x = Math.PI / 2 - 0.05;
+        beam.scale.set(1, 1, 0.30);
+        beam.position.set(x, 0.44, -12.8);
         this.root.add(beam);
       });
 
-      // High-Beam Selektör Cones + Glare Flares (Xenon cool-white intense flash!)
+      // Soft headlamp lens glow sprites (visible in front reflections / chase cam)
+      this.lowBeamHaloMat = new THREE.SpriteMaterial({
+        map: texFactory.getLampHaloTexture(),
+        color: 0xffd670,
+        transparent: true,
+        opacity: 0.35,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      [-0.68, 0.68].forEach(x => {
+        const hHalo = new THREE.Sprite(this.lowBeamHaloMat);
+        hHalo.position.set(x, 0.64, -2.26);
+        hHalo.scale.set(1.25, 0.95, 1);
+        this.root.add(hHalo);
+      });
+
+      // Underglow Neon Road Pool (mounted on root so asphalt glow renders smoothly under the Fiat Egea)
+      this.underglowRoadMat = new THREE.MeshBasicMaterial({
+        map: underglowTex,
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      this.underglowRoadMesh = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 6.2), this.underglowRoadMat);
+      this.underglowRoadMesh.rotation.x = -Math.PI / 2;
+      this.underglowRoadMesh.position.set(0, 0.036, 0.0);
+      this.underglowRoadMesh.visible = false;
+      this.root.add(this.underglowRoadMesh);
+
+      // High-Beam Selektör Cones + Glare Flares (warm halogen bright or cool-white Xenon flash)
       this.highBeamMat = new THREE.MeshBasicMaterial({
-        color: 0xe0f2fe,
+        map: beamFadeTex,
+        color: 0xffe49e,
         transparent: true,
         opacity: 0.0,
         side: THREE.DoubleSide,
@@ -174,22 +230,22 @@
       });
       this.highBeamFlareMat = new THREE.SpriteMaterial({
         map: texFactory.getLampHaloTexture(),
-        color: 0xe0f2fe,
+        color: 0xffe49e,
         transparent: true,
         opacity: 0.0,
         blending: THREE.AdditiveBlending,
         depthWrite: false
       });
       [-0.66, 0.66].forEach(x => {
-        const hb = new THREE.Mesh(new THREE.ConeGeometry(4.2, 56, 14, 1, true), this.highBeamMat);
-        hb.rotation.x = Math.PI / 2;
-        hb.scale.set(1, 1, 0.42);
-        hb.position.set(x, 0.62, -30.2);
+        const hb = new THREE.Mesh(new THREE.ConeGeometry(3.9, 52, 16, 1, true), this.highBeamMat);
+        hb.rotation.x = Math.PI / 2 - 0.03;
+        hb.scale.set(1, 1, 0.36);
+        hb.position.set(x, 0.56, -27.5);
         this.root.add(hb);
 
         const flare = new THREE.Sprite(this.highBeamFlareMat);
-        flare.position.set(x, 0.68, -2.35);
-        flare.scale.set(2.4, 2.4, 1);
+        flare.position.set(x, 0.66, -2.32);
+        flare.scale.set(2.3, 2.3, 1);
         this.root.add(flare);
       });
 
@@ -327,7 +383,37 @@
 
     setLighting(cabinIntensity, beamOpacity) {
       this.cabinLight.intensity = cabinIntensity;
-      this.headlightBeamMat.opacity = beamOpacity;
+      this._baseBeamOpacity = beamOpacity || 0;
+      this._syncHeadlightAndUnderglowIntensity();
+    }
+
+    _syncHeadlightAndUnderglowIntensity() {
+      const b = this._baseBeamOpacity || 0;
+      const isXenon = !!this._xenonMode;
+      // Aesthetic road-hugging projection: subtle warm/xenon cast in daytime, vivid projector spread in night/storm
+      const roadOp = b > 0.01
+        ? Math.min(isXenon ? 0.94 : 0.78, 0.28 + b * (isXenon ? 3.5 : 2.8))
+        : (isXenon ? 0.22 : 0.14);
+      if (this.headlightRoadMat) this.headlightRoadMat.opacity = roadOp;
+      if (this.headlightRoadMesh) {
+        this.headlightRoadMesh.scale.set(isXenon ? 1.08 : 1.0, isXenon ? 1.18 : 1.0, 1);
+      }
+      // Subtle volumetric haze only when dusk/night/storm/snow
+      if (this.headlightBeamMat) {
+        this.headlightBeamMat.opacity = b > 0.01 ? b * (isXenon ? 0.62 : 0.46) : 0.0;
+      }
+      if (this.lowBeamHaloMat) {
+        this.lowBeamHaloMat.opacity = b > 0.01 ? (isXenon ? 0.78 : 0.60) : (isXenon ? 0.36 : 0.24);
+      }
+      // Underglow road halo intensity (brighter at night/storm, clean tasteful neon in daylight)
+      if (this.underglowRoadMat && this.underglowRoadMesh) {
+        const showUg = !!this._underglowActive;
+        this.underglowRoadMesh.visible = showUg;
+        this.underglowRoadMat.opacity = showUg ? (b > 0.08 ? 0.90 : 0.56) : 0.0;
+      }
+      if (this.underglowTubeGroup) {
+        this.underglowTubeGroup.visible = !!this._underglowActive;
+      }
     }
 
     // ==================== 1ST PERSON FIAT EGEA COCKPIT ====================
@@ -2462,13 +2548,31 @@
       frontPlate.rotation.y = Math.PI;
       bt.add(frontPlate);
 
-      // Headlights (white LED)
-      const headMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, toneMapped: false });
+      // Headlights (Default warm Halogen yellow; upgrades to crisp ice-white Xenon)
+      this.extHeadlightMat = new THREE.MeshBasicMaterial({ color: 0xffe184, toneMapped: false });
       [-0.68, 0.68].forEach(hx => {
-        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.13, 0.06), headMat);
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.13, 0.06), this.extHeadlightMat);
         hl.position.set(hx, 0.64, -2.19);
         bt.add(hl);
       });
+
+      // Underglow Neon LED Tubes mounted under side skirts, front lip & rear diffuser
+      this.underglowTubeMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, toneMapped: false });
+      this.underglowTubeGroup = new THREE.Group();
+      this.underglowTubeGroup.visible = false;
+      const sideTubeGeo = new THREE.BoxGeometry(0.045, 0.032, 2.55);
+      [-0.90, 0.90].forEach(sx => {
+        const tube = new THREE.Mesh(sideTubeGeo, this.underglowTubeMat);
+        tube.position.set(sx, 0.17, 0.0);
+        this.underglowTubeGroup.add(tube);
+      });
+      const endTubeGeo = new THREE.BoxGeometry(1.42, 0.032, 0.045);
+      [-2.08, 2.08].forEach(sz => {
+        const tube = new THREE.Mesh(endTubeGeo, this.underglowTubeMat);
+        tube.position.set(0, 0.18, sz);
+        this.underglowTubeGroup.add(tube);
+      });
+      bt.add(this.underglowTubeGroup);
 
       // Smoked Housing + High-Contrast Glowing Rear LED Taillights + 3rd Brake Bar
       this.extTailMat = new THREE.MeshBasicMaterial({ color: 0xff2424, toneMapped: false });
@@ -2561,28 +2665,14 @@
       });
     }
 
-    // Apply live Garage customizations (vehicle model, paint, plate, cabin RGB LED, tesbih, rims)
+    // Apply live Garage customizations (paint, plate, cabin RGB LED, underglow LED, halogen/xenon headlights, tesbih, rims)
     applyGarageConfig(cfg) {
       if (!cfg) return;
-      const carDef = (CFG.PLAYER_CARS || []).find(c => c.id === cfg.carModel) || (CFG.PLAYER_CARS && CFG.PLAYER_CARS[0]);
-      if (carDef) {
-        this._carDef = carDef;
-        // Distinct exterior proportions & spoiler style per vehicle model
-        if (this.extBodyTilt) {
-          if (carDef.id === 'sahin') {
-            this.extBodyTilt.scale.set(0.95, 1.03, 0.96);
-            if (this.extSpoiler) this.extSpoiler.visible = false;
-          } else if (carDef.id === 'civic') {
-            this.extBodyTilt.scale.set(1.02, 0.95, 1.01);
-            if (this.extSpoiler) { this.extSpoiler.visible = true; this.extSpoiler.scale.set(1.06, 2.2, 1.4); }
-          } else if (carDef.id === 'passat') {
-            this.extBodyTilt.scale.set(1.04, 0.99, 1.07);
-            if (this.extSpoiler) { this.extSpoiler.visible = true; this.extSpoiler.scale.set(0.98, 0.8, 0.9); }
-          } else {
-            this.extBodyTilt.scale.set(1, 1, 1);
-            if (this.extSpoiler) { this.extSpoiler.visible = true; this.extSpoiler.scale.set(1, 1, 1); }
-          }
-        }
+      const carDef = (CFG.PLAYER_CARS && CFG.PLAYER_CARS[0]) || { id: 'egea', clusterName: 'FIAT EGEA', clusterSub: '1.6 MULTIJET' };
+      this._carDef = carDef;
+      if (this.extBodyTilt) {
+        this.extBodyTilt.scale.set(1, 1, 1);
+        if (this.extSpoiler) { this.extSpoiler.visible = true; this.extSpoiler.scale.set(1, 1, 1); }
       }
 
       // Paint color (synced between cockpit hood and 3rd-person exterior body)
@@ -2599,6 +2689,34 @@
         this.ambientLedMat.color.setHex(ledDef.hex);
       }
 
+      // Underglow Neon LED under the car (off, solid color, or animated rainbow RGB)
+      const ugDef = (CFG.UNDERGLOW_COLORS || []).find(u => u.id === cfg.underglowColor);
+      this._underglowActive = !!(ugDef && ugDef.id !== 'none');
+      this._underglowRgbMode = !!(ugDef && ugDef.animated);
+      if (ugDef && this._underglowActive && !this._underglowRgbMode) {
+        if (this.underglowRoadMat) this.underglowRoadMat.color.setHex(ugDef.hex);
+        if (this.underglowTubeMat) this.underglowTubeMat.color.setHex(ugDef.hex);
+      }
+
+      // Headlights: Default Warm Halogen Yellow vs Upgraded 6000K Ice-White Xenon
+      this._xenonMode = !!cfg.xenonEnabled;
+      if (this._xenonMode) {
+        if (this.headlightRoadMat) this.headlightRoadMat.color.setHex(0xd8f3ff);
+        if (this.headlightBeamMat) this.headlightBeamMat.color.setHex(0xbae6fd);
+        if (this.lowBeamHaloMat) this.lowBeamHaloMat.color.setHex(0xe0f2fe);
+        if (this.extHeadlightMat) this.extHeadlightMat.color.setHex(0xf0f9ff);
+        if (this.highBeamMat) this.highBeamMat.color.setHex(0xe0f2fe);
+        if (this.highBeamFlareMat) this.highBeamFlareMat.color.setHex(0xe0f2fe);
+      } else {
+        if (this.headlightRoadMat) this.headlightRoadMat.color.setHex(0xffcc66);
+        if (this.headlightBeamMat) this.headlightBeamMat.color.setHex(0xffd97d);
+        if (this.lowBeamHaloMat) this.lowBeamHaloMat.color.setHex(0xffd670);
+        if (this.extHeadlightMat) this.extHeadlightMat.color.setHex(0xffe184);
+        if (this.highBeamMat) this.highBeamMat.color.setHex(0xffe49e);
+        if (this.highBeamFlareMat) this.highBeamFlareMat.color.setHex(0xffe49e);
+      }
+      this._syncHeadlightAndUnderglowIntensity();
+
       // Tesbih bead color
       const tesbihDef = (CFG.TESBIH_COLORS || []).find(t => t.id === cfg.tesbihColor);
       if (tesbihDef && this.tesbihBeadMat) {
@@ -2612,9 +2730,9 @@
         this.extRimMat.needsUpdate = true;
       }
 
-      // Custom 68 license plate
-      if (this.extPlateMat && cfg.plateText) {
-        const cleanPlate = String(cfg.plateText).toUpperCase().replace(/[^A-Z0-9 ]/g, '').trim().slice(0, 11) || '68 AKS 068';
+      // Custom 68 license plate (front & rear bumper procedural canvas texture)
+      if (this.extPlateMat) {
+        const cleanPlate = (CC.LeaderboardClient && CC.LeaderboardClient.sanitizePlate(cfg.plateText || '')) || '68 AKS 068';
         this.extPlateMat.map = this.tf.getLicensePlateTexture(cleanPlate);
         this.extPlateMat.needsUpdate = true;
       }
@@ -2746,17 +2864,17 @@
       g.fillText(dur > 0 ? M.fmtTime(dur) : '∞', ix + iw, 254);
       g.textAlign = 'left';
 
-      // Spectrum analyzer
+      // Spectrum analyzer (single shared vertical gradient outside the bar loop — zero per-bar allocations!)
       const spec = (tapeState.playing && audio.ready) ? audio.getSpectrum() : null;
       const nb = this.specLevels.length, bw = iw / nb;
+      const sg = g.createLinearGradient(0, 336, 0, 270);
+      sg.addColorStop(0, tr.color2); sg.addColorStop(1, tr.color);
+      g.fillStyle = sg;
       for (let i = 0; i < nb; i++) {
         const v = spec ? spec[Math.min(spec.length - 1, 1 + Math.floor(i * 1.9))] / 255 : 0;
         this.specLevels[i] = Math.max(v, this.specLevels[i] - dt * 1.8);
         const bh = 4 + this.specLevels[i] * 66;
         const by = 336 - bh;
-        const sg = g.createLinearGradient(0, 336, 0, 270);
-        sg.addColorStop(0, tr.color2); sg.addColorStop(1, tr.color);
-        g.fillStyle = sg;
         roundRectPath(g, ix + i * bw + 2, by, bw - 4, bh, 3); g.fill();
       }
 
@@ -3227,9 +3345,14 @@
         }
       }
 
-      // Live Rainbow RGB Cabin Ambient LED animation when RGB mode selected
+      // Live Rainbow RGB Cabin Ambient LED & Underglow Neon animation
       if (this._ledRgbMode && this.ambientLedMat) {
         this.ambientLedMat.color.setHSL((nowSec * 0.22) % 1, 0.95, 0.55);
+      }
+      if (this._underglowActive && this._underglowRgbMode) {
+        const h = (nowSec * 0.25) % 1;
+        if (this.underglowRoadMat) this.underglowRoadMat.color.setHSL(h, 0.98, 0.56);
+        if (this.underglowTubeMat) this.underglowTubeMat.color.setHSL(h, 0.98, 0.62);
       }
 
       // Fireplace screen frame (top row of the sheet is frame 0; texture V runs bottom-up)

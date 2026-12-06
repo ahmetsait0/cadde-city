@@ -321,12 +321,13 @@
     }
 
     // Gear- & RPM-Proportional Warm Lowpass Synthetic Engine
-    updateEngine(rpm, speedKmh, throttle, gear, acLevel, nitroActive, screechIntensity) {
+    updateEngine(rpm, speedKmh, throttle, gear, acLevel, nitroActive, screechIntensity, topSpeedKmh = 235) {
       if (!this.ready || !this.ctx) return;
       const now = this.ctx.currentTime;
       const gIdx = Math.max(1, Math.min(6, gear < 1 ? 1 : gear));
       const rpmNorm = Math.max(0, Math.min(1.12, (rpm - 850) / 5750));
-      const spdNorm = Math.max(0, Math.min(1.25, speedKmh / 235));
+      const maxSpd = Math.max(140, topSpeedKmh || 235);
+      const spdNorm = Math.max(0, Math.min(1.20, speedKmh / maxSpd));
       const prof = this._engineProfile || { pitch: 1.0, grit: 0.16, cutoff: 1.0 };
 
       // Firing frequency directly proportional to engine RPM + per-vehicle character
