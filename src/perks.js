@@ -1,7 +1,7 @@
 (function (CC) {
   'use strict';
 
-  // Every PERK_INTERVAL_KM the run pauses and the driver picks 1 of 3 run-only perks.
+  // Every PERK_INTERVAL_SCORE points the run pauses and the driver picks 1 of 3 run-only perks.
   // Perks reset when a new run starts. Effects are read by main.js through PerkSystem.mod.
   const PERKS = [
     {
@@ -33,7 +33,7 @@
       this.onClose = opts.onClose || function () {};
       this.levels = {};
       this.shield = 0;
-      this.nextKm = this.interval();
+      this.nextScore = this.interval();
       this.isOpen = false;
       this.choices = [];
       this.mod = {};
@@ -41,12 +41,12 @@
       this._buildDom();
     }
 
-    interval() { return Math.max(0.01, Number(this.cfg.PERK_INTERVAL_KM) || 25); }
+    interval() { return Math.max(1, Number(this.cfg.PERK_INTERVAL_SCORE) || 25000); }
 
     reset() {
       this.levels = {};
       this.shield = 0;
-      this.nextKm = this.interval();
+      this.nextScore = this.interval();
       this._recompute();
       this.close(true);
       this.renderHud(0);
@@ -72,9 +72,9 @@
     }
 
     // Call every frame while driving; returns true when the panel was opened
-    check(tripKm, ctx) {
-      if (this.isOpen || tripKm < this.nextKm) return false;
-      this.nextKm += this.interval();
+    check(score, ctx) {
+      if (this.isOpen || score < this.nextScore) return false;
+      this.nextScore += this.interval();
       this.open(ctx);
       return true;
     }
@@ -106,7 +106,7 @@
         btn.addEventListener('click', () => this.choose(i));
         this.cardsEl.appendChild(btn);
       });
-      this.titleEl.textContent = `🎁 ${Math.round(this.nextKm - this.interval())} KM ÖDÜLÜ`;
+      this.titleEl.textContent = `🎁 ${Math.round(this.nextScore - this.interval()).toLocaleString('tr-TR')} PUAN ÖDÜLÜ`;
       this.root.classList.remove('hidden');
       this.onOpen();
     }
@@ -135,7 +135,7 @@
       return true;
     }
 
-    renderHud(tripKm) {
+    renderHud(score) {
       if (!this.hudEl) return;
       const parts = [];
       PERKS.forEach(p => {
@@ -146,8 +146,8 @@
           parts.push(`<span class="perk-chip" title="${p.name}">${p.icon}${l > 1 ? l : ''}</span>`);
         }
       });
-      const left = Math.max(0, this.nextKm - tripKm);
-      parts.push(`<span class="perk-next">🎁 ${left < 1 ? left.toFixed(2) : left.toFixed(1)} km</span>`);
+      const left = Math.max(0, Math.ceil(this.nextScore - score));
+      parts.push(`<span class="perk-next">🎁 ${left.toLocaleString('tr-TR')} puan</span>`);
       const html = parts.join('');
       if (html !== this._lastHud) {
         this._lastHud = html;

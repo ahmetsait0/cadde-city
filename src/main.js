@@ -1546,7 +1546,7 @@
       }
     });
 
-    // Run perks: every CFG.PERK_INTERVAL_KM the game pauses and offers 3 perks (src/perks.js)
+    // Run perks: every CFG.PERK_INTERVAL_SCORE points the game pauses and offers 3 perks (src/perks.js)
     const perks = new CC.PerkSystem({
       cfg: CFG,
       onOpen: () => {
@@ -2238,7 +2238,6 @@
         car.odo += kmStep;
         car.trip += kmStep;
         if (car.speed > run.maxSpeed) run.maxSpeed = car.speed;
-        if (perks.check(car.trip, { mode: run.mode, hp: run.hp, maxHp: CFG.MAX_HP })) return;
 
         // Wrong-Way Risk Multiplier (driving fast in oncoming left lanes x < -0.55)
         if (car.x < -0.55 && car.speed > 65) {
@@ -2396,6 +2395,9 @@
           if (run.hp <= 0) triggerGameOver();
         }
       }
+
+      // Perk pick once the score passes the next 25.000-point mark (opens the panel and freezes the game)
+      if (gameState === 'playing') perks.check(run.score, { mode: run.mode, hp: run.hp, maxHp: CFG.MAX_HP });
 
       // Steering wheel & Horn slam
       car.wheelRot = M.expDamp(car.wheelRot, -car.steer * 1.15, 12, dt);
@@ -2575,7 +2577,7 @@
       const upgradedTopKmh = (CFG.GEARS[6] ? CFG.GEARS[6].max : 235) * cSpdMult;
       audio.updateEngine(car.rpm, Math.abs(car.speed), car.throttle, car.gear, acState.level, car.nitroActive, screech, upgradedTopKmh);
       audio.updatePoliceSiren(polState.active, polState.proximity, nowSec);
-      perks.renderHud(car.trip);
+      perks.renderHud(run.score);
       ui.updateHud(run, car, store.get('highScore'), {
         cash: store.get('cash'),
         wrongWay: wrongWayState,
