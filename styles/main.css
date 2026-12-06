@@ -292,9 +292,10 @@ body.radio-hover, body.radio-hover * { cursor: pointer !important; }
   color: #082f49;
   box-shadow: 0 0 22px rgba(125, 211, 252, 0.95);
 }
-.hud-btn.flirt-btn {
-  background: linear-gradient(135deg, #db2777, #9333ea);
-  border-color: #f472b6;
+.hud-btn.compliment-btn {
+  background: linear-gradient(135deg, #ec4899, #be185d);
+  border-color: #f9a8d4;
+  color: #fff;
 }
 .hud-btn.smoke-btn {
   background: linear-gradient(135deg, #475569, #1e293b);
@@ -304,6 +305,59 @@ body.radio-hover, body.radio-hover * { cursor: pointer !important; }
   background: linear-gradient(135deg, #e2e8f0, #64748b);
   border-color: #f8fafc;
   color: #0f172a;
+}
+
+/* 5-Second Independent +0.5x Action Buff Countdown & Progress Sweep (GPU-composited) */
+.buff-btn {
+  position: relative;
+  overflow: hidden;
+}
+.buff-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(74, 222, 128, 0.36), rgba(56, 189, 248, 0.28));
+  transform-origin: bottom center;
+  transform: scaleY(0);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 0.14s ease;
+}
+.buff-btn.buff-active::before {
+  transform: scaleY(var(--buff-p, 0));
+  opacity: 1;
+}
+.buff-btn.buff-active {
+  box-shadow: 0 0 14px rgba(74, 222, 128, 0.62) !important;
+  border-color: #86efac !important;
+}
+.buff-cd {
+  display: none;
+  position: relative;
+  z-index: 2;
+  margin-left: 3px;
+  font-size: 9.5px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #fef08a;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+}
+.buff-btn.buff-active .buff-cd {
+  display: inline-block;
+}
+.touch-btn.buff-btn .buff-cd {
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  transform: translateX(-50%);
+  margin-left: 0;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: rgba(2, 6, 23, 0.82);
+  font-size: 9px;
+  line-height: 1.25;
 }
 .hud-btn.smoke-btn.puffing {
   background: linear-gradient(135deg, #ea580c, #9a3412);
@@ -598,19 +652,6 @@ body.radio-hover, body.radio-hover * { cursor: pointer !important; }
   background: linear-gradient(135deg, rgba(236, 72, 153, 0.94), rgba(190, 24, 93, 0.94));
   border: 1px solid #fbcfe8;
 }
-#gf-bubble.angry {
-  background: linear-gradient(135deg, rgba(220, 38, 38, 0.98), rgba(153, 27, 27, 0.98));
-  border: 2px solid #fef08a;
-  box-shadow: 0 6px 18px rgba(239, 68, 68, 0.55);
-  animation: angryBubbleShake 0.14s linear 4;
-}
-@keyframes angryBubbleShake {
-  0% { transform: translate3d(0, 0, 0) scale(1.03); }
-  25% { transform: translate3d(-4px, 2px, 0) scale(1.04); }
-  50% { transform: translate3d(4px, -2px, 0) scale(1.03); }
-  75% { transform: translate3d(-3px, -1px, 0) scale(1.04); }
-  100% { transform: translate3d(0, 0, 0) scale(1); }
-}
 #rage-bubble {
   left: 18px;
   top: clamp(128px, 17.5vh, 154px);
@@ -865,7 +906,7 @@ body.is-mobile-device #hud-stats {
   left: max(8px, env(safe-area-inset-left));
   padding: 5px 9px;
   min-width: 0;
-  max-width: min(230px, 42vw);
+  max-width: min(318px, 38.5vw);
   border-radius: 11px;
   background: rgba(8, 13, 25, 0.56);
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -909,12 +950,22 @@ body.is-mobile-device #hud-score {
 body.is-mobile-device .meta-row {
   grid-column: 1 / -1;
   grid-row: 2;
-  font-size: 9.5px;
-  gap: 6px;
+  font-size: 9px;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+body.is-mobile-device .meta-row > span {
+  white-space: nowrap;
+}
+body.is-mobile-device #hud-vibe-mult {
+  font-size: 8.5px;
+  padding: 1px 4px;
+  white-space: nowrap;
 }
 body.is-mobile-device .level-badge {
   font-size: 8.5px;
   padding: 1px 5px;
+  white-space: nowrap;
 }
 body.is-mobile-device #hud-lives {
   grid-column: 1 / -1;
@@ -993,6 +1044,8 @@ body.is-mobile-device #hud-actions {
 }
 body.is-mobile-device #highbeam-btn,
 body.is-mobile-device #smoke-hud-btn,
+body.is-mobile-device #monster-hud-btn,
+body.is-mobile-device #compliment-hud-btn,
 body.is-mobile-device #mute-btn,
 body.is-mobile-device #cam-btn,
 body.is-mobile-device #drawer-btn {
@@ -1233,9 +1286,10 @@ body.is-mobile-device .touch-sec-btn.horn {
   background: rgba(217, 119, 6, 0.54);
   border-color: rgba(253, 224, 71, 0.72);
 }
-body.is-mobile-device .touch-sec-btn.flirt {
-  background: rgba(219, 39, 119, 0.54);
-  border-color: rgba(244, 114, 182, 0.74);
+body.is-mobile-device .touch-sec-btn.compliment {
+  background: rgba(236, 72, 153, 0.58);
+  border-color: rgba(249, 168, 212, 0.82);
+  box-shadow: 0 0 12px rgba(236, 72, 153, 0.32);
 }
 
 /* 7. Mobile Settings Drawer & Scrollable Modals */
@@ -2581,24 +2635,80 @@ body.is-mobile-device .lb-plate-txt {
 .badge-card-state { font-size: 10.5px; font-weight: 800; margin-top: 3px; color: #facc15; }
 .badge-card.unlocked .badge-card-state { color: #4ade80; }
 
-/* Mobile compact layout for new HUD & Garage */
-body.is-mobile-device #mission-card {
-  top: auto;
-  bottom: max(136px, calc(env(safe-area-inset-bottom) + 128px));
-  left: max(8px, env(safe-area-inset-left));
-  min-width: 145px;
-  max-width: 185px;
-  padding: 5px 8px;
-}
-body.is-mobile-device #wrongway-badge {
-  top: max(calc(max(6px, env(safe-area-inset-top)) + 74px), 19.5vh);
-  padding: 4px 10px;
-  font-size: 11px;
+/* Mobile compact top-pinned layout for Police Bar, Combo, Wrong-Way & Missions (stays far above horizon even at 844x310!) */
+body.is-mobile-device #center-alerts {
+  position: fixed;
+  top: max(6px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: auto;
+  max-width: min(228px, 36vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  z-index: 26;
+  pointer-events: none;
 }
 body.is-mobile-device #police-hud {
-  top: max(calc(max(6px, env(safe-area-inset-top)) + 102px), 24vh);
-  min-width: 170px;
-  padding: 5px 10px;
+  position: relative;
+  top: auto;
+  left: auto;
+  transform: none;
+  order: 1;
+  min-width: 156px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 10px;
+}
+body.is-mobile-device #police-hud .police-head {
+  font-size: 9.5px;
+  gap: 5px;
+  margin-bottom: 3px;
+  white-space: nowrap;
+}
+body.is-mobile-device #police-hud .police-siren-dot {
+  width: 6.5px;
+  height: 6.5px;
+}
+body.is-mobile-device #police-hud .police-bar {
+  height: 4px;
+}
+body.is-mobile-device #combo-wrap {
+  position: relative;
+  top: auto;
+  left: auto;
+  transform: none;
+  order: 2;
+  display: none;
+  padding: 3px 10px;
+  min-width: 104px;
+  border-radius: 9px;
+}
+body.is-mobile-device #combo-wrap.show {
+  display: block;
+  opacity: 1;
+  transform: none;
+}
+body.is-mobile-device #combo-wrap.pop {
+  animation: none;
+}
+body.is-mobile-device #wrongway-badge {
+  position: relative;
+  top: auto;
+  left: auto;
+  transform: none;
+  order: 3;
+  padding: 3px 9px;
+  font-size: 10px;
+}
+body.is-mobile-device #mission-card {
+  top: auto;
+  bottom: max(124px, calc(env(safe-area-inset-bottom) + 116px));
+  left: max(8px, env(safe-area-inset-left));
+  min-width: 140px;
+  max-width: 178px;
+  padding: 4px 8px;
 }
 
 /* Subtle Monster / Smoke Multiplier Bonus Pill */
@@ -2765,13 +2875,7 @@ body.is-mobile-device .vibe-mult-pill {
 }
 @media (max-height: 430px) {
   body.is-mobile-device #toast {
-    top: calc(max(6px, env(safe-area-inset-top)) + 42px);
-  }
-  body.is-mobile-device #wrongway-badge {
-    top: calc(max(6px, env(safe-area-inset-top)) + 68px);
-  }
-  body.is-mobile-device #police-hud {
-    top: calc(max(6px, env(safe-area-inset-top)) + 94px);
+    top: calc(max(6px, env(safe-area-inset-top)) + 38px);
   }
   .garage-card {
     padding: 12px 14px;
@@ -2786,6 +2890,69 @@ body.is-mobile-device .vibe-mult-pill {
   .perf-card-title { font-size: 12px; }
   .perf-preview-row { font-size: 11px; padding: 4px 7px; }
   .perf-upgrade-btn { padding: 6px 8px; font-size: 11.5px; }
+}
+
+/* Ultra-short non-fullscreen mobile landscape (browser address bar open, e.g. 844x310) */
+@media (max-height: 360px) {
+  body.is-mobile-device #minimap-wrap {
+    top: calc(max(6px, env(safe-area-inset-top)) + 54px);
+    width: 72px;
+    padding: 2px;
+  }
+  body.is-mobile-device #minimap-canvas {
+    width: 66px;
+    height: 66px;
+  }
+  body.is-mobile-device #mission-card {
+    bottom: max(84px, calc(env(safe-area-inset-bottom) + 78px));
+    padding: 3px 7px;
+  }
+  body.is-mobile-device .steer-btn {
+    height: 66px;
+  }
+  body.is-mobile-device .touch-secondary {
+    top: calc(max(6px, env(safe-area-inset-top)) + 44px);
+    right: max(8px, env(safe-area-inset-right));
+    flex-direction: row;
+    gap: 5px;
+  }
+  body.is-mobile-device .touch-sec-btn {
+    width: 34px;
+    height: 34px;
+    font-size: 14px;
+  }
+  body.is-mobile-device #gf-bubble {
+    right: calc(max(8px, env(safe-area-inset-right)) + 84px);
+    top: calc(max(6px, env(safe-area-inset-top)) + 44px);
+    max-width: 170px;
+  }
+  body.is-mobile-device .pedal-left-col,
+  body.is-mobile-device .pedal-right-col {
+    gap: 4px;
+  }
+  body.is-mobile-device .touch-btn.touch-action-orb {
+    width: 42px;
+    height: 42px;
+    font-size: 17px;
+  }
+  body.is-mobile-device .touch-btn.brake,
+  body.is-mobile-device .touch-btn.gas {
+    width: 62px;
+    height: 70px;
+    border-radius: 13px;
+  }
+  body.is-mobile-device .pedal-svg {
+    width: 24px;
+    height: 20px;
+  }
+  body.is-mobile-device .pedal-svg.gas-svg {
+    height: 28px;
+  }
+  body.is-mobile-device #toast {
+    top: calc(max(6px, env(safe-area-inset-top)) + 34px);
+    font-size: 10px;
+    padding: 3px 10px;
+  }
 }
 @media (max-width: 680px) {
   .garage-cars-grid, .mod-grid, .badges-grid { grid-template-columns: 1fr; }
@@ -2842,4 +3009,380 @@ body.is-mobile-device .vibe-mult-pill {
   font-size: 11px;
   color: rgba(226, 232, 240, 0.7);
   line-height: 1.35;
+}
+
+/* ==================== STAGE BADGES, STOCK LEADERBOARD FILTER, 3-TAB GARAGE & STREET MISSIONS ==================== */
+.stage-badge,
+.lb-stage-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  letter-spacing: 0.45px;
+  border-radius: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.1;
+}
+.stage-badge {
+  font-size: 10.5px;
+  padding: 3px 8px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+}
+.lb-stage-badge {
+  font-size: 9px;
+  padding: 2px 5px;
+  border: 1px solid rgba(148, 163, 184, 0.42);
+}
+.stage-stok {
+  background: rgba(100, 116, 139, 0.28);
+  border-color: rgba(148, 163, 184, 0.52);
+  color: #cbd5e1;
+}
+.stage-1 {
+  background: rgba(14, 165, 233, 0.22);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #7dd3fc;
+}
+.stage-2 {
+  background: rgba(168, 85, 247, 0.24);
+  border-color: rgba(192, 132, 252, 0.68);
+  color: #e9d5ff;
+}
+.stage-3 {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.34), rgba(239, 68, 68, 0.28));
+  border-color: rgba(250, 204, 21, 0.78);
+  color: #fde047;
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.25);
+}
+
+/* Compact "Tümü" / "Sadece Stok" Leaderboard Mode Filter */
+.lb-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.lb-mode-btn {
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.62);
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.lb-mode-btn:hover {
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.45);
+}
+.lb-mode-btn.active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.68);
+  color: #e0f2fe;
+}
+.lb-mode-btn[data-lb-mode="stock"].active {
+  background: rgba(250, 204, 21, 0.16);
+  border-color: rgba(250, 204, 21, 0.62);
+  color: #fef08a;
+}
+
+/* Sticky-Header 3-Tab Mobile-Friendly Garage Modal */
+.garage-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden !important;
+  max-height: min(92vh, 92dvh);
+}
+.garage-sticky-head {
+  flex-shrink: 0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  margin-bottom: 10px;
+}
+.garage-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.garage-heading-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.garage-top-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.garage-stock-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.78);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.garage-stock-toggle .stock-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #64748b;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+.garage-stock-toggle.active {
+  background: rgba(250, 204, 21, 0.18);
+  border-color: rgba(250, 204, 21, 0.8);
+  color: #fef08a;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.25);
+}
+.garage-stock-toggle.active .stock-dot {
+  background: #facc15;
+  box-shadow: 0 0 8px #facc15;
+}
+.garage-tabs.garage-tabs-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin-bottom: 4px;
+}
+.garage-scroll-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 2px;
+}
+.perf-stock-banner {
+  background: rgba(250, 204, 21, 0.12);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  color: #fef08a;
+  border-radius: 9px;
+  padding: 7px 10px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  margin-bottom: 9px;
+}
+.perf-card.stock-paused {
+  opacity: 0.76;
+  border-style: dashed;
+}
+.cosmetic-note {
+  font-size: 11.5px;
+  color: #cbd5e1;
+  background: rgba(56, 189, 248, 0.10);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 9px;
+  padding: 7px 10px;
+  margin-bottom: 10px;
+  text-align: left;
+}
+.plate-tab-box {
+  max-width: 520px;
+  margin: 4px auto;
+  padding: 14px 16px;
+}
+.plate-tab-desc {
+  font-size: 12px;
+  color: #94a3b8;
+  line-height: 1.4;
+  margin: 6px 0 12px;
+  text-align: left;
+}
+.badges-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.badges-pane-title {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: #fde047;
+}
+
+/* Compact 3-Slot Mini Street Missions Panel (Start & Pause Screens Only) */
+.missions-panel {
+  background: rgba(2, 6, 23, 0.62);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  border-radius: 12px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  text-align: left;
+}
+.pause-missions-panel {
+  margin-top: 2px;
+  margin-bottom: 12px;
+}
+.missions-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.7px;
+  color: #7dd3fc;
+  margin-bottom: 6px;
+}
+.missions-panel-sub {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #94a3b8;
+  letter-spacing: 0.2px;
+}
+.missions-compact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.mission-mini-row {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 8px;
+  padding: 5px 8px;
+}
+.mission-mini-row.done {
+  border-color: rgba(74, 222, 128, 0.50);
+  background: rgba(22, 101, 52, 0.22);
+}
+.mission-mini-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.mission-mini-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e2e8f0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mission-mini-row.done .mission-mini-title {
+  color: #bbf7d0;
+}
+.mission-mini-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.mission-mini-prog {
+  font-size: 10px;
+  font-weight: 800;
+  color: #93c5fd;
+  font-variant-numeric: tabular-nums;
+}
+.mission-mini-row.done .mission-mini-prog {
+  color: #4ade80;
+}
+.mission-mini-reward {
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #fde047;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  padding: 1px 5px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.mission-mini-track {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  overflow: hidden;
+}
+.mission-mini-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #4ade80);
+  transition: width 0.2s ease;
+}
+
+/* Mobile Landscape Compact Adjustments for 3-Tab Garage, Stage Badges & Missions */
+body.is-mobile-device .lb-stage-badge {
+  font-size: 7.5px;
+  padding: 1px 4px;
+}
+body.is-mobile-device .lb-mode-tabs {
+  gap: 4px;
+  margin-bottom: 6px;
+}
+body.is-mobile-device .lb-mode-btn {
+  padding: 4px 6px;
+  font-size: 10px;
+}
+body.is-mobile-device .missions-panel {
+  padding: 6px 8px;
+  margin-bottom: 7px;
+}
+body.is-mobile-device .mission-mini-row {
+  padding: 4px 6px;
+}
+body.is-mobile-device .mission-mini-title {
+  font-size: 10px;
+}
+body.is-mobile-device .garage-card {
+  padding: 10px 12px;
+  max-height: calc(100dvh - 14px);
+}
+body.is-mobile-device .garage-sticky-head {
+  margin-bottom: 7px;
+}
+body.is-mobile-device .garage-top {
+  margin-bottom: 6px;
+  gap: 6px;
+}
+body.is-mobile-device .garage-heading {
+  font-size: 15px;
+}
+body.is-mobile-device .garage-stock-toggle {
+  padding: 4px 8px;
+  font-size: 10px;
+}
+body.is-mobile-device .stage-badge {
+  font-size: 9.5px;
+  padding: 2px 6px;
+}
+body.is-mobile-device .garage-tabs.garage-tabs-3 {
+  gap: 5px;
+}
+body.is-mobile-device .garage-tab {
+  padding: 5px 6px;
+  font-size: 11px;
+}
+body.is-mobile-device .cosmetic-note,
+body.is-mobile-device .perf-stock-banner {
+  font-size: 10.5px;
+  padding: 5px 8px;
+  margin-bottom: 7px;
+}
+@media (max-height: 430px) {
+  body.is-mobile-device .perf-upgrades-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  body.is-mobile-device .mod-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
 }

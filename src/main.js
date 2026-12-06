@@ -136,7 +136,7 @@
     scene.background = new THREE.Color(0x8ec5e8);
     scene.fog = new THREE.FogExp2(0xd8e6f0, 0.0044);
 
-    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.05, 460);
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.05, 540);
     camera.rotation.order = 'YXZ';
 
     // Procedural Day & Night PMREM environment reflections (warm horizon + crisp sky top -> natural automotive speculars!)
@@ -223,9 +223,26 @@
       nearMisses: 0,
       maxSpeed: 0,
       difficulty: 1,
-      vibeMultBonus: 0,
-      vibeMultCooldown: 0
+      vibeMultBonus: 0
     };
+
+    // Unified 5-second +0.5x independent temporary buff timers (no extra cooldown after 5s!)
+    const ACTION_BUFF_DUR = CFG.ACTION_BUFF_DURATION || 5.0;
+    const ACTION_BUFF_VAL = CFG.ACTION_BUFF_BONUS || 0.5;
+    const actionBuffs = {
+      compliment: { timer: 0, duration: ACTION_BUFF_DUR, bonus: ACTION_BUFF_VAL },
+      monster:    { timer: 0, duration: ACTION_BUFF_DUR, bonus: ACTION_BUFF_VAL },
+      smoke:      { timer: 0, duration: ACTION_BUFF_DUR, bonus: ACTION_BUFF_VAL }
+    };
+
+    function syncActionBuffBonus() {
+      const total =
+        (actionBuffs.compliment.timer > 0 ? actionBuffs.compliment.bonus : 0) +
+        (actionBuffs.monster.timer > 0 ? actionBuffs.monster.bonus : 0) +
+        (actionBuffs.smoke.timer > 0 ? actionBuffs.smoke.bonus : 0);
+      run.vibeMultBonus = Math.round(total * 10) / 10;
+      return run.vibeMultBonus;
+    }
 
     const car = {
       x: CFG.LANES[2],
@@ -262,7 +279,7 @@
     const tesbihPhys = { angle: 0, angVel: 0, pitch: 0, pitchVel: 0 };
     const acState = { level: 0, knobAngle: -0.6 };
     const gfState = {
-      greetTimer: 0, lookTimer: 0, shockTimer: 0, angryTimer: 0,
+      greetTimer: 0, lookTimer: 0, shockTimer: 0, complimentTimer: 0,
       chatCooldown: 5, ambientTimer: 16, stareTimer: 0, stareCooldown: 0,
       nitroCooldown: 0, highSpeedCooldown: 0, smokeCooldown: 0, drinkCooldown: 0, highBeamCooldown: 0, musicCooldown: 0,
       lastLine: ''
@@ -279,21 +296,25 @@
       return chosen;
     }
 
-    function speakGf(poolOrText, ms = 2400, isAngry = false, force = false) {
-      if (!isAngry && gfState.angryTimer > 0) return false;
-      if (!force && !isAngry && gfState.chatCooldown > 0) return false;
+    function speakGf(poolOrText, ms = 2400, force = false) {
+      if (!force && gfState.chatCooldown > 0) return false;
       const line = Array.isArray(poolOrText) ? pickGfLine(poolOrText) : poolOrText;
       if (!line) return false;
-      ui.showGfBubble(line, ms, isAngry);
-      gfState.chatCooldown = isAngry ? 3.5 : Math.max(2.6, ms / 1000 + 0.4);
+      ui.showGfBubble(line, ms);
+      gfState.chatCooldown = Math.max(2.4, ms / 1000 + 0.35);
       gfState.ambientTimer = 18 + Math.random() * 12;
       return true;
     }
     const rageState = { timer: 0, leanAmount: 0 };
-    const smokeState = { timer: 0, phase: 'idle', exhaled: false, cooldown: 0 };
+    const smokeState = { timer: 0, phase: 'idle', exhaled: false };
     // Monster sip ('V' key): elapsed runs 0..DRINK_DURATION while the right hand lifts the can from the console
     const DRINK_DURATION = 2.7;
-    const drinkState = { active: false, elapsed: 0, duration: DRINK_DURATION, cooldown: 0, headTilt: 0 };
+    const drinkState = { active: false, elapsed: 0, duration: DRINK_DURATION, headTilt: 0 };
+    // Combined Compliment + Leg Caress ('L' key): smooth right-hand leg caress + 0.30s glance toward passenger (PC & Mobile)
+    const complimentState = {
+      active: false, elapsed: 0, duration: 1.45,
+      camActive: false, camElapsed: 0, camIn: 0.18, camHold: 0.30, camOut: 0.22
+    };
     const hornState = {
       held: false, active: false, phase: 0, impacted: false,
       minHoldTimer: 0, releaseTimer: 0,
@@ -301,13 +322,13 @@
     };
     const lookState = { yaw: 0, pitch: 0, targetYaw: 0, targetPitch: 0, mouseNormX: 0, mouseNormY: 0 };
     const chaseCam = { x: CFG.LANES[2], fov: 72 };
-    let flirtCooldown = 0;
 
     // ==================== 3b. GARAGE, WRONG-WAY, MISSIONS, POLICE & BADGES STATE ====================
     let activeCarDef = (CFG.PLAYER_CARS || []).find(c => c.id === store.get('carModel')) || (CFG.PLAYER_CARS && CFG.PLAYER_CARS[0]);
     const lbScopes = { start: 'all', gameover: 'all' };
+    const lbModes = { start: 'all', gameover: 'all' };
     const wrongWayState = { active: false, dist: 0, time: 0, mult: 2.0, warnCooldown: 0 };
-    const missionState = { current: null, lastId: '', completedThisRun: 0 };
+    const missionState = { list: [], completedThisRun: 0 };
     let popBangCooldown = 0;
     let prevThrottleKey = false;
     let bankedScoreForCash = 0;
@@ -323,35 +344,97 @@
       return true;
     }
 
-    function pickNextMission() {
+    function persistActiveMissions() {
+      const compact = missionState.list.map(m => ({ id: m.id, progress: m.done ? m.target : Math.floor(m.progress || 0), done: !!m.done }));
+      store.set('activeMissions', compact);
+    }
+
+    function ensureActiveMissions(replaceCompleted = false, resetProgressForRun = false) {
       const pool = CFG.MISSIONS || [];
-      if (!pool.length) return null;
-      const candidates = pool.filter(m => m.id !== missionState.lastId);
-      const picked = (candidates.length ? candidates : pool)[Math.floor(Math.random() * (candidates.length || pool.length))];
-      missionState.lastId = picked.id;
-      missionState.current = Object.assign({}, picked, { progress: 0 });
-      return missionState.current;
+      if (!pool.length) { missionState.list = []; return missionState.list; }
+      const byId = Object.create(null);
+      for (let i = 0; i < pool.length; i++) byId[pool[i].id] = pool[i];
+
+      let base = missionState.list.length ? missionState.list : (store.get('activeMissions') || []);
+      const kept = [];
+      const usedIds = new Set();
+      const replacedIds = new Set();
+
+      for (let i = 0; i < base.length && kept.length < 3; i++) {
+        const raw = base[i];
+        if (!raw || !byId[raw.id] || usedIds.has(raw.id)) continue;
+        if (replaceCompleted && raw.done) {
+          replacedIds.add(raw.id);
+          continue;
+        }
+        const def = byId[raw.id];
+        usedIds.add(def.id);
+        kept.push(Object.assign({}, def, {
+          progress: raw.done ? def.target : (resetProgressForRun ? 0 : Math.max(0, Number(raw.progress) || 0)),
+          done: !!raw.done
+        }));
+      }
+
+      // Fill missing slots up to 3 distinct street missions (prefer ones not just completed)
+      const avail = pool.filter(m => !usedIds.has(m.id) && !replacedIds.has(m.id));
+      const fallback = pool.filter(m => !usedIds.has(m.id) && replacedIds.has(m.id));
+      const pickFrom = (arr) => {
+        if (!arr.length) return null;
+        const idx = Math.floor(Math.random() * arr.length);
+        return arr.splice(idx, 1)[0];
+      };
+
+      while (kept.length < 3 && (avail.length || fallback.length)) {
+        const picked = pickFrom(avail) || pickFrom(fallback);
+        if (!picked) break;
+        usedIds.add(picked.id);
+        kept.push(Object.assign({}, picked, { progress: 0, done: false }));
+      }
+
+      missionState.list = kept;
+      persistActiveMissions();
+      if (ui && ui.renderMissionsSummary) ui.renderMissionsSummary(missionState.list);
+      return missionState.list;
+    }
+
+    function resetCleanDistMission() {
+      for (let i = 0; i < missionState.list.length; i++) {
+        const m = missionState.list[i];
+        if (m && !m.done && m.type === 'clean_dist') m.progress = 0;
+      }
     }
 
     function advanceMission(type, amount) {
-      const m = missionState.current;
-      if (!m || m.type !== type || amount <= 0) return;
-      m.progress += amount;
-      if (m.progress >= m.target) {
-        const rewardScore = m.rewardScore || 1000;
-        const rewardCash = m.rewardCash || 250;
-        run.score += rewardScore;
-        store.addCash(rewardCash);
-        missionState.completedThisRun++;
-        const totalDone = (store.get('totalMissionsDone') || 0) + 1;
-        store.set('totalMissionsDone', totalDone);
-        audio.playRewardChime(false);
-        fx.spawnNearMissPopup(`+${rewardScore}`, `🎯 GÖREV TAMAM! +${rewardCash} ₺`, 0, true);
-        ui.showToast(`🎯 Görev Tamamlandı: ${m.title} (+${rewardScore} puan, +${rewardCash} ₺)`, 2600);
-        if (gfState.angryTimer <= 0) speakGf(CFG.GF_MISSION_REACT, 2300, false, false);
-        if (totalDone >= 3) checkUnlockBadge('gorev_ustasi');
-        ui.syncEconomySummary(store);
-        pickNextMission();
+      if (!missionState.list.length || amount <= 0) return;
+      for (let i = 0; i < missionState.list.length; i++) {
+        const m = missionState.list[i];
+        if (!m || m.done || m.type !== type) continue;
+        m.progress = Math.min(m.target, m.progress + amount);
+        if (m.progress >= m.target) {
+          m.done = true;
+          m.progress = m.target;
+          const rewardScore = m.rewardScore || 800;
+          const rewardCash = m.rewardCash || 250;
+          run.score += rewardScore;
+          store.addCash(rewardCash);
+          missionState.completedThisRun++;
+          const totalDone = (store.get('totalMissionsDone') || 0) + 1;
+          store.set('totalMissionsDone', totalDone);
+          persistActiveMissions();
+          audio.playRewardChime(false);
+          // Upper toast only during driving (never covers center windshield!)
+          ui.showToast(`🎯 Görev Tamamlandı! +${rewardCash} ₺ — ${m.title}`, 2600);
+          speakGf(CFG.GF_MISSION_REACT, 2300, false);
+          if (totalDone >= 3) checkUnlockBadge('gorev_ustasi');
+          ui.syncEconomySummary(store);
+          if (ui.renderMissionsSummary) ui.renderMissionsSummary(missionState.list);
+        }
+      }
+    }
+
+    function checkTripleBuffMission() {
+      if (actionBuffs.compliment.timer > 0 && actionBuffs.monster.timer > 0 && actionBuffs.smoke.timer > 0) {
+        advanceMission('triple_buff', 1);
       }
     }
 
@@ -360,7 +443,7 @@
       audio.playRadarFlash();
       ui.showToast(reasonText || '🚨 TRAFİK POLİSİ PEŞİNDE! Hızlanıp atlat!', 2800);
       gfState.shockTimer = 1.25;
-      speakGf(CFG.GF_POLICE_START, 2600, false, true);
+      speakGf(CFG.GF_POLICE_START, 2600, true);
     }
 
     function triggerPopBangEffect(burstCount = 3) {
@@ -371,27 +454,69 @@
       playerCar.triggerPopBangFlame();
     }
 
+    function getPerfUpgradeMultipliers() {
+      const pu = CFG.PERF_UPGRADES;
+      const gCfg = store.getGarageConfig();
+      const stageInfo = CC.computeStageInfo(gCfg);
+      const isStock = stageInfo.stockTestMode;
+
+      const effTier = (key) => {
+        if (!pu || !pu[key]) return { level: 0 };
+        const lvl = isStock ? 0 : Math.max(0, Math.min(3, Math.floor(Number(gCfg[pu[key].storageKey]) || 0)));
+        return pu[key].tiers[lvl] || pu[key].tiers[0];
+      };
+
+      const accTier = effTier('accel');
+      const spdTier = effTier('topSpeed');
+      const ledTier = effTier('led');
+      const hndTier = effTier('handling');
+      const nitTier = effTier('nitro');
+
+      return {
+        accelMult: accTier.mult !== undefined ? accTier.mult : 1.0,
+        speedMult: spdTier.mult !== undefined ? spdTier.mult : 1.0,
+        brakeMult: hndTier.brakeMult !== undefined ? hndTier.brakeMult : 1.0,
+        steerMult: hndTier.steerMult !== undefined ? hndTier.steerMult : 1.0,
+        nitroRegenMult: nitTier.regenMult !== undefined ? nitTier.regenMult : 1.0,
+        nitroDrainMult: nitTier.drainMult !== undefined ? nitTier.drainMult : 1.0,
+        accelLevel: accTier.level || 0,
+        speedLevel: spdTier.level || 0,
+        ledLevel: ledTier.level || 0,
+        handlingLevel: hndTier.level || 0,
+        nitroLevel: nitTier.level || 0,
+        stage: stageInfo.stage,
+        stageNum: stageInfo.stageNum,
+        stageClass: stageInfo.stageClass,
+        stockTestMode: isStock,
+        ownedTotal: stageInfo.ownedTotal,
+        activeTotal: stageInfo.activeTotal
+      };
+    }
+
     function applyGarageToGame() {
       const gCfg = store.getGarageConfig();
+      const stageInfo = CC.computeStageInfo(gCfg);
       activeCarDef = (CFG.PLAYER_CARS || []).find(c => c.id === gCfg.carModel) || (CFG.PLAYER_CARS && CFG.PLAYER_CARS[0]);
       playerCar.applyGarageConfig(gCfg);
       audio.setEngineProfile(activeCarDef);
+      audio.setStageLevel(stageInfo.stageNum);
       ui.syncEconomySummary(store);
     }
 
-    function getPerfUpgradeMultipliers() {
-      const pu = CFG.PERF_UPGRADES;
-      if (!pu) return { accelMult: 1, speedMult: 1, accelLevel: 2, speedLevel: 2 };
-      const accLvl = Math.max(0, Math.min(3, Math.floor(Number(store.get('upgradeAccel')) || 0)));
-      const spdLvl = Math.max(0, Math.min(3, Math.floor(Number(store.get('upgradeTopSpeed')) || 0)));
-      const accTier = pu.accel.tiers[accLvl] || pu.accel.tiers[0];
-      const spdTier = pu.topSpeed.tiers[spdLvl] || pu.topSpeed.tiers[0];
-      return {
-        accelMult: accTier.mult,
-        speedMult: spdTier.mult,
-        accelLevel: accLvl,
-        speedLevel: spdLvl
-      };
+    function handleToggleStockTestMode() {
+      audio.init();
+      audio.resume();
+      const next = !store.get('stockTestMode');
+      store.set('stockTestMode', next);
+      audio.playGarageClick();
+      applyGarageToGame();
+      ui.renderGarage(store);
+      ui.showToast(
+        next
+          ? '🏁 Stok Modda Sür: AÇIK — Parçaların korunur, bu tur STOK sayılır!'
+          : '⚡ Stok Mod: KAPALI — Yükseltmelerin tekrar aktif!',
+        2200
+      );
     }
 
     function handleBuyPerfUpgrade(category) {
@@ -411,45 +536,17 @@
         return;
       }
       store.set(cat.storageKey, curLvl + 1);
+      // If buying LED/Zenon, keep legacy xenon flags aligned cleanly
+      if (category === 'led') {
+        store.set('xenonOwned', true);
+        store.set('xenonEnabled', true);
+      }
       audio.playRewardChime(false);
       applyGarageToGame();
       ui.renderGarage(store);
-      ui.showToast(`✅ ${cat.icon} Kademe ${curLvl + 1} takıldı: ${nextTier.name}`, 2200);
+      const stInfo = CC.computeStageInfo(store.getGarageConfig());
+      ui.showToast(`✅ ${cat.icon} Kademe ${curLvl + 1} takıldı: ${nextTier.name} (${stInfo.ownedStage})`, 2300);
       checkUnlockBadge('modifiyeci');
-    }
-
-    function applyVibeMultiplierBonus(kind) {
-      const gain = kind === 'monster'
-        ? (CFG.VIBE_MULT_MONSTER_GAIN || 0.10)
-        : (CFG.VIBE_MULT_SMOKE_GAIN || 0.10);
-      const maxBonus = CFG.VIBE_MULT_MAX_BONUS || 0.60;
-      const minSpd = CFG.VIBE_MULT_MIN_SPEED || 25;
-      const cd = CFG.VIBE_MULT_COOLDOWN || 4.5;
-
-      if (Math.abs(car.speed) < minSpd) {
-        return { applied: false, reason: 'stopped' };
-      }
-      if (run.vibeMultCooldown > 0) {
-        return { applied: false, reason: 'cooldown' };
-      }
-      if (run.vibeMultBonus >= maxBonus - 0.001) {
-        return { applied: false, reason: 'maxed' };
-      }
-
-      const prev = run.vibeMultBonus;
-      run.vibeMultBonus = Math.min(maxBonus, Math.round((prev + gain) * 100) / 100);
-      const actualGain = Math.round((run.vibeMultBonus - prev) * 100) / 100;
-      run.vibeMultCooldown = cd;
-
-      if (actualGain > 0) {
-        const gainStr = `+${actualGain.toFixed(1)}x`;
-        const sub = kind === 'monster'
-          ? `🥤 MONSTER • TOPLAM +${run.vibeMultBonus.toFixed(1)}x`
-          : `🚬 NEFES • TOPLAM +${run.vibeMultBonus.toFixed(1)}x`;
-        fx.spawnMultiplierPopup(gainStr, sub, kind === 'monster' ? '#38bdf8' : '#4ade80');
-        return { applied: true, gainStr, total: run.vibeMultBonus };
-      }
-      return { applied: false, reason: 'maxed' };
     }
 
     function handleSelectGarageItem(itemType, itemId) {
@@ -460,8 +557,10 @@
 
       if (itemType === 'paint') { list = CFG.PAINT_COLORS; ownedKey = 'ownedPaints'; activeKey = 'paintColor'; label = 'Boya'; }
       else if (itemType === 'led') { list = CFG.LED_COLORS; ownedKey = 'ownedLeds'; activeKey = 'ledColor'; label = 'Ambiyans LED'; }
+      else if (itemType === 'mirrorOrnament') { list = CFG.MIRROR_ORNAMENTS; ownedKey = 'ownedMirrorOrnaments'; activeKey = 'mirrorOrnament'; label = 'Ayna Süsü'; }
+      else if (itemType === 'needle') { list = CFG.NEEDLE_STYLES; ownedKey = 'ownedNeedles'; activeKey = 'needleStyle'; label = 'Kadran İbresi'; }
       else if (itemType === 'underglow') { list = CFG.UNDERGLOW_COLORS; ownedKey = 'ownedUnderglows'; activeKey = 'underglowColor'; label = 'Araç Altı LED'; }
-      else if (itemType === 'tesbih') { list = CFG.TESBIH_COLORS; ownedKey = 'ownedTesbihs'; activeKey = 'tesbihColor'; label = 'Tesbih'; }
+      else if (itemType === 'tesbih') { list = CFG.TESBIH_COLORS; ownedKey = 'ownedTesbihs'; activeKey = 'tesbihColor'; label = 'Vites Tesbihi'; }
       else if (itemType === 'rim') { list = CFG.RIM_STYLES; ownedKey = 'ownedRims'; activeKey = 'rimStyle'; label = 'Jant'; }
       else return;
 
@@ -501,7 +600,8 @@
       const activeNick = getActiveNickname();
       if (!activeNick) return;
       const scope = gameState === 'gameover' ? lbScopes.gameover : lbScopes.start;
-      leaderboard.updatePlate(activeNick, cleanPlate, 10, scope).then(res => {
+      const mode = gameState === 'gameover' ? lbModes.gameover : lbModes.start;
+      leaderboard.updatePlate(activeNick, cleanPlate, 10, scope, mode).then(res => {
         if (gameState === 'gameover') {
           ui.renderLeaderboard('gameover', res, activeNick, Math.floor(run.score));
         } else if (gameState === 'menu') {
@@ -856,7 +956,7 @@
       ui.showToast(`📼 [${tapeState.trackIndex + 1}/${n}] ` + trackName(nextTr));
       if (gameState === 'playing' && gfState.musicCooldown <= 0) {
         gfState.musicCooldown = 14;
-        scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_MUSIC_REACT, 2400, false, false); }, 550);
+        scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_MUSIC_REACT, 2400, false); }, 550);
       }
     }
 
@@ -870,7 +970,7 @@
       flashRadioBtn(delta > 0 ? 'volup' : 'voldown');
     }
 
-    // ==================== 5. ACTIONS: SELEKTÖR, SİGARA NEFESİ, LAF ATMA, EMOTES ====================
+    // ==================== 5. ACTIONS: SELEKTÖR, SİGARA, MONSTER, İLTİFAT+OKŞAMA & EMOTES ====================
     function triggerHighBeam() {
       if (gameState !== 'playing') return;
       audio.init();
@@ -883,20 +983,21 @@
       ui.setHighBeamFlashing(true);
       scheduleSafe(() => ui.setHighBeamFlashing(false), 430);
 
-      const res = traffic.reactToHighBeam(car.x);
+      const perfUp = getPerfUpgradeMultipliers();
+      const res = traffic.reactToHighBeam(car.x, perfUp.ledLevel);
       if (res.reaction === 'yield_right') {
         advanceMission('high_beam', 1);
         ui.showToast('💡 Selektör! Öndeki araç sağ şeride geçiyor', 1650);
         if (gfState.highBeamCooldown <= 0) {
           gfState.highBeamCooldown = 11;
-          scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_HIGHBEAM_REACT, 2200, false, false); }, 420);
+          scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_HIGHBEAM_REACT, 2200, false); }, 420);
         }
       } else if (res.reaction === 'yield_left') {
         advanceMission('high_beam', 1);
         ui.showToast('💡 Selektör! Öndeki araç yol veriyor', 1650);
         if (gfState.highBeamCooldown <= 0) {
           gfState.highBeamCooldown = 11;
-          scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_HIGHBEAM_REACT, 2200, false, false); }, 420);
+          scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_HIGHBEAM_REACT, 2200, false); }, 420);
         }
       } else if (res.reaction === 'blocked_honk') {
         scheduleSafe(() => { if (gameState === 'playing') audio.playHorn(330, 415, 0.24, 0.16); }, 180);
@@ -906,80 +1007,75 @@
       }
     }
 
-    // White Monster sip ('V' key): grab can from front console cupholder, drink, put it back
+    // White Monster sip ('V' key): 5s +0.5x temporary multiplier buff (re-triggerable immediately when 5s ends!)
     function triggerMonsterSip() {
-      if (gameState !== 'playing' || drinkState.active || drinkState.cooldown > 0) return;
+      if (gameState !== 'playing' || actionBuffs.monster.timer > 0 || drinkState.active) return;
       audio.init();
       audio.resume();
+      actionBuffs.monster.timer = ACTION_BUFF_DUR;
+      const totalBonus = syncActionBuffBonus();
+      checkTripleBuffMission();
       drinkState.active = true;
       drinkState.elapsed = 0;
-      drinkState.cooldown = DRINK_DURATION + 0.6;
       audio.playMonsterSip(0.95, 3);
-      const vibeRes = applyVibeMultiplierBonus('monster');
-      if (vibeRes.applied) {
-        ui.showToast(`🥤 White Monster  ${vibeRes.gainStr} Çarpan`, 1350);
-      } else if (vibeRes.reason === 'maxed') {
-        ui.showToast(`🥤 White Monster — Çarpan MAKS (+${(CFG.VIBE_MULT_MAX_BONUS || 0.6).toFixed(1)}x)`, 1350);
-      } else {
-        ui.showToast('🥤 White Monster — buz gibi!', 1300);
-      }
+      ui.showToast(`🥤 White Monster • +0.5x (5 sn • Toplam +${totalBonus.toFixed(1)}x)`, 1700);
       if (gfState.drinkCooldown <= 0) {
         gfState.drinkCooldown = 14;
-        scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_DRINK_REACT, 2400, false, false); }, 1500);
+        scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_DRINK_REACT, 2400, false); }, 1500);
       }
     }
 
-    // Cigarette Quick Deep Puff ('X' key) -> 500ms Full-Screen Heavy Smoke Blanket + Smooth Fade!
+    // Cigarette Quick Deep Puff ('X' key): 5s +0.5x temporary buff + 0.25s dense smoke hold -> smooth fade
     function triggerSmokePuff() {
-      if (gameState !== 'playing' || smokeState.cooldown > 0) return;
+      if (gameState !== 'playing' || actionBuffs.smoke.timer > 0) return;
       audio.init();
       audio.resume();
+      actionBuffs.smoke.timer = ACTION_BUFF_DUR;
+      const totalBonus = syncActionBuffBonus();
+      checkTripleBuffMission();
 
-      smokeState.timer = 1.05;
+      smokeState.timer = 0.90;
       smokeState.phase = 'inhale';
       smokeState.exhaled = false;
-      smokeState.cooldown = 2.5;
 
       audio.playSmokePuff();
       ui.setSmokePuffing(true);
-      const vibeRes = applyVibeMultiplierBonus('smoke');
-      if (vibeRes.applied) {
-        ui.showToast(`🚬 Derin Nefes  ${vibeRes.gainStr} Çarpan`, 1350);
-      } else if (vibeRes.reason === 'maxed') {
-        ui.showToast(`🚬 Derin Nefes — Çarpan MAKS (+${(CFG.VIBE_MULT_MAX_BONUS || 0.6).toFixed(1)}x)`, 1350);
-      } else {
-        ui.showToast('🚬 Derin nefes çekildi!', 1300);
-      }
-      scheduleSafe(() => ui.setSmokePuffing(false), 1050);
+      ui.showToast(`🚬 Derin Nefes • +0.5x (5 sn • Toplam +${totalBonus.toFixed(1)}x)`, 1700);
+      scheduleSafe(() => ui.setSmokePuffing(false), 900);
       if (gfState.smokeCooldown <= 0) {
         gfState.smokeCooldown = 12;
-        scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_SMOKE_REACT, 2400, false, false); }, 580);
+        scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_SMOKE_REACT, 2400, false); }, 580);
       }
     }
 
-    function triggerFlirtEmote() {
-      if (gameState !== 'playing' || flirtCooldown > 0) return;
+    // Combined Compliment + Leg Caress ('L' key): right-hand smooth leg caress + 0.30s passenger glance (PC & Mobile) + 5s +0.5x buff
+    function triggerComplimentCaress() {
+      if (gameState !== 'playing' || actionBuffs.compliment.timer > 0) return;
       audio.init();
       audio.resume();
-      flirtCooldown = 1.6;
 
-      audio.playWhistle();
-      const npcRes = world.triggerSidewalkFlirtReaction(car.x);
-      const flirtLine = CFG.FLIRT_LINES[Math.floor(Math.random() * CFG.FLIRT_LINES.length)];
-      ui.showRageBubble(flirtLine, 1750);
-      fx.spawnFlirtIcons(npcRes.side);
+      actionBuffs.compliment.timer = ACTION_BUFF_DUR;
+      const totalBonus = syncActionBuffBonus();
+      checkTripleBuffMission();
+
+      complimentState.active = true;
+      complimentState.elapsed = 0;
+      complimentState.camActive = true;
+      complimentState.camElapsed = 0;
+      gfState.complimentTimer = 2.4;
+
+      audio.playComplimentChime();
+      fx.spawnHearts();
+
+      const compPool = CFG.COMPLIMENT_LINES || ['Harika görünüyorsun aşkım 💖'];
+      const compLine = compPool[Math.floor(Math.random() * compPool.length)];
+      ui.showToast(`💖 ${compLine} • +0.5x (5 sn • Toplam +${totalBonus.toFixed(1)}x)`, 2100);
 
       scheduleSafe(() => {
         if (gameState !== 'playing') return;
-        gfState.greetTimer = 0;
-        gfState.angryTimer = 3.8;
-        gfState.lookTimer = 1.15;
-        car.shake = Math.max(car.shake, 0.22);
-        audio.playAngryScold();
-        fx.spawnJealousIcons();
-        speakGf(CFG.GF_JEALOUS_LINES, 3400, true, true);
-        checkUnlockBadge('kiskanclik_krizi');
-      }, 360);
+        speakGf(CFG.GF_COMPLIMENT_REACT, 2500, true);
+        checkUnlockBadge('romantik_sofor');
+      }, 280);
     }
 
     function triggerShiftAnim(newGear) {
@@ -1006,7 +1102,7 @@
         car.gear = nextG;
         car.shiftClutch = 0.22;
         triggerShiftAnim(car.gear);
-        audio.onGearShift(car.gear, nextG > prevG);
+        audio.onGearShift(car.gear, nextG > prevG, car.rpm);
         if (nextG < prevG && car.speed > 55) triggerPopBangEffect(3);
         ui.showToast('⚙️ Vites: ' + car.gear, 1200);
       }
@@ -1022,12 +1118,11 @@
       if (gameState !== 'playing') return;
       if (gfState.greetTimer > 0) { cancelEmoteToWheel(); return; }
       rageState.timer = 0;
-      gfState.angryTimer = 0;
       gfState.greetTimer = 1.15;
       gfState.lookTimer = 0.80;
       fx.spawnHearts();
-      if (Math.abs(car.speed) > 140) speakGf(CFG.GF_GREET_FAST_LINES, 2300, false, true);
-      else speakGf(CFG.GF_GREET_LINES, 2300, false, true);
+      if (Math.abs(car.speed) > 140) speakGf(CFG.GF_GREET_FAST_LINES, 2300, true);
+      else speakGf(CFG.GF_GREET_LINES, 2300, true);
     }
 
     function triggerRageEmote() {
@@ -1042,7 +1137,7 @@
       audio.playHorn(410, 512, 0.14, 0.22);
       scheduleSafe(() => { if (gameState === 'playing') audio.playHorn(410, 512, 0.16, 0.24); }, 190);
       ui.showRageBubble(CFG.RAGE_LINES[Math.floor(Math.random() * CFG.RAGE_LINES.length)], 1700);
-      scheduleSafe(() => { if (gameState === 'playing' && gfState.angryTimer <= 0) ui.showGfBubble('Aşkım gir içeri boşver, bulaşma trafikte! 😅', 2000); }, 650);
+      scheduleSafe(() => { if (gameState === 'playing') ui.showGfBubble('Aşkım gir içeri boşver, bulaşma trafikte! 😅', 2000); }, 650);
       fx.spawnRageIcons();
     }
 
@@ -1095,7 +1190,7 @@
         const names = { sunny: '☀️ Güneşli Cadde', snow: '❄️ Karlı & Kaygan Yol', storm: '⛈️ Fırtına & Şimşek', night: '🌆 Gece Cadde Modu' };
         ui.showToast(names[mode] || mode);
         if (gameState === 'playing' && CFG.GF_WEATHER_REACT && CFG.GF_WEATHER_REACT[mode]) {
-          scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_WEATHER_REACT[mode], 2400, false, true); }, 350);
+          scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_WEATHER_REACT[mode], 2400, true); }, 350);
         }
       }
     }
@@ -1135,7 +1230,9 @@
       run.maxSpeed = 0;
       run.difficulty = 1;
       run.vibeMultBonus = 0;
-      run.vibeMultCooldown = 0;
+      actionBuffs.compliment.timer = 0;
+      actionBuffs.monster.timer = 0;
+      actionBuffs.smoke.timer = 0;
 
       car.x = CFG.LANES[2];
       car.speed = 24;
@@ -1164,7 +1261,7 @@
       shiftAnim.curX = CFG.GEARS[1].hx;
       shiftAnim.curZ = CFG.GEARS[1].hz;
       tesbihPhys.angle = tesbihPhys.angVel = tesbihPhys.pitch = tesbihPhys.pitchVel = 0;
-      gfState.greetTimer = gfState.lookTimer = gfState.shockTimer = gfState.angryTimer = 0;
+      gfState.greetTimer = gfState.lookTimer = gfState.shockTimer = gfState.complimentTimer = 0;
       gfState.chatCooldown = 3.2;
       gfState.ambientTimer = 14 + Math.random() * 8;
       gfState.stareTimer = 0;
@@ -1179,15 +1276,16 @@
       smokeState.timer = 0;
       smokeState.phase = 'idle';
       smokeState.exhaled = false;
-      smokeState.cooldown = 0;
       drinkState.active = false;
       drinkState.elapsed = 0;
-      drinkState.cooldown = 0;
       drinkState.headTilt = 0;
+      complimentState.active = false;
+      complimentState.elapsed = 0;
+      complimentState.camActive = false;
+      complimentState.camElapsed = 0;
       lookState.yaw = lookState.pitch = lookState.mouseNormX = lookState.mouseNormY = 0;
       chaseCam.x = car.x;
       hitStopTimer = 0;
-      flirtCooldown = 0;
 
       fx.reset();
       ui.clearBubbles();
@@ -1203,7 +1301,11 @@
       missionState.completedThisRun = 0;
       bankedScoreForCash = 0;
       popBangCooldown = 0;
-      pickNextMission();
+      const curStageInfo = CC.computeStageInfo(store.getGarageConfig());
+      run.stage = curStageInfo.stage;
+      run.stageNum = curStageInfo.stageNum;
+      audio.setStageLevel(curStageInfo.stageNum);
+      ensureActiveMissions(true, true);
     }
 
     function getActiveNickname() {
@@ -1212,24 +1314,28 @@
       return check.valid ? check.value : '';
     }
 
-    function refreshStartLeaderboard(scopeOverride) {
+    function refreshStartLeaderboard(scopeOverride, modeOverride) {
       const scope = scopeOverride || lbScopes.start || 'all';
+      const mode = modeOverride || lbModes.start || 'all';
       lbScopes.start = scope;
-      ui.syncLeaderboardScope('start', scope);
-      ui.setLeaderboardLoading('start', scope === 'daily' ? 'Günlük skor tablosu yükleniyor...' : 'Skor tablosu yükleniyor...');
+      lbModes.start = mode;
+      ui.syncLeaderboardScope('start', scope, mode);
+      ui.setLeaderboardLoading('start', mode === 'stock' ? 'Stok skor tablosu yükleniyor...' : (scope === 'daily' ? 'Günlük skor tablosu yükleniyor...' : 'Skor tablosu yükleniyor...'));
       const activeNick = getActiveNickname();
-      leaderboard.fetchTop(10, scope).then(res => {
+      leaderboard.fetchTop(10, scope, mode).then(res => {
         ui.renderLeaderboard('start', res, activeNick);
       });
     }
 
-    function refreshGameOverLeaderboard(scopeOverride) {
+    function refreshGameOverLeaderboard(scopeOverride, modeOverride) {
       const scope = scopeOverride || lbScopes.gameover || 'all';
+      const mode = modeOverride || lbModes.gameover || 'all';
       lbScopes.gameover = scope;
-      ui.syncLeaderboardScope('gameover', scope);
-      ui.setLeaderboardLoading('gameover', scope === 'daily' ? 'Günlük skor tablosu yükleniyor...' : 'Skor tablosu yükleniyor...');
+      lbModes.gameover = mode;
+      ui.syncLeaderboardScope('gameover', scope, mode);
+      ui.setLeaderboardLoading('gameover', mode === 'stock' ? 'Stok skor tablosu yükleniyor...' : (scope === 'daily' ? 'Günlük skor tablosu yükleniyor...' : 'Skor tablosu yükleniyor...'));
       const activeNick = getActiveNickname() || 'Sürücü';
-      leaderboard.fetchTop(10, scope).then(res => {
+      leaderboard.fetchTop(10, scope, mode).then(res => {
         if (gameState === 'gameover') {
           ui.renderLeaderboard('gameover', res, activeNick, Math.floor(run.score));
         }
@@ -1266,7 +1372,8 @@
         cash: store.get('cash'),
         wrongWay: wrongWayState,
         policeState: traffic.getPoliceState(),
-        mission: missionState.current
+        mission: null,
+        actionBuffs
       });
       requestAnimationFrame(() => {
         if (!ui.minimapCollapsed) {
@@ -1281,7 +1388,7 @@
       const modeLabel = run.mode === 'overtake'
         ? (isMobileDevice
             ? `🏁 İyi sürüşler ${nickCheck.value}! Aksaray caddesi senin!`
-            : `🏁 İyi sürüşler ${nickCheck.value}! Selektör [F], Sigara [X], Laf At [L]!`)
+            : `🏁 İyi sürüşler ${nickCheck.value}! Selektör [F], Sigara [X], Monster [V], İltifat [L]!`)
         : `🌆 Hoş geldin ${nickCheck.value} — Aksaray Serbest Cadde!`;
       ui.showToast(modeLabel, 2600);
 
@@ -1301,7 +1408,7 @@
         spotifyPausedByGame = !!(spotify && spotify.pause());
         keys.w = keys.s = keys.a = keys.d = keys.nitro = false;
         releaseCarHorn();
-        ui.setScreenState('paused', { score: run.score, trip: car.trip });
+        ui.setScreenState('paused', { score: run.score, trip: car.trip, missions: missionState.list });
       } else if (gameState === 'paused') {
         if (isPortraitBlocked) return;
         pausedByPortrait = false;
@@ -1335,7 +1442,8 @@
         cash: store.get('cash'),
         wrongWay: wrongWayState,
         policeState: traffic.getPoliceState(),
-        mission: missionState.current
+        mission: null,
+        actionBuffs
       });
       ui.showToast('🔄 Yeni Tur Başladı!', 1400);
     }
@@ -1354,13 +1462,13 @@
       spotifyPausedByGame = false;
       car.speed = 0;
       car.nitroActive = false;
-      ui.setScreenState('menu', { highScore: store.get('highScore') });
+      ui.setScreenState('menu', { highScore: store.get('highScore'), missions: missionState.list });
       ui.syncEconomySummary(store);
       audio.updatePoliceSiren(false, 0, 0);
 
       if (prevMode === 'freeroam' && prevScore > 0 && activeNick) {
         ui.setLeaderboardLoading('start', 'Skor güncelleniyor...');
-        leaderboard.submitScore(activeNick, prevScore, 10, lbScopes.start, getActivePlate()).then(res => {
+        leaderboard.submitScore(activeNick, prevScore, 10, lbScopes.start, getActivePlate(), run.stage || 'STOK', lbModes.start).then(res => {
           ui.renderLeaderboard('start', res, activeNick);
         });
       } else {
@@ -1368,7 +1476,8 @@
       }
     }
 
-    function triggerGameOver() {
+    function triggerGameOver(opts = {}) {
+      const bustedByPolice = !!(opts && opts.bustedByPolice);
       gameState = 'gameover';
       releaseCarHorn();
       traffic.stopPoliceChase();
@@ -1384,6 +1493,7 @@
         audio.setPaused(true);
         ui.setScreenState('gameover', {
           isNewRecord,
+          bustedByPolice,
           nickname: activeNick,
           score: finalScore,
           highScore: store.get('highScore'),
@@ -1394,8 +1504,8 @@
         });
 
         ui.setLeaderboardLoading('gameover', 'Skorun tabloya kaydediliyor...');
-        ui.syncLeaderboardScope('gameover', lbScopes.gameover);
-        leaderboard.submitScore(activeNick, finalScore, 10, lbScopes.gameover, getActivePlate()).then(res => {
+        ui.syncLeaderboardScope('gameover', lbScopes.gameover, lbModes.gameover);
+        leaderboard.submitScore(activeNick, finalScore, 10, lbScopes.gameover, getActivePlate(), run.stage || 'STOK', lbModes.gameover).then(res => {
           if (gameState === 'gameover') {
             ui.renderLeaderboard('gameover', res, activeNick, finalScore);
           }
@@ -1465,13 +1575,17 @@
         if (res.valid) {
           store.set('nickname', res.value);
           // Re-highlight player's row on start leaderboard immediately when nickname changes
-          leaderboard.fetchTop(10, lbScopes.start).then(lb => ui.renderLeaderboard('start', lb, res.value));
+          leaderboard.fetchTop(10, lbScopes.start, lbModes.start).then(lb => ui.renderLeaderboard('start', lb, res.value));
         }
       },
-      onRefreshLeaderboard: () => refreshStartLeaderboard(lbScopes.start),
+      onRefreshLeaderboard: () => refreshStartLeaderboard(lbScopes.start, lbModes.start),
       onLeaderboardScopeChange: (target, scope) => {
-        if (target === 'gameover') refreshGameOverLeaderboard(scope);
-        else refreshStartLeaderboard(scope);
+        if (target === 'gameover') refreshGameOverLeaderboard(scope, lbModes.gameover);
+        else refreshStartLeaderboard(scope, lbModes.start);
+      },
+      onLeaderboardModeChange: (target, mode) => {
+        if (target === 'gameover') refreshGameOverLeaderboard(lbScopes.gameover, mode);
+        else refreshStartLeaderboard(lbScopes.start, mode);
       },
       onOpenGarage: (tab) => {
         audio.init();
@@ -1480,6 +1594,7 @@
       },
       onSelectGarageItem: handleSelectGarageItem,
       onBuyPerfUpgrade: handleBuyPerfUpgrade,
+      onToggleStockTestMode: handleToggleStockTestMode,
       onPlateLiveChange: handlePlateLiveChange,
       onPlateCommit: handlePlateCommit,
       onSavePlate: handleSavePlate,
@@ -1493,7 +1608,7 @@
       onHighBeam: triggerHighBeam,
       onSmokePuff: triggerSmokePuff,
       onMonsterSip: triggerMonsterSip,
-      onFlirt: triggerFlirtEmote,
+      onCompliment: triggerComplimentCaress,
       onToggleMute: () => {
         const next = !audio.muted;
         audio.setMuted(next);
@@ -1523,7 +1638,7 @@
         acState.level = (acState.level + 1) % 4;
         ui.syncAc(acState.level);
         playerCar.updateAcScreen(acState.level);
-        if (acState.level === 3 && gfState.angryTimer <= 0) ui.showGfBubble('Aşkım buz gibi oldu dondum! 🥶❄️', 2200);
+        if (acState.level === 3) ui.showGfBubble('Aşkım buz gibi oldu dondum! 🥶❄️', 2200);
         ui.showToast('❄️ Klima Kademesi: ' + acState.level);
       },
       onToggleMouseLook: () => {
@@ -1767,9 +1882,10 @@
       minimapCollapsed: ui.minimapCollapsed
     });
 
-    // Apply persisted preferences & load initial Top 10 Global/Local Leaderboard
+    // Apply persisted preferences, prepare 3 active street missions & load initial Top 10 Global/Local Leaderboard
     ui.syncInitialSettings(store);
     applyGarageToGame();
+    ensureActiveMissions(false, false);
     refreshStartLeaderboard();
     if (!isMobileDevice && !store.get('nickname')) {
       setTimeout(() => { if (gameState === 'menu') ui.focusNicknameInput(); }, 120);
@@ -1920,11 +2036,11 @@
       if (code === 'KeyD' || code === 'ArrowRight') { keys.d = true; cancelEmoteToWheel(); }
       if (code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight') keys.nitro = true;
 
-      // Selektör: F | Sigara Nefesi: X | Monster İç: V | Kaldırıma Laf At: L
+      // Selektör: F | Sigara Nefesi: X | Monster İç: V | İltifat & Bacak Okşa: L
       if (code === 'KeyF' && !e.repeat) triggerHighBeam();
       if (code === 'KeyX' && !e.repeat) triggerSmokePuff();
       if (code === 'KeyV' && !e.repeat) triggerMonsterSip();
-      if (code === 'KeyL' && !e.repeat) triggerFlirtEmote();
+      if (code === 'KeyL' && !e.repeat) triggerComplimentCaress();
 
       if (code === 'KeyH' && !e.repeat) pressCarHorn();
       if (code === 'KeyE' && !e.repeat) triggerGreetEmote();
@@ -2034,16 +2150,31 @@
       if (car.invulnTimer > 0) car.invulnTimer = Math.max(0, car.invulnTimer - dt);
       if (car.curbSparkTimer > 0) car.curbSparkTimer = Math.max(0, car.curbSparkTimer - dt);
       if (car.highBeamCooldown > 0) car.highBeamCooldown = Math.max(0, car.highBeamCooldown - dt);
-      if (flirtCooldown > 0) flirtCooldown = Math.max(0, flirtCooldown - dt);
-      if (smokeState.cooldown > 0) smokeState.cooldown = Math.max(0, smokeState.cooldown - dt);
-      if (drinkState.cooldown > 0) drinkState.cooldown = Math.max(0, drinkState.cooldown - dt);
-      if (run.vibeMultCooldown > 0) run.vibeMultCooldown = Math.max(0, run.vibeMultCooldown - dt);
-      if (run.vibeMultBonus > 0 && Math.abs(car.speed) < 20) {
-        run.vibeMultBonus = Math.max(0, run.vibeMultBonus - 0.02 * dt);
-      }
+
+      // Independent 5-second +0.5x temporary buff timers (zero extra cooldown after expiry!)
+      if (actionBuffs.compliment.timer > 0) actionBuffs.compliment.timer = Math.max(0, actionBuffs.compliment.timer - dt);
+      if (actionBuffs.monster.timer > 0) actionBuffs.monster.timer = Math.max(0, actionBuffs.monster.timer - dt);
+      if (actionBuffs.smoke.timer > 0) actionBuffs.smoke.timer = Math.max(0, actionBuffs.smoke.timer - dt);
+      syncActionBuffBonus();
+
       if (drinkState.active) {
         drinkState.elapsed += dt;
         if (drinkState.elapsed >= drinkState.duration) { drinkState.active = false; drinkState.elapsed = 0; }
+      }
+      if (complimentState.active) {
+        complimentState.elapsed += dt;
+        if (complimentState.elapsed >= complimentState.duration) {
+          complimentState.active = false;
+          complimentState.elapsed = 0;
+        }
+      }
+      if (complimentState.camActive) {
+        complimentState.camElapsed += dt;
+        const camTotal = complimentState.camIn + complimentState.camHold + complimentState.camOut;
+        if (complimentState.camElapsed >= camTotal) {
+          complimentState.camActive = false;
+          complimentState.camElapsed = 0;
+        }
       }
       // Head tips back while the can is at the mouth
       {
@@ -2052,10 +2183,10 @@
         drinkState.headTilt = M.expDamp(drinkState.headTilt, tiltTarget, 5, dt);
       }
 
-      // Cigarette puff state machine (inhale 0..0.42s -> dense 500ms full-screen exhale cloud)
+      // Cigarette puff state machine (quick inhale -> 0.25s dense full-screen exhale smoke + smooth fade)
       if (smokeState.timer > 0) {
         smokeState.timer = Math.max(0, smokeState.timer - dt);
-        if (smokeState.timer <= 0.63 && !smokeState.exhaled) {
+        if (smokeState.timer <= 0.52 && !smokeState.exhaled) {
           smokeState.exhaled = true;
           smokeState.phase = 'exhale';
           fx.triggerSmokeExhale();
@@ -2078,23 +2209,26 @@
 
       const grip = weatherMode === 'snow' ? 0.56 : weatherMode === 'storm' ? 0.80 : 1.0;
 
-      // Nitro logic
+      const perfUp = getPerfUpgradeMultipliers();
+
+      // Nitro logic (scaled by Nitro / Turbo Kit upgrade: faster regen + longer boost duration!)
       const wantsNitro = keys.nitro && car.speed > 25 && car.gear >= 1 && car.nitro > 2 && !keys.s;
       car.nitroActive = wantsNitro;
       if (car.nitroActive) {
         if (!car.wasNitroActive) {
           audio.playNitroIgnite();
+          advanceMission('nitro_use', 1);
           car.shake = Math.max(car.shake, 0.22);
           if (gfState.nitroCooldown <= 0) {
             gfState.nitroCooldown = 11;
             gfState.shockTimer = 0.85;
-            speakGf(CFG.GF_NITRO_REACT, 2300, false, false);
+            speakGf(CFG.GF_NITRO_REACT, 2300, false);
           }
         }
-        car.nitro = Math.max(0, car.nitro - CFG.NITRO_DRAIN_PER_SEC * dt);
+        car.nitro = Math.max(0, car.nitro - CFG.NITRO_DRAIN_PER_SEC * perfUp.nitroDrainMult * dt);
       } else {
         const fastBonus = car.speed > 110 ? 1.8 : 0.7;
-        car.nitro = Math.min(CFG.NITRO_MAX, car.nitro + CFG.NITRO_PASSIVE_REGEN * fastBonus * dt);
+        car.nitro = Math.min(CFG.NITRO_MAX, car.nitro + CFG.NITRO_PASSIVE_REGEN * perfUp.nitroRegenMult * fastBonus * dt);
       }
       car.wasNitroActive = car.nitroActive;
 
@@ -2106,19 +2240,18 @@
       prevThrottleKey = !!keys.w;
       if (car.shiftClutch > 0) car.shiftClutch = Math.max(0, car.shiftClutch - dt);
 
-      const perfUp = getPerfUpgradeMultipliers();
       const cSpdMult = (activeCarDef ? activeCarDef.speedMult : 1.0) * perfUp.speedMult;
       const cAccMult = (activeCarDef ? activeCarDef.accelMult : 1.0) * perfUp.accelMult;
       const cNitMult = (activeCarDef ? activeCarDef.nitroMult : 1.0) * perfUp.speedMult;
-      const cStrMult = activeCarDef ? activeCarDef.steerMult : 1.0;
-      const brakeDecel = CFG.BRAKE_DECEL || 88;
+      const cStrMult = (activeCarDef ? activeCarDef.steerMult : 1.0) * perfUp.steerMult;
+      const brakeDecel = (CFG.BRAKE_DECEL || 88) * perfUp.brakeMult;
       const isBraking = !!(keys.s && !keys.w && !car.nitroActive && car.speed > 1.5);
 
       if (keys.w || car.nitroActive) {
         if (car.gear === -1 && car.speed < 2) {
           car.gear = 1;
           triggerShiftAnim(1);
-          audio.onGearShift(1, true);
+          audio.onGearShift(1, true, car.rpm);
         }
         const gInfo = CFG.GEARS[car.gear] || CFG.GEARS[1];
         const gearMax = gInfo.max * cSpdMult;
@@ -2138,18 +2271,18 @@
         else if (car.speed < 0) car.speed = Math.min(0, car.speed + 16 * dt);
       }
 
-      // Automatic 6-Speed Shifting — synchronized directly with Web Audio synthetic engine + Pop-Bang on downshift
+      // Automatic 6-Speed Shifting — synchronized directly with Web Audio synthetic engine + Stage 3 Blow-Off + Pop-Bang
       if (!manualMode && car.gear >= 1) {
         const gInfo = CFG.GEARS[car.gear] || CFG.GEARS[1];
         if (car.speed >= (gInfo.max * cSpdMult) - 1 && car.gear < 6 && (keys.w || car.nitroActive)) {
           car.gear++;
           car.shiftClutch = 0.20;
           triggerShiftAnim(car.gear);
-          audio.onGearShift(car.gear, true);
+          audio.onGearShift(car.gear, true, car.rpm);
         } else if (car.speed < (gInfo.min * cSpdMult) && car.gear > 1) {
           car.gear--;
           triggerShiftAnim(car.gear);
-          audio.onGearShift(car.gear, false);
+          audio.onGearShift(car.gear, false, car.rpm);
           if (car.speed > 55) triggerPopBangEffect(3);
         }
       }
@@ -2170,12 +2303,20 @@
 
       car.accelForce = (car.speed - car.prevSpeed) / dt;
 
-      // Speed-sensitive steering
+      // Speed-sensitive steering + Handling Coilover sharpness + Stage 2/3 high-speed skill risk-reward
       const steerTarget = (keys.a ? -1 : 0) + (keys.d ? 1 : 0);
-      car.steer = M.expDamp(car.steer, steerTarget, 11.5, dt);
+      const steerSnappiness = 11.5 * (1 + (perfUp.handlingLevel || 0) * 0.12);
+      car.steer = M.expDamp(car.steer, steerTarget, steerSnappiness, dt);
       const steerFactor = M.clamp(Math.abs(car.speed) / 20, 0, 1);
       const highSpeedBoost = 1 + M.clamp((car.speed - 90) / 180, 0, 0.32);
-      car.x += car.steer * steerFactor * (7.9 * grip * highSpeedBoost * cStrMult) * dt;
+      // STG 2 & STG 3 demand sharper precision at extreme speeds (185+ / 200+ km/h)
+      const stageSkillMult = (perfUp.stageNum >= 3 && car.speed > 200)
+        ? 1.14
+        : ((perfUp.stageNum === 2 && car.speed > 185) ? 1.08 : 1.0);
+      if (perfUp.stageNum >= 3 && car.speed > 225) {
+        car.shake = Math.max(car.shake, 0.032);
+      }
+      car.x += car.steer * steerFactor * (7.9 * grip * highSpeedBoost * cStrMult * stageSkillMult) * dt;
 
       // Symmetric Fair Curb Physics
       const curbLim = CFG.CURB_LIMIT_X;
@@ -2217,9 +2358,9 @@
           wrongWayState.mult = M.clamp(2.0 + wrongWayState.dist / 350, 2.0, 3.5);
           car.nitro = Math.min(CFG.NITRO_MAX, car.nitro + dt * 4.5);
           advanceMission('wrong_way', moveZ);
-          if (wrongWayState.dist > 130 && wrongWayState.warnCooldown <= 0 && gfState.angryTimer <= 0) {
+          if (wrongWayState.dist > 130 && wrongWayState.warnCooldown <= 0) {
             wrongWayState.warnCooldown = 16;
-            speakGf(CFG.GF_WRONGWAY_REACT, 2300, false, false);
+            speakGf(CFG.GF_WRONGWAY_REACT, 2300, false);
           }
           if (wrongWayState.dist >= 500) checkUnlockBadge('ters_serit_delisi');
         } else if (wrongWayState.active) {
@@ -2236,9 +2377,8 @@
           wrongWayState.mult = 2.0;
         }
 
-        // Dynamic mission tracking for high speed & nitro distance
-        if (car.speed >= 175) advanceMission('high_speed', dt);
-        if (car.nitroActive) advanceMission('nitro_dist', moveZ);
+        // Street Mission tracking: clean distance without crash
+        advanceMission('clean_dist', moveZ);
         if (car.speed >= 200) checkUnlockBadge('roket_200');
 
         const oncomingMult = wrongWayState.active ? wrongWayState.mult : (car.x < -0.5 ? 1.85 : 1.0);
@@ -2270,9 +2410,11 @@
           store.set('totalRadarsTriggered', (store.get('totalRadarsTriggered') || 0) + 1);
           fx.spawnNearMissPopup('📸 EDS RADAR!', `${spdInt} km/h (Limit ${limit})`, 0, true);
           gfState.shockTimer = 1.05;
-          speakGf(CFG.GF_RADAR_REACT, 2400, false, true);
+          speakGf(CFG.GF_RADAR_REACT, 2400, true);
           if (spdInt >= 160) checkUnlockBadge('radar_avcisi');
-          if (!traffic.police.active && traffic.police.cooldown <= 0 && spdInt >= limit + 15) {
+          // Risk-Reward Police Tolerance: tighter on STG 2 (+10) and STG 3 (+5) vs STOK/STG 1 (+15)
+          const edsPoliceTol = perfUp.stageNum >= 3 ? 5 : (perfUp.stageNum === 2 ? 10 : 15);
+          if (!traffic.police.active && traffic.police.cooldown <= 0 && spdInt >= limit + edsPoliceTol) {
             triggerPoliceChase(`🚨 EDS RADAR (${spdInt} km/h)! Trafik Polisi peşine düştü!`);
           }
         }
@@ -2287,7 +2429,7 @@
         audio.playRewardChime(false);
         fx.spawnNearMissPopup('+1800', '🚨 POLİS ATLATILDI! • +380 ₺', 0, true);
         ui.showToast('🚨 Trafik Polisini atlattın! +1.800 Puan, +380 ₺', 2800);
-        speakGf(CFG.GF_POLICE_ESCAPE, 2500, false, true);
+        speakGf(CFG.GF_POLICE_ESCAPE, 2500, true);
         advanceMission('police_escape', 1);
         checkUnlockBadge('polis_atlatan');
       } else if (polRes.caught) {
@@ -2302,9 +2444,12 @@
         run.combo = Math.min(CFG.MAX_COMBO, run.combo + 1);
         run.comboTimer = CFG.COMBO_TIMEOUT;
         if (run.combo > run.maxCombo) run.maxCombo = run.combo;
-        advanceMission('near_miss', 1);
+        if (car.speed >= 140) advanceMission('fast_near_miss', 1);
         if (run.combo >= 5) checkUnlockBadge('jilet_makasci');
-        if (run.combo >= 6 && car.speed > 155 && !traffic.police.active && traffic.police.cooldown <= 0) {
+        // Risk-Reward Police Combo Trigger: STG 2 (x5 @ 150+) & STG 3 (x4 @ 145+) vs STOK/STG 1 (x6 @ 155+)
+        const polComboMin = perfUp.stageNum >= 3 ? 4 : (perfUp.stageNum === 2 ? 5 : 6);
+        const polSpdMin = perfUp.stageNum >= 3 ? 145 : (perfUp.stageNum === 2 ? 150 : 155);
+        if (run.combo >= polComboMin && car.speed > polSpdMin && !traffic.police.active && traffic.police.cooldown <= 0) {
           triggerPoliceChase('🚨 Çılgın makas serisi! Trafik Polisi peşine takıldı!');
         }
 
@@ -2315,21 +2460,23 @@
         const gained = Math.round(basePts * effectiveCombo);
         run.score += gained;
 
-        const nitroGain = nm.isUltra ? CFG.NITRO_ULTRA_MISS_GAIN : CFG.NITRO_NEAR_MISS_GAIN;
+        const baseNitroGain = nm.isUltra ? CFG.NITRO_ULTRA_MISS_GAIN : CFG.NITRO_NEAR_MISS_GAIN;
+        const nitroGain = Math.round(baseNitroGain * perfUp.nitroRegenMult);
         car.nitro = Math.min(CFG.NITRO_MAX, car.nitro + nitroGain);
         audio.playNearMiss(run.combo, nm.isUltra, nm.isOncoming);
 
         const tag = nm.isOncoming ? 'TERS ŞERİT MAKAS!' : (nm.isTruck ? 'TIR SOLLAMA!' : (nm.isUltra ? 'JİLET MAKAS!' : 'YAKIN GEÇİŞ!'));
         fx.spawnNearMissPopup(`+${gained}`, `${tag} • x${run.combo} • ⚡+${nitroGain}% NITRO`, nm.side, nm.isUltra || nm.isOncoming);
 
-        if (run.combo >= 3 && gfState.angryTimer <= 0 && Math.random() < 0.55) {
-          speakGf(CFG.GF_NEARMISS_REACT, 2100, false, false);
+        if (run.combo >= 3 && Math.random() < 0.55) {
+          speakGf(CFG.GF_NEARMISS_REACT, 2100, false);
         }
       }
 
       // Collision
       if (tEvents.collision) {
         const col = tEvents.collision;
+        const policeActiveAtCrash = !!(traffic.police && traffic.police.active);
         hitStopTimer = CFG.HITSTOP_DURATION;
         car.x = M.clamp(car.x + col.pushDir * 1.15, -curbLim, curbLim);
         car.speed *= col.isHeadOn ? 0.28 : 0.46;
@@ -2340,17 +2487,20 @@
 
         run.combo = 0;
         run.comboTimer = 0;
-        if (run.vibeMultBonus > 0) {
-          run.vibeMultBonus = Math.round(run.vibeMultBonus * 0.5 * 100) / 100;
-        }
+        resetCleanDistMission();
 
         audio.playCrash(col.isHeadOn ? 1.0 : 0.85);
         audio.playHorn(330, 415, 0.35, 0.2);
         fx.spawnSparks(-col.pushDir, 36, true);
         gfState.shockTimer = 1.4;
-        speakGf(col.isHeadOn ? CFG.GF_CRASH_HEADON_LINES : CFG.GF_CRASH_LINES, 2300, false, true);
+        speakGf(col.isHeadOn ? CFG.GF_CRASH_HEADON_LINES : CFG.GF_CRASH_LINES, 2300, true);
 
-        if (run.mode === 'overtake') {
+        // During an active police chase, 1 single crash immediately results in police arrest (Game Over)
+        if (policeActiveAtCrash) {
+          run.hp = 0;
+          ui.showToast('🚨 Kaza yaptın — Trafik Polisi seni yakaladı!', 2600);
+          triggerGameOver({ bustedByPolice: true });
+        } else if (run.mode === 'overtake') {
           const dmg = (col.isHeadOn && col.relSpeed > 155) ? 2 : 1;
           run.hp = Math.max(0, run.hp - dmg);
           if (run.hp <= 0) triggerGameOver();
@@ -2384,10 +2534,10 @@
               break;
             }
           }
-          if (hornState.reactCooldown <= 0 && gfState.angryTimer <= 0) {
+          if (hornState.reactCooldown <= 0) {
             hornState.reactCooldown = 5.5;
             gfState.shockTimer = 0.95;
-            speakGf(CFG.GF_HORN_REACT, 2100, false, true);
+            speakGf(CFG.GF_HORN_REACT, 2100, true);
           }
         }
         if (hornState.impacted) {
@@ -2428,11 +2578,11 @@
 
       updateCassetteLogic(dt);
 
-      // Emote, Jealousy & Living Passenger Dialogue Timers
+      // Emote & Living Passenger Dialogue Timers
       if (gfState.greetTimer > 0) gfState.greetTimer = Math.max(0, gfState.greetTimer - dt);
       if (gfState.lookTimer > 0) gfState.lookTimer = Math.max(0, gfState.lookTimer - dt);
       if (gfState.shockTimer > 0) gfState.shockTimer = Math.max(0, gfState.shockTimer - dt);
-      if (gfState.angryTimer > 0) gfState.angryTimer = Math.max(0, gfState.angryTimer - dt);
+      if (gfState.complimentTimer > 0) gfState.complimentTimer = Math.max(0, gfState.complimentTimer - dt);
       if (gfState.chatCooldown > 0) gfState.chatCooldown = Math.max(0, gfState.chatCooldown - dt);
       if (gfState.stareCooldown > 0) gfState.stareCooldown = Math.max(0, gfState.stareCooldown - dt);
       if (gfState.nitroCooldown > 0) gfState.nitroCooldown = Math.max(0, gfState.nitroCooldown - dt);
@@ -2443,26 +2593,26 @@
       if (gfState.musicCooldown > 0) gfState.musicCooldown = Math.max(0, gfState.musicCooldown - dt);
 
       // Context-aware living passenger reactions (staring at her, high speed > 165, spontaneous Aksaray cruising chat)
-      if (gfState.angryTimer <= 0 && camViewMode !== 'chase') {
-        if (lookState.yaw < -0.52) {
+      if (camViewMode !== 'chase') {
+        if (lookState.yaw < -0.52 && !complimentState.camActive) {
           gfState.stareTimer += dt;
           if (gfState.stareTimer > 1.5 && gfState.stareCooldown <= 0) {
             gfState.stareTimer = 0;
             gfState.stareCooldown = 16;
-            if (speakGf(CFG.GF_LOOK_AT_ME_LINES, 2500, false, false)) fx.spawnHearts();
+            if (speakGf(CFG.GF_LOOK_AT_ME_LINES, 2500, false)) fx.spawnHearts();
           }
         } else {
           gfState.stareTimer = Math.max(0, gfState.stareTimer - dt * 2);
         }
       }
-      if (car.speed > 165 && gfState.highSpeedCooldown <= 0 && gfState.angryTimer <= 0) {
+      if (car.speed > 165 && gfState.highSpeedCooldown <= 0) {
         gfState.highSpeedCooldown = 24;
-        speakGf(CFG.GF_HIGH_SPEED_REACT, 2400, false, false);
+        speakGf(CFG.GF_HIGH_SPEED_REACT, 2400, false);
       }
       gfState.ambientTimer -= dt;
       if (gfState.ambientTimer <= 0) {
-        if (car.speed > 12 && gfState.angryTimer <= 0 && gfState.chatCooldown <= 0) {
-          speakGf(CFG.GF_AMBIENT_CHAT, 2800, false, false);
+        if (car.speed > 12 && gfState.chatCooldown <= 0) {
+          speakGf(CFG.GF_AMBIENT_CHAT, 2800, false);
         } else {
           gfState.ambientTimer = 8 + Math.random() * 6;
         }
@@ -2481,7 +2631,7 @@
       car.pitchOffset = M.expDamp(car.pitchOffset, targetPitch, 7, dt);
 
       playerCar.updateAnimations(dt, nowSec, {
-        car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, drinkState, audio, lookYaw: lookState.yaw
+        car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, drinkState, complimentState, audio, lookYaw: lookState.yaw
       });
       updateCamera(dt, nowSec);
 
@@ -2539,14 +2689,28 @@
         cash: store.get('cash'),
         wrongWay: wrongWayState,
         policeState: polState,
-        mission: missionState.current
+        mission: null,
+        actionBuffs
       });
+    }
+
+    function getComplimentGlanceWeight() {
+      if (!complimentState.camActive) return 0;
+      const t = complimentState.camElapsed;
+      const tIn = complimentState.camIn;
+      const tHoldEnd = tIn + complimentState.camHold;
+      const tTotal = tHoldEnd + complimentState.camOut;
+      if (t <= 0 || t >= tTotal) return 0;
+      if (t < tIn) return M.easeInOut(t / tIn);
+      if (t < tHoldEnd) return 1.0; // Exact 0.30s (300ms) hold looking at passenger!
+      return 1.0 - M.easeInOut((t - tHoldEnd) / complimentState.camOut);
     }
 
     function updateCamera(dt, nowSec) {
       const roadVib = Math.sin(nowSec * 45) * Math.min(0.0045, Math.abs(car.speed) * 0.00003);
       const shakeX = (Math.random() - 0.5) * car.shake * 0.11;
       const shakeY = (Math.random() - 0.5) * car.shake * 0.11;
+      const glanceW = getComplimentGlanceWeight();
 
       const speedFov = M.clamp((Math.abs(car.speed) - 80) * 0.055, 0, 8.5);
       const targetFov = (camViewMode === 'chase' ? 68 : 75) + speedFov + (car.nitroActive ? 8.5 : 0);
@@ -2568,13 +2732,15 @@
         camera.rotation.x = -0.145 + car.pitchOffset * 0.35;
         camera.rotation.z = isMobileDevice ? 0 : -car.steer * 0.028;
       } else if (isMobileDevice) {
-        // Mobile & Tablet: strictly locked forward driver POV (zero head-turn, zero swipe/flirt/turn rotation)
-        lookState.yaw = 0;
-        lookState.pitch = 0;
+        // Mobile & Tablet: general camera stays strictly locked forward — ONLY the combined Compliment+Caress triggers a smooth 0.30s glance!
         lookState.targetYaw = 0;
         lookState.targetPitch = 0;
         lookState.mouseNormX = 0;
         lookState.mouseNormY = 0;
+        const glanceYaw = -0.82 * glanceW;
+        const glancePitch = -0.10 * glanceW;
+        lookState.yaw = glanceYaw;
+        lookState.pitch = glancePitch;
 
         const baseCamY = camViewMode === 'high' ? 1.44 : 1.32;
         const baseCamZ = camViewMode === 'high' ? 0.30 : 0.275;
@@ -2586,8 +2752,8 @@
           baseCamY + roadVib + shakeY,
           baseCamZ
         );
-        camera.rotation.y = 0;
-        camera.rotation.x = M.clamp(baseCamPitch + drinkState.headTilt + car.pitchOffset * 0.45, -0.42, 0.22);
+        camera.rotation.y = glanceYaw;
+        camera.rotation.x = M.clamp(baseCamPitch + glancePitch + drinkState.headTilt + car.pitchOffset * 0.45, -0.42, 0.22);
         camera.rotation.z = 0;
       } else {
         if (gfState.lookTimer > 0) {
@@ -2608,8 +2774,12 @@
         lookState.yaw = M.expDamp(lookState.yaw, lookState.targetYaw, 10, dt);
         lookState.pitch = M.expDamp(lookState.pitch, lookState.targetPitch, 10, dt);
 
+        // Blend desktop camera cleanly into the 0.30s passenger glance & back without altering mouse-look state
+        const finalYaw = glanceW > 0 ? M.lerp(lookState.yaw, -0.82, glanceW) : lookState.yaw;
+        const finalPitch = glanceW > 0 ? M.lerp(lookState.pitch, -0.10, glanceW) : lookState.pitch;
+
         // Subtle natural driver shoulder lean inward toward center aisle when glancing over right shoulder into rear cabin (zero clipping!)
-        const backLookFactor = M.clamp((-lookState.yaw - 1.20) / 1.35, 0, 1);
+        const backLookFactor = M.clamp((-finalYaw - 1.20) / 1.35, 0, 1);
         const shoulderShiftX = backLookFactor * 0.14;
         const shoulderShiftZ = -backLookFactor * 0.05;
 
@@ -2624,10 +2794,10 @@
           baseCamY + roadVib + shakeY + rageState.leanAmount * 0.02 - hornState.camRecoil * 0.35,
           baseCamZ + shoulderShiftZ - rageState.leanAmount * 0.14 - hornState.camRecoil * 0.85
         );
-        camera.rotation.y = lookState.yaw;
+        camera.rotation.y = finalYaw;
         // Level out downward dashboard pitch smoothly when looking back so rear seats & rear window sit naturally at eye level
         const rearLevelPitch = backLookFactor * 0.11;
-        camera.rotation.x = M.clamp(baseCamPitch + rearLevelPitch + lookState.pitch + drinkState.headTilt + car.pitchOffset * 0.65 - hornState.camRecoil * 0.42, -0.42, 0.22);
+        camera.rotation.x = M.clamp(baseCamPitch + rearLevelPitch + finalPitch + drinkState.headTilt + car.pitchOffset * 0.65 - hornState.camRecoil * 0.42, -0.42, 0.22);
         camera.rotation.z = -car.steer * 0.024 + rageState.leanAmount * 0.04;
       }
     }
@@ -2639,7 +2809,7 @@
       car.speed = previewSpeed;
       traffic.update(dt, nowSec, car, 1, false);
       playerCar.updateAnimations(dt, nowSec, {
-        car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, drinkState, audio, lookYaw: lookState.yaw
+        car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, drinkState, complimentState, audio, lookYaw: lookState.yaw
       });
       updateCamera(dt, nowSec);
     }

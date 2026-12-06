@@ -7,8 +7,28 @@
   const SAMPLE_PLATES = [
     '68 AKS 068', '68 EGE 412', '34 IST 412', '68 CAD 680',
     '34 BJK 190', '06 ANK 771', '68 HSK 168', '35 IZM 619',
-    '68 TKS 924', '34 FB 1907'
+    '68 TKS 924', '34 FB 1907', '68 AKS 190', '68 EGE 068'
   ];
+
+  // 34-Vehicle Typed Object Pool Blueprint (covers all 7 authentic sculpted Turkish low-poly classes)
+  // 10 sedan, 5 coupe, 5 sahin, 4 taxi, 4 doblo, 3 minibus, 3 truck
+  const POOL_BLUEPRINT = [
+    'sedan', 'doblo', 'sahin', 'minibus', 'coupe', 'taxi', 'truck', 'sedan',
+    'doblo', 'sedan', 'minibus', 'coupe', 'taxi', 'sahin', 'truck', 'sedan',
+    'doblo', 'sedan', 'minibus', 'coupe', 'taxi', 'sahin', 'truck', 'sedan',
+    'sedan', 'coupe', 'sahin', 'sedan', 'taxi', 'doblo', 'sedan', 'coupe',
+    'sahin', 'sedan'
+  ];
+
+  // Static lane-hierarchy type priority lists (zero runtime array allocations)
+  const LANE_TYPES_RIGHT_CALM   = ['doblo', 'minibus', 'taxi', 'truck', 'sahin'];   // Lane 3: commercial / calm right lane
+  const LANE_TYPES_RIGHT_CONVOY = ['truck', 'minibus', 'doblo', 'taxi'];            // Lane 3: staggered convoy commercial mix
+  const LANE_TYPES_LEFT_FAST    = ['sedan', 'coupe', 'sahin', 'taxi'];              // Lane 2: agile / fluid left lane (never TIR/minibus)
+  const LANE_TYPES_SLALOM_LEFT  = ['sedan', 'coupe', 'sahin'];                      // Lane 2: makas slalom agile cars
+  const LANE_TYPES_SLALOM_RIGHT = ['taxi', 'doblo', 'sahin', 'minibus', 'sedan'];   // Lane 3: makas slalom right cars
+  const LANE_TYPES_HIGHBEAM     = ['sedan', 'sahin', 'doblo', 'taxi'];              // Lane 2: Selektör yield scenario cruiser
+  const LANE_TYPES_ONC_INNER    = ['sedan', 'coupe', 'taxi', 'sahin'];              // Lane 1: oncoming inner (fast)
+  const LANE_TYPES_ONC_OUTER    = ['truck', 'minibus', 'doblo', 'taxi', 'sedan'];   // Lane 0: oncoming outer (calm/commercial)
 
   // Build a beveled sculpted side-profile ExtrudeGeometry centered along X (width) with -Z = FRONT, +Z = REAR
   function makeVehicleProfileGeo(pointsZY, width, bevel = 0.055) {
@@ -38,9 +58,16 @@
       this.scene = scene;
       this.tf = texFactory;
       this.pool = [];
-      this.POOL_SIZE = 16;
+      this.POOL_SIZE = POOL_BLUEPRINT.length; // 24 pre-allocated pooled vehicles
+      this.createdMeshesCount = 0;
 
-      // Shared materials & sculpted low-poly geometries (built ONCE for locked 60 FPS!)
+      // Fast lookup map for vehicle type definitions
+      this.typeMap = Object.create(null);
+      for (let i = 0; i < CFG.TRAFFIC_TYPES.length; i++) {
+        this.typeMap[CFG.TRAFFIC_TYPES[i].id] = CFG.TRAFFIC_TYPES[i];
+      }
+
+      // ---- Shared Materials (built ONCE for minimal draw-call & VRAM overhead) ----
       this.glassMat = new THREE.MeshStandardMaterial({ color: 0x0b1526, metalness: 0.86, roughness: 0.10, envMapIntensity: 1.15 });
       this.darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x161b24, roughness: 0.76, metalness: 0.14 });
       this.chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.90, roughness: 0.16 });
@@ -65,6 +92,19 @@
         depthWrite: false
       });
 
+      // Shared wheel material array & plate textures cache (reused across all 24 vehicles)
+      this.wheelMats = [this.treadMat, this.rimMat, this.rimMat];
+      this.plateMats = [];
+      for (let i = 0; i < SAMPLE_PLATES.length; i++) {
+        this.plateMats.push(new THREE.MeshBasicMaterial({ map: texFactory.getLicensePlateTexture(SAMPLE_PLATES[i]) }));
+      }
+      this.taxiPlateMats = [
+        new THREE.MeshBasicMaterial({ map: texFactory.getLicensePlateTexture('68 T 1068') }),
+        new THREE.MeshBasicMaterial({ map: texFactory.getLicensePlateTexture('68 T 1453') }),
+        new THREE.MeshBasicMaterial({ map: texFactory.getLicensePlateTexture('68 T 1923') })
+      ];
+
+      // ---- Shared Reusable Primitive & Sculpted Geometries (built ONCE!) ----
       this.carWheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.25, 16);
       this.carWheelGeo.rotateZ(Math.PI / 2);
       this.coupeWheelGeo = new THREE.CylinderGeometry(0.33, 0.33, 0.28, 16);
@@ -72,15 +112,83 @@
       this.truckWheelGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.32, 16);
       this.truckWheelGeo.rotateZ(Math.PI / 2);
 
-      // Shared wheel arch flare half-rings
       this.carArchGeo = new THREE.TorusGeometry(0.38, 0.042, 6, 12, Math.PI);
       this.carArchGeo.rotateY(Math.PI / 2);
       this.truckArchGeo = new THREE.TorusGeometry(0.51, 0.055, 6, 12, Math.PI);
       this.truckArchGeo.rotateY(Math.PI / 2);
 
-      // ---- Pre-Built Sculpted ExtrudeGeometry Silhouettes for all 5 Vehicle Classes ----
+      this.shadowUnitGeo = new THREE.PlaneGeometry(1, 1);
+      this.plateGeo = new THREE.PlaneGeometry(0.54, 0.13);
+      this.exhaustGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.12, 8);
+      this.exhaustGeo.rotateX(Math.PI / 2);
+
+      this.pGeos = {
+        sedanHead: new THREE.BoxGeometry(0.42, 0.13, 0.07),
+        sedanTail: new THREE.BoxGeometry(0.46, 0.13, 0.07),
+        sedanSig:  new THREE.BoxGeometry(0.14, 0.11, 0.08),
+        sedanMirror: new THREE.BoxGeometry(0.20, 0.10, 0.12),
+        sedanSkirt: new THREE.BoxGeometry(1.90, 0.13, 4.36),
+        coupeSkirt: new THREE.BoxGeometry(1.90, 0.13, 4.22),
+        sedanGrille: new THREE.BoxGeometry(1.06, 0.22, 0.07),
+        sedanGrilleChrome: new THREE.BoxGeometry(0.96, 0.04, 0.09),
+        trunkBar: new THREE.BoxGeometry(1.02, 0.035, 0.05),
+        coupeSplitter: new THREE.BoxGeometry(1.88, 0.045, 0.26),
+        coupeWing: new THREE.BoxGeometry(1.78, 0.055, 0.22),
+        coupeStrut: new THREE.BoxGeometry(0.05, 0.19, 0.14),
+        taxiCheck: new THREE.BoxGeometry(1.89, 0.11, 2.55),
+        taxiSign: new THREE.BoxGeometry(0.64, 0.21, 0.22),
+
+        sahinBump: new THREE.BoxGeometry(1.86, 0.16, 0.20),
+        sahinStrip: new THREE.BoxGeometry(1.84, 0.06, 3.82),
+        sahinGrille: new THREE.BoxGeometry(0.96, 0.24, 0.06),
+        sahinBadge: new THREE.BoxGeometry(0.12, 0.10, 0.08),
+        sahinMirror: new THREE.BoxGeometry(0.17, 0.10, 0.10),
+        sahinHead: new THREE.BoxGeometry(0.36, 0.18, 0.06),
+        sahinTail: new THREE.BoxGeometry(0.46, 0.18, 0.06),
+        sahinSigR: new THREE.BoxGeometry(0.14, 0.16, 0.07),
+        sahinSigF: new THREE.BoxGeometry(0.12, 0.16, 0.07),
+
+        dobloRail: new THREE.BoxGeometry(0.06, 0.07, 2.45),
+        dobloRub: new THREE.BoxGeometry(1.92, 0.18, 4.36),
+        dobloSeam: new THREE.BoxGeometry(0.03, 1.24, 0.04),
+        dobloGrille: new THREE.BoxGeometry(1.12, 0.28, 0.08),
+        dobloMirror: new THREE.BoxGeometry(0.16, 0.22, 0.12),
+        dobloTail: new THREE.BoxGeometry(0.18, 0.52, 0.08),
+        dobloHead: new THREE.BoxGeometry(0.36, 0.20, 0.08),
+        dobloSigR: new THREE.BoxGeometry(0.16, 0.14, 0.09),
+        dobloSigF: new THREE.BoxGeometry(0.14, 0.14, 0.09),
+
+        vanStripe: new THREE.BoxGeometry(2.04, 0.22, 5.42),
+        vanBoard: new THREE.BoxGeometry(1.18, 0.24, 0.16),
+        vanHatch: new THREE.BoxGeometry(0.76, 0.09, 0.68),
+        vanBumper: new THREE.BoxGeometry(2.05, 0.26, 5.64),
+        vanGrille: new THREE.BoxGeometry(1.18, 0.34, 0.08),
+        vanGBar: new THREE.BoxGeometry(1.06, 0.05, 0.10),
+        vanMirror: new THREE.BoxGeometry(0.12, 0.32, 0.14),
+        vanTail: new THREE.BoxGeometry(0.24, 0.56, 0.08),
+        vanHead: new THREE.BoxGeometry(0.40, 0.22, 0.08),
+        vanSigR: new THREE.BoxGeometry(0.18, 0.16, 0.09),
+        vanSigF: new THREE.BoxGeometry(0.16, 0.16, 0.09),
+
+        truckCabGlass: new THREE.BoxGeometry(2.04, 0.78, 0.12),
+        truckCabSideGlass: new THREE.BoxGeometry(2.26, 0.68, 1.05),
+        truckVisor: new THREE.BoxGeometry(2.14, 0.14, 0.24),
+        truckGrille: new THREE.BoxGeometry(1.76, 0.76, 0.08),
+        truckGBar: new THREE.BoxGeometry(1.62, 0.05, 0.10),
+        truckMirror: new THREE.BoxGeometry(0.10, 0.48, 0.14),
+        truckTrailer: new THREE.BoxGeometry(2.34, 2.86, 5.98),
+        truckRail: new THREE.BoxGeometry(2.38, 0.10, 6.02),
+        truckGuard: new THREE.BoxGeometry(0.06, 0.18, 2.85),
+        truckMarker: new THREE.BoxGeometry(0.06, 0.08, 0.16),
+        truckRearDoor: new THREE.PlaneGeometry(2.24, 2.75),
+        truckChassis: new THREE.BoxGeometry(2.28, 0.34, 8.22),
+        truckTail: new THREE.BoxGeometry(0.42, 0.18, 0.08),
+        truckHead: new THREE.BoxGeometry(0.44, 0.22, 0.08),
+        truckSig: new THREE.BoxGeometry(0.18, 0.18, 0.09)
+      };
+
+      // ---- Pre-Built Sculpted ExtrudeGeometry Silhouettes for all 7 Vehicle Classes ----
       this.geos = {
-        // Sedan / Taxi sculpted lower hull & fast-raked greenhouse
         sedanBody: makeVehicleProfileGeo([
           [-2.14, 0.32], [-2.10, 0.62], [-1.88, 0.78], [-1.06, 0.87],
           [1.42, 0.89], [2.10, 0.84], [2.15, 0.56], [2.10, 0.31]
@@ -92,7 +200,6 @@
           [-0.45, 1.33], [-0.36, 1.40], [0.68, 1.40], [0.78, 1.33]
         ], 1.46, 0.03),
 
-        // Sport Coupe / Fastback Hatchback sculpted wedge
         coupeBody: makeVehicleProfileGeo([
           [-2.08, 0.26], [-2.02, 0.54], [-1.72, 0.72], [-0.94, 0.80],
           [1.36, 0.86], [2.04, 0.82], [2.08, 0.48], [2.02, 0.26]
@@ -104,7 +211,6 @@
           [-0.22, 1.22], [-0.14, 1.28], [0.64, 1.27], [0.76, 1.21]
         ], 1.42, 0.025),
 
-        // City Dolmuş / Panelvan Minibüs (Transit / Sprinter profile)
         vanBody: makeVehicleProfileGeo([
           [-2.74, 0.38], [-2.70, 0.86], [-2.42, 1.18], [-1.86, 1.98],
           [2.64, 1.98], [2.74, 1.78], [2.74, 0.40]
@@ -113,7 +219,6 @@
           [-2.40, 1.20], [-1.92, 1.88], [2.46, 1.88], [2.52, 1.20]
         ], 2.01, 0.02),
 
-        // Fiat Doblo (Tall Turkish Commercial MPV Silhouette)
         dobloBody: makeVehicleProfileGeo([
           [-2.20, 0.34], [-2.16, 0.72], [-1.86, 0.96], [-1.18, 1.72],
           [2.06, 1.74], [2.20, 1.56], [2.20, 0.36]
@@ -122,7 +227,6 @@
           [-1.68, 1.00], [-1.16, 1.62], [1.96, 1.62], [2.04, 1.00]
         ], 1.88, 0.02),
 
-        // Tofaş Şahin (Iconic 90s Boxy Turkish Sedan Silhouette)
         sahinBody: makeVehicleProfileGeo([
           [-2.10, 0.30], [-2.08, 0.72], [-1.10, 0.80],
           [1.36, 0.82], [2.08, 0.78], [2.10, 0.32]
@@ -134,7 +238,6 @@
           [-0.66, 1.31], [-0.60, 1.38], [0.72, 1.38], [0.78, 1.31]
         ], 1.46, 0.02),
 
-        // European Cab-Over Semi-Truck / TIR Tractor Cab + Aero Roof Fairing
         truckCab: makeVehicleProfileGeo([
           [-4.02, 0.56], [-4.02, 1.64], [-3.88, 2.58], [-3.54, 2.74],
           [-1.92, 2.74], [-1.92, 0.56]
@@ -144,11 +247,62 @@
         ], 2.06, 0.04)
       };
 
+      // ---- Zero-GC Reusable Frame Buffers & Pattern Queue ----
+      this._events = { collision: null, nearMisses: [] };
+      this._collisionBuf = { tc: null, pushDir: 1, isHeadOn: false, relSpeed: 0 };
+      this._nearMissPool = [];
+      for (let i = 0; i < 8; i++) {
+        this._nearMissPool.push({
+          tc: null, gapX: 0, isUltra: false, isOncoming: false, isTruck: false, side: 1, label: ''
+        });
+      }
+      this._policeStateBuf = { active: false, x: 0, z: 99, strobeRed: true, escapeRatio: 0, proximity: 0 };
+      this._policeResBuf = { escaped: false, caught: false };
+      this._highBeamResBuf = { reaction: 'none', tc: null };
+
+      // Pre-allocated 6-slot pattern step queue (zero runtime allocations!)
+      this._patternSlots = [];
+      for (let i = 0; i < 6; i++) {
+        this._patternSlots.push({
+          lane: 2,
+          types: LANE_TYPES_LEFT_FAST,
+          waitMeters: 0,
+          speedMin: 0,
+          speedMax: 0,
+          isYield: false,
+          tag: ''
+        });
+      }
+      this._patternHead = 0;
+      this._patternCount = 0;
+      this._patternBreathAfter = 0;
+
+      // ---- Smart Traffic Director State ----
+      this.director = {
+        forwardMeterAccum: 0,
+        oncomingMeterAccum: 0,
+        nextForwardTriggerM: 46,
+        nextOncomingTriggerM: 88,
+        breathDistRemaining: 0,
+        rightLaneReserveM: 0,
+        distSinceHighBeam: 110,
+        wavesCompleted: 0,
+        lastPatternName: 'init',
+        lastSoloLane: 3,
+        totalSpawns: 0,
+        wallPrevented: 0,
+        movingWallPrevented: 0,
+        clipCorrections: 0,
+        highBeamScenarios: 0,
+        colorCycle: 0
+      };
+
       this._buildPool();
       this._buildPoliceCruiser();
       this.reset(1);
     }
 
+    // ==================== 1. POLICE CRUISER (UNCHANGED BEHAVIOR, ZERO-GC) ====================
     _buildPoliceCruiser() {
       const root = new THREE.Group();
       const bodyTilt = new THREE.Group();
@@ -158,7 +312,8 @@
       const policeBlueMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, metalness: 0.52, roughness: 0.28 });
       const tailMat = new THREE.MeshBasicMaterial({ color: 0xdc2626, toneMapped: false });
 
-      const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 5.1), this.shadowMat);
+      const sh = new THREE.Mesh(this.shadowUnitGeo, this.shadowMat);
+      sh.scale.set(2.4, 5.1, 1);
       sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02;
       root.add(sh);
 
@@ -166,7 +321,6 @@
       bodyTilt.add(new THREE.Mesh(this.geos.sedanGlass, this.glassMat));
       bodyTilt.add(new THREE.Mesh(this.geos.sedanRoof, whiteMat));
 
-      // Blue Traffic Police livery stripe along sides & hood
       const sideStripe = new THREE.Mesh(new THREE.BoxGeometry(1.90, 0.18, 3.65), policeBlueMat);
       sideStripe.position.set(0, 0.62, 0.04);
       bodyTilt.add(sideStripe);
@@ -176,7 +330,6 @@
       hoodStripe.rotation.x = 0.08;
       bodyTilt.add(hoodStripe);
 
-      // Rooftop Red & Blue Çakar Lightbar + TRAFİK POLİSİ center badge
       const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.06, 0.24), this.darkTrimMat);
       barBase.position.set(0, 1.44, 0.08);
       bodyTilt.add(barBase);
@@ -196,7 +349,6 @@
       signBox.position.set(0, 1.50, 0.08);
       bodyTilt.add(signBox);
 
-      // Additive Red & Blue glow halos
       const redHaloMat = new THREE.SpriteMaterial({
         map: this.tf.getLampHaloTexture(), color: 0xff2222, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false
       });
@@ -210,28 +362,26 @@
       blueHalo.position.set(0.38, 1.56, 0.08); blueHalo.scale.set(2.4, 2.4, 1);
       bodyTilt.add(blueHalo);
 
-      // Headlights, taillights & police plates (68 A 1550)
       const plateMat = new THREE.MeshBasicMaterial({ map: this.tf.getLicensePlateTexture('68 A 1550') });
-      const plateGeo = new THREE.PlaneGeometry(0.54, 0.13);
-      const fp = new THREE.Mesh(plateGeo, plateMat);
+      const fp = new THREE.Mesh(this.plateGeo, plateMat);
       fp.rotation.y = Math.PI; fp.position.set(0, 0.38, -2.19);
       bodyTilt.add(fp);
-      const rp = new THREE.Mesh(plateGeo, plateMat);
+      const rp = new THREE.Mesh(this.plateGeo, plateMat);
       rp.position.set(0, 0.48, 2.19);
       bodyTilt.add(rp);
 
       [-0.66, 0.66].forEach(lx => {
-        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.13, 0.07), this.headMat);
+        const hl = new THREE.Mesh(this.pGeos.sedanHead, this.headMat);
         hl.position.set(lx, 0.63, -2.16);
         bodyTilt.add(hl);
-        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.13, 0.07), tailMat);
+        const tl = new THREE.Mesh(this.pGeos.sedanTail, tailMat);
         tl.position.set(lx, 0.72, 2.16);
         bodyTilt.add(tl);
       });
 
       const wheels = [];
       [[-0.93, -1.34], [0.93, -1.34], [-0.93, 1.34], [0.93, 1.34]].forEach(([wx, wz]) => {
-        const w = new THREE.Mesh(this.carWheelGeo, [this.treadMat, this.rimMat, this.rimMat]);
+        const w = new THREE.Mesh(this.carWheelGeo, this.wheelMats);
         w.position.set(wx, 0.34, wz);
         root.add(w);
         wheels.push(w);
@@ -280,45 +430,45 @@
 
     getPoliceState() {
       const p = this.police;
+      const b = this._policeStateBuf;
       if (!p || !p.active) {
-        return { active: false, x: 0, z: 99, strobeRed: true, escapeRatio: 0, proximity: 0 };
+        b.active = false; b.x = 0; b.z = 99; b.strobeRed = true; b.escapeRatio = 0; b.proximity = 0;
+        return b;
       }
-      const proximity = M.clamp(1 - (p.z - 6) / 26, 0.15, 1.0);
-      return {
-        active: true,
-        x: p.x,
-        z: p.z,
-        strobeRed: p.strobeRed,
-        escapeRatio: M.clamp(p.escapeDist / p.escapeTarget, 0, 1),
-        proximity
-      };
+      b.active = true;
+      b.x = p.x;
+      b.z = p.z;
+      b.strobeRed = p.strobeRed;
+      b.escapeRatio = M.clamp(p.escapeDist / p.escapeTarget, 0, 1);
+      b.proximity = M.clamp(1 - (p.z - 6) / 26, 0.15, 1.0);
+      return b;
     }
 
     updatePolice(dt, nowSec, car, isPlaying) {
       const p = this.police;
-      if (!p) return { escaped: false, caught: false };
+      const res = this._policeResBuf;
+      res.escaped = false;
+      res.caught = false;
+      if (!p) return res;
       if (p.cooldown > 0) p.cooldown = Math.max(0, p.cooldown - dt);
-      if (!p.active) return { escaped: false, caught: false };
+      if (!p.active) return res;
 
-      // Strobe lights alternate at 9 Hz
       p.strobeRed = Math.floor(nowSec * 9) % 2 === 0;
       p.redLightMat.color.setHex(p.strobeRed ? 0xff1e1e : 0x450a0a);
       p.blueLightMat.color.setHex(p.strobeRed ? 0x172554 : 0x38bdf8);
       p.redHaloMat.opacity = p.strobeRed ? 0.92 : 0.08;
       p.blueHaloMat.opacity = p.strobeRed ? 0.08 : 0.92;
 
-      if (!isPlaying) return { escaped: false, caught: false };
+      if (!isPlaying) return res;
 
-      // Police smoothly mirrors player's lane with slight pursuit sway
       const desiredX = M.clamp(car.x + Math.sin(nowSec * 1.4) * 0.45, -CFG.CURB_LIMIT_X + 0.3, CFG.CURB_LIMIT_X - 0.3);
       const prevX = p.x;
       p.x = M.expDamp(p.x, desiredX, 3.2, dt);
       p.bodyTilt.rotation.z = M.expDamp(p.bodyTilt.rotation.z, -(p.x - prevX) * 0.6, 8, dt);
 
-      // Chase speed vs player speed determines distance & escape progress
       const spd = Math.max(0, car.speed);
       const policeCruiseSpd = 128;
-      const relKmh = spd - policeCruiseSpd; // positive = pulling away, negative = police closing in
+      const relKmh = spd - policeCruiseSpd;
       const moveM = (spd / 3.6) * dt;
 
       if (spd >= 132) {
@@ -335,28 +485,29 @@
       const spin = (Math.max(40, spd) / 3.6) * dt / 0.34;
       for (let i = 0; i < p.wheels.length; i++) p.wheels[i].rotation.x -= spin;
 
-      // Caught check: if player practically stops (< 25 km/h) for > 2.2s while chased
       if (spd < 28 && p.z < 9.5) {
         p.caughtTimer += dt;
         if (p.caughtTimer >= 2.2) {
           this.stopPoliceChase();
           p.cooldown = 16;
-          return { escaped: false, caught: true };
+          res.caught = true;
+          return res;
         }
       } else {
         p.caughtTimer = Math.max(0, p.caughtTimer - dt * 2);
       }
 
-      // Escaped check!
       if (p.escapeDist >= p.escapeTarget) {
         this.stopPoliceChase();
         p.cooldown = 22;
-        return { escaped: true, caught: false };
+        res.escaped = true;
+        return res;
       }
 
-      return { escaped: false, caught: false };
+      return res;
     }
 
+    // ==================== 2. 24-VEHICLE OBJECT POOL CONSTRUCTION ====================
     _makeTaxiCheckerTex() {
       const c = document.createElement('canvas');
       c.width = 256; c.height = 32;
@@ -374,15 +525,8 @@
     }
 
     _pickTypeByIndex(index) {
-      // Deterministic balanced authentic Turkish street mix across the 16-vehicle pool
-      const blueprint = [
-        'sahin', 'taxi', 'doblo', 'minibus',
-        'sedan', 'truck', 'coupe', 'sahin',
-        'doblo', 'taxi', 'minibus', 'sedan',
-        'truck', 'coupe', 'sahin', 'doblo'
-      ];
-      const id = blueprint[index % blueprint.length];
-      return CFG.TRAFFIC_TYPES.find(t => t.id === id) || CFG.TRAFFIC_TYPES[0];
+      const id = POOL_BLUEPRINT[index % POOL_BLUEPRINT.length];
+      return this.typeMap[id] || CFG.TRAFFIC_TYPES[0];
     }
 
     _buildVehicleMesh(typeDef, index) {
@@ -398,105 +542,98 @@
         envMapIntensity: 0.95
       });
       // Per-vehicle dynamic lights (brake & left/right turn signals)
-      const tailMat = new THREE.MeshBasicMaterial({ color: 0xb91c1c, toneMapped: false });
+      const tailMat = new THREE.MeshBasicMaterial({ color: 0x991b1b, toneMapped: false });
       const sigLeftMat = new THREE.MeshBasicMaterial({ color: 0x451a03, toneMapped: false });
       const sigRightMat = new THREE.MeshBasicMaterial({ color: 0x451a03, toneMapped: false });
       const wheels = [];
 
       const hw = typeDef.halfW;
       const hl = typeDef.halfL;
+      const pg = this.pGeos;
 
-      // Ground contact blob shadow
-      const sh = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2.55, hl * 2.38), this.shadowMat);
-      sh.rotation.x = -Math.PI / 2;
-      sh.position.y = 0.02;
-      root.add(sh);
+      // Ground contact blob shadow (uses shared unit PlaneGeometry)
+      const shadowMesh = new THREE.Mesh(this.shadowUnitGeo, this.shadowMat);
+      shadowMesh.scale.set(hw * 2.55, hl * 2.38, 1);
+      shadowMesh.rotation.x = -Math.PI / 2;
+      shadowMesh.position.y = 0.02;
+      root.add(shadowMesh);
 
-      const plateText = typeDef.id === 'taxi' ? '68 T ' + (1040 + index * 37) : SAMPLE_PLATES[index % SAMPLE_PLATES.length];
-      const plateMat = new THREE.MeshBasicMaterial({ map: this.tf.getLicensePlateTexture(plateText) });
-      const plateGeo = new THREE.PlaneGeometry(0.54, 0.13);
+      const plateMat = typeDef.id === 'taxi'
+        ? this.taxiPlateMats[index % this.taxiPlateMats.length]
+        : this.plateMats[index % this.plateMats.length];
 
-      // Shared helper for side wing mirrors
-      const addSideMirrors = (mx, my, mz, mw = 0.20, mh = 0.11, md = 0.12) => {
-        [-1, 1].forEach(side => {
-          const mirror = new THREE.Mesh(new THREE.BoxGeometry(mw, mh, md), bodyMat);
-          mirror.position.set(side * mx, my, mz);
-          mirror.rotation.y = side * -0.18;
+      const addSideMirrors = (geo, mx, my, mz) => {
+        for (let s = -1; s <= 1; s += 2) {
+          const mirror = new THREE.Mesh(geo, bodyMat);
+          mirror.position.set(s * mx, my, mz);
+          mirror.rotation.y = s * -0.18;
           bodyTilt.add(mirror);
-        });
+        }
       };
 
       if (typeDef.id === 'truck') {
-        // ---- Sculpted European Cab-Over TIR Tractor + Ribbed Cargo Trailer ----
         bodyTilt.add(new THREE.Mesh(this.geos.truckCab, bodyMat));
         bodyTilt.add(new THREE.Mesh(this.geos.truckFairing, bodyMat));
 
-        // Sloped cab windshield + sun visor brow + side cab windows
-        const cabGlass = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.78, 0.12), this.glassMat);
+        const cabGlass = new THREE.Mesh(pg.truckCabGlass, this.glassMat);
         cabGlass.position.set(0, 2.08, -3.96);
         cabGlass.rotation.x = 0.15;
         bodyTilt.add(cabGlass);
 
-        const cabSideGlass = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.68, 1.05), this.glassMat);
+        const cabSideGlass = new THREE.Mesh(pg.truckCabSideGlass, this.glassMat);
         cabSideGlass.position.set(0, 2.06, -3.15);
         bodyTilt.add(cabSideGlass);
 
-        const sunVisor = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.14, 0.24), this.darkTrimMat);
+        const sunVisor = new THREE.Mesh(pg.truckVisor, this.darkTrimMat);
         sunVisor.position.set(0, 2.54, -4.04);
         sunVisor.rotation.x = 0.25;
         bodyTilt.add(sunVisor);
 
-        // Radiator grille with 3 horizontal chrome accent bars
-        const grille = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.76, 0.08), this.darkTrimMat);
+        const grille = new THREE.Mesh(pg.truckGrille, this.darkTrimMat);
         grille.position.set(0, 1.12, -4.05);
         bodyTilt.add(grille);
         [0.92, 1.12, 1.32].forEach(gy => {
-          const bar = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.05, 0.10), this.chromeMat);
+          const bar = new THREE.Mesh(pg.truckGBar, this.chromeMat);
           bar.position.set(0, gy, -4.06);
           bodyTilt.add(bar);
         });
 
-        // Tall commercial vertical mirrors on brackets
         [-1.24, 1.24].forEach(mx => {
-          const mGlass = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.48, 0.14), this.darkTrimMat);
+          const mGlass = new THREE.Mesh(pg.truckMirror, this.darkTrimMat);
           mGlass.position.set(mx, 2.05, -3.86);
           bodyTilt.add(mGlass);
         });
 
-        // Sculpted Cargo Trailer with roof trim rails, amber side markers & side underrun bars
-        const trailer = new THREE.Mesh(new THREE.BoxGeometry(2.34, 2.86, 5.98), this.cargoMat);
+        const trailer = new THREE.Mesh(pg.truckTrailer, this.cargoMat);
         trailer.position.set(0, 2.12, 1.14);
         bodyTilt.add(trailer);
 
-        // Subtle aluminum structural top/bottom trailer edge rails
         [0.74, 3.52].forEach(ry => {
-          const rail = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.10, 6.02), this.chromeMat);
+          const rail = new THREE.Mesh(pg.truckRail, this.chromeMat);
           rail.position.set(0, ry, 1.14);
           bodyTilt.add(rail);
         });
-        // Side underrun cyclist protection guard bars + amber marker lights
         [-1.14, 1.14].forEach(ux => {
-          const guard = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.18, 2.85), this.chromeMat);
+          const guard = new THREE.Mesh(pg.truckGuard, this.chromeMat);
           guard.position.set(ux, 0.46, -0.55);
           bodyTilt.add(guard);
           [-1.1, 0.8, 2.9].forEach(mz => {
-            const mk = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.16), this.amberMarkerMat);
+            const mk = new THREE.Mesh(pg.truckMarker, this.amberMarkerMat);
             mk.position.set(ux * 1.03, 0.78, mz);
             bodyTilt.add(mk);
           });
         });
 
-        const rearDoor = new THREE.Mesh(new THREE.PlaneGeometry(2.24, 2.75), this.truckRearMat);
+        const rearDoor = new THREE.Mesh(pg.truckRearDoor, this.truckRearMat);
         rearDoor.position.set(0, 2.12, 4.145);
         bodyTilt.add(rearDoor);
 
-        const chassisBeam = new THREE.Mesh(new THREE.BoxGeometry(2.28, 0.34, 8.22), this.darkTrimMat);
+        const chassisBeam = new THREE.Mesh(pg.truckChassis, this.darkTrimMat);
         chassisBeam.position.set(0, 0.56, 0.02);
         bodyTilt.add(chassisBeam);
 
-        // 6 heavy wheels + wheel arch flares
         [[-1.13, -2.85], [1.13, -2.85], [-1.13, 1.32], [1.13, 1.32], [-1.13, 2.82], [1.13, 2.82]].forEach(([wx, wz]) => {
-          const w = new THREE.Mesh(this.truckWheelGeo, [this.treadMat, this.rimMat, this.rimMat]);
+          const w = new THREE.Mesh(this.truckWheelGeo, this.wheelMats);
           w.position.set(wx, 0.46, wz);
           root.add(w);
           wheels.push(w);
@@ -505,74 +642,63 @@
           bodyTilt.add(arch);
         });
 
-        // Front & Rear License Plates
-        const rp = new THREE.Mesh(plateGeo, plateMat);
+        const rp = new THREE.Mesh(this.plateGeo, plateMat);
         rp.position.set(0, 0.56, 4.15);
         bodyTilt.add(rp);
-        const fp = new THREE.Mesh(plateGeo, plateMat);
+        const fp = new THREE.Mesh(this.plateGeo, plateMat);
         fp.rotation.y = Math.PI;
         fp.position.set(0, 0.56, -4.11);
         bodyTilt.add(fp);
 
-        // Headlights, Taillights & Turn Signals
         [-0.86, 0.86].forEach(lx => {
-          const tl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.08), tailMat);
+          const tl = new THREE.Mesh(pg.truckTail, tailMat);
           tl.position.set(lx, 0.62, 4.14);
           bodyTilt.add(tl);
-          const hlm = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.22, 0.08), this.headMat);
+          const hlm = new THREE.Mesh(pg.truckHead, this.headMat);
           hlm.position.set(lx, 0.78, -4.07);
           bodyTilt.add(hlm);
         });
-        const slR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.09), sigLeftMat);
-        slR.position.set(-1.08, 0.62, 4.14);
-        bodyTilt.add(slR);
-        const srR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.09), sigRightMat);
-        srR.position.set(1.08, 0.62, 4.14);
-        bodyTilt.add(srR);
-        const slF = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.09), sigLeftMat);
-        slF.position.set(-1.08, 0.78, -4.07);
-        bodyTilt.add(slF);
-        const srF = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.09), sigRightMat);
-        srF.position.set(1.08, 0.78, -4.07);
-        bodyTilt.add(srF);
+        const slR = new THREE.Mesh(pg.truckSig, sigLeftMat);
+        slR.position.set(-1.08, 0.62, 4.14); bodyTilt.add(slR);
+        const srR = new THREE.Mesh(pg.truckSig, sigRightMat);
+        srR.position.set(1.08, 0.62, 4.14); bodyTilt.add(srR);
+        const slF = new THREE.Mesh(pg.truckSig, sigLeftMat);
+        slF.position.set(-1.08, 0.78, -4.07); bodyTilt.add(slF);
+        const srF = new THREE.Mesh(pg.truckSig, sigRightMat);
+        srF.position.set(1.08, 0.78, -4.07); bodyTilt.add(srF);
       } else if (typeDef.id === 'minibus') {
-        // ---- Sculpted Turkish Dolmuş / Panelvan Minibüs (Transit / Sprinter) ----
         bodyTilt.add(new THREE.Mesh(this.geos.vanBody, bodyMat));
         bodyTilt.add(new THREE.Mesh(this.geos.vanGlass, this.glassMat));
 
-        // Signature Aksaray Dolmuş livery stripe + glowing 68 AKSARAY roof route board + ventilation hatch
-        const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.22, 5.42), this.minibusStripeMat);
+        const stripe = new THREE.Mesh(pg.vanStripe, this.minibusStripeMat);
         stripe.position.set(0, 0.88, 0.04);
         bodyTilt.add(stripe);
 
-        const dolmusBoard = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.24, 0.16), [
+        const dolmusBoard = new THREE.Mesh(pg.vanBoard, [
           this.darkTrimMat, this.darkTrimMat, this.darkTrimMat, this.darkTrimMat, this.dolmusSignMat, this.dolmusSignMat
         ]);
         dolmusBoard.position.set(0, 2.11, -1.78);
         bodyTilt.add(dolmusBoard);
 
-        const roofHatch = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.09, 0.68), this.darkTrimMat);
+        const roofHatch = new THREE.Mesh(pg.vanHatch, this.darkTrimMat);
         roofHatch.position.set(0, 2.05, 0.35);
         bodyTilt.add(roofHatch);
 
-        // Molded dark front/rear bumpers & front radiator grille with chrome strip
-        const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.26, 5.64), this.darkTrimMat);
+        const bumper = new THREE.Mesh(pg.vanBumper, this.darkTrimMat);
         bumper.position.set(0, 0.40, 0.0);
         bodyTilt.add(bumper);
 
-        const grille = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.34, 0.08), this.darkTrimMat);
+        const grille = new THREE.Mesh(pg.vanGrille, this.darkTrimMat);
         grille.position.set(0, 0.76, -2.76);
         bodyTilt.add(grille);
-        const gBar = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.05, 0.10), this.chromeMat);
+        const gBar = new THREE.Mesh(pg.vanGBar, this.chromeMat);
         gBar.position.set(0, 0.80, -2.77);
         bodyTilt.add(gBar);
 
-        // Commercial tall wing mirrors
-        addSideMirrors(1.12, 1.38, -1.96, 0.12, 0.32, 0.14);
+        addSideMirrors(pg.vanMirror, 1.12, 1.38, -1.96);
 
-        // 4 Wheels + dark wheel arch flares
         [[-1.02, -1.72], [1.02, -1.72], [-1.02, 1.72], [1.02, 1.72]].forEach(([wx, wz]) => {
-          const w = new THREE.Mesh(this.carWheelGeo, [this.treadMat, this.rimMat, this.rimMat]);
+          const w = new THREE.Mesh(this.carWheelGeo, this.wheelMats);
           w.position.set(wx, 0.35, wz);
           root.add(w);
           wheels.push(w);
@@ -581,63 +707,45 @@
           bodyTilt.add(arch);
         });
 
-        // Front & Rear License Plates
-        const rp = new THREE.Mesh(plateGeo, plateMat);
-        rp.position.set(0, 0.60, 2.83);
-        bodyTilt.add(rp);
-        const fp = new THREE.Mesh(plateGeo, plateMat);
-        fp.rotation.y = Math.PI;
-        fp.position.set(0, 0.48, -2.84);
-        bodyTilt.add(fp);
+        const rp = new THREE.Mesh(this.plateGeo, plateMat);
+        rp.position.set(0, 0.60, 2.83); bodyTilt.add(rp);
+        const fp = new THREE.Mesh(this.plateGeo, plateMat);
+        fp.rotation.y = Math.PI; fp.position.set(0, 0.48, -2.84); bodyTilt.add(fp);
 
-        // Tall vertical van taillights + modern headlights & signals
         [-0.82, 0.82].forEach(lx => {
-          const tl = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.56, 0.08), tailMat);
-          tl.position.set(lx, 0.98, 2.79);
-          bodyTilt.add(tl);
-          const hlm = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.22, 0.08), this.headMat);
-          hlm.position.set(lx, 0.80, -2.77);
-          bodyTilt.add(hlm);
+          const tl = new THREE.Mesh(pg.vanTail, tailMat);
+          tl.position.set(lx, 0.98, 2.79); bodyTilt.add(tl);
+          const hlm = new THREE.Mesh(pg.vanHead, this.headMat);
+          hlm.position.set(lx, 0.80, -2.77); bodyTilt.add(hlm);
         });
-        const slR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.09), sigLeftMat);
-        slR.position.set(-0.82, 0.62, 2.79);
-        bodyTilt.add(slR);
-        const srR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.09), sigRightMat);
-        srR.position.set(0.82, 0.62, 2.79);
-        bodyTilt.add(srR);
-        const slF = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.09), sigLeftMat);
-        slF.position.set(-0.94, 0.78, -2.77);
-        bodyTilt.add(slF);
-        const srF = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.09), sigRightMat);
-        srF.position.set(0.94, 0.78, -2.77);
-        bodyTilt.add(srF);
+        const slR = new THREE.Mesh(pg.vanSigR, sigLeftMat);
+        slR.position.set(-0.82, 0.62, 2.79); bodyTilt.add(slR);
+        const srR = new THREE.Mesh(pg.vanSigR, sigRightMat);
+        srR.position.set(0.82, 0.62, 2.79); bodyTilt.add(srR);
+        const slF = new THREE.Mesh(pg.vanSigF, sigLeftMat);
+        slF.position.set(-0.94, 0.78, -2.77); bodyTilt.add(slF);
+        const srF = new THREE.Mesh(pg.vanSigF, sigRightMat);
+        srF.position.set(0.94, 0.78, -2.77); bodyTilt.add(srF);
       } else if (typeDef.id === 'doblo') {
-        // ---- Authentic Turkish Fiat Doblo Commercial MPV ----
         bodyTilt.add(new THREE.Mesh(this.geos.dobloBody, bodyMat));
         bodyTilt.add(new THREE.Mesh(this.geos.dobloGlass, this.glassMat));
 
-        // Roof luggage rails + matte black commercial side rubbing strips
         [-0.74, 0.74].forEach(rx => {
-          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 2.45), this.darkTrimMat);
-          rail.position.set(rx, 1.80, 0.45);
-          bodyTilt.add(rail);
+          const rail = new THREE.Mesh(pg.dobloRail, this.darkTrimMat);
+          rail.position.set(rx, 1.80, 0.45); bodyTilt.add(rail);
         });
-        const sideRub = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.18, 4.36), this.darkTrimMat);
-        sideRub.position.set(0, 0.44, 0);
-        bodyTilt.add(sideRub);
+        const sideRub = new THREE.Mesh(pg.dobloRub, this.darkTrimMat);
+        sideRub.position.set(0, 0.44, 0); bodyTilt.add(sideRub);
 
-        // Twin rear cargo door center seam + front bumper grille
-        const rearSeam = new THREE.Mesh(new THREE.BoxGeometry(0.03, 1.24, 0.04), this.darkTrimMat);
-        rearSeam.position.set(0, 1.04, 2.22);
-        bodyTilt.add(rearSeam);
-        const grille = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.28, 0.08), this.darkTrimMat);
-        grille.position.set(0, 0.62, -2.22);
-        bodyTilt.add(grille);
+        const rearSeam = new THREE.Mesh(pg.dobloSeam, this.darkTrimMat);
+        rearSeam.position.set(0, 1.04, 2.22); bodyTilt.add(rearSeam);
+        const grille = new THREE.Mesh(pg.dobloGrille, this.darkTrimMat);
+        grille.position.set(0, 0.62, -2.22); bodyTilt.add(grille);
 
-        addSideMirrors(1.04, 1.18, -1.16, 0.16, 0.22, 0.12);
+        addSideMirrors(pg.dobloMirror, 1.04, 1.18, -1.16);
 
         [[-0.94, -1.36], [0.94, -1.36], [-0.94, 1.38], [0.94, 1.38]].forEach(([wx, wz]) => {
-          const w = new THREE.Mesh(this.carWheelGeo, [this.treadMat, this.rimMat, this.rimMat]);
+          const w = new THREE.Mesh(this.carWheelGeo, this.wheelMats);
           w.position.set(wx, 0.34, wz);
           root.add(w);
           wheels.push(w);
@@ -646,150 +754,121 @@
           bodyTilt.add(arch);
         });
 
-        const rp = new THREE.Mesh(plateGeo, plateMat);
-        rp.position.set(0, 0.56, 2.25);
-        bodyTilt.add(rp);
-        const fp = new THREE.Mesh(plateGeo, plateMat);
-        fp.rotation.y = Math.PI; fp.position.set(0, 0.42, -2.26);
-        bodyTilt.add(fp);
+        const rp = new THREE.Mesh(this.plateGeo, plateMat);
+        rp.position.set(0, 0.56, 2.25); bodyTilt.add(rp);
+        const fp = new THREE.Mesh(this.plateGeo, plateMat);
+        fp.rotation.y = Math.PI; fp.position.set(0, 0.42, -2.26); bodyTilt.add(fp);
 
-        // Tall vertical Doblo taillights + large swept headlights
         [-0.80, 0.80].forEach(lx => {
-          const tl = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.52, 0.08), tailMat);
-          tl.position.set(lx, 1.02, 2.23);
-          bodyTilt.add(tl);
-          const hlm = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.20, 0.08), this.headMat);
-          hlm.position.set(lx, 0.72, -2.21);
-          bodyTilt.add(hlm);
+          const tl = new THREE.Mesh(pg.dobloTail, tailMat);
+          tl.position.set(lx, 1.02, 2.23); bodyTilt.add(tl);
+          const hlm = new THREE.Mesh(pg.dobloHead, this.headMat);
+          hlm.position.set(lx, 0.72, -2.21); bodyTilt.add(hlm);
         });
-        const slR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.09), sigLeftMat);
+        const slR = new THREE.Mesh(pg.dobloSigR, sigLeftMat);
         slR.position.set(-0.80, 0.68, 2.23); bodyTilt.add(slR);
-        const srR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.09), sigRightMat);
+        const srR = new THREE.Mesh(pg.dobloSigR, sigRightMat);
         srR.position.set(0.80, 0.68, 2.23); bodyTilt.add(srR);
-        const slF = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.09), sigLeftMat);
+        const slF = new THREE.Mesh(pg.dobloSigF, sigLeftMat);
         slF.position.set(-0.88, 0.68, -2.21); bodyTilt.add(slF);
-        const srF = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.09), sigRightMat);
+        const srF = new THREE.Mesh(pg.dobloSigF, sigRightMat);
         srF.position.set(0.88, 0.68, -2.21); bodyTilt.add(srF);
       } else if (typeDef.id === 'sahin') {
-        // ---- Iconic 90s Turkish Tofaş Şahin Boxy Sedan ----
         bodyTilt.add(new THREE.Mesh(this.geos.sahinBody, bodyMat));
         bodyTilt.add(new THREE.Mesh(this.geos.sahinGlass, this.glassMat));
         bodyTilt.add(new THREE.Mesh(this.geos.sahinRoof, bodyMat));
 
-        // Signature chunky black plastic front/rear bumpers & thin side beltline trim
-        const fBump = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.16, 0.20), this.darkTrimMat);
+        const fBump = new THREE.Mesh(pg.sahinBump, this.darkTrimMat);
         fBump.position.set(0, 0.36, -2.11); bodyTilt.add(fBump);
-        const rBump = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.16, 0.20), this.darkTrimMat);
+        const rBump = new THREE.Mesh(pg.sahinBump, this.darkTrimMat);
         rBump.position.set(0, 0.36, 2.11); bodyTilt.add(rBump);
-        const sideStrip = new THREE.Mesh(new THREE.BoxGeometry(1.84, 0.06, 3.82), this.darkTrimMat);
+        const sideStrip = new THREE.Mesh(pg.sahinStrip, this.darkTrimMat);
         sideStrip.position.set(0, 0.56, 0); bodyTilt.add(sideStrip);
 
-        // Classic horizontal-slat black Tofaş grille + chrome badge center
-        const grille = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.24, 0.06), this.darkTrimMat);
+        const grille = new THREE.Mesh(pg.sahinGrille, this.darkTrimMat);
         grille.position.set(0, 0.58, -2.11); bodyTilt.add(grille);
-        const tBadge = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.10, 0.08), this.chromeMat);
+        const tBadge = new THREE.Mesh(pg.sahinBadge, this.chromeMat);
         tBadge.position.set(0, 0.58, -2.12); bodyTilt.add(tBadge);
 
-        addSideMirrors(0.94, 0.90, -0.68, 0.17, 0.10, 0.10);
+        addSideMirrors(pg.sahinMirror, 0.94, 0.90, -0.68);
 
         [[-0.89, -1.28], [0.89, -1.28], [-0.89, 1.28], [0.89, 1.28]].forEach(([wx, wz]) => {
-          const w = new THREE.Mesh(this.carWheelGeo, [this.treadMat, this.rimMat, this.rimMat]);
+          const w = new THREE.Mesh(this.carWheelGeo, this.wheelMats);
           w.position.set(wx, 0.33, wz);
           root.add(w);
           wheels.push(w);
         });
 
-        const rp = new THREE.Mesh(plateGeo, plateMat);
+        const rp = new THREE.Mesh(this.plateGeo, plateMat);
         rp.position.set(0, 0.52, 2.13); bodyTilt.add(rp);
-        const fp = new THREE.Mesh(plateGeo, plateMat);
+        const fp = new THREE.Mesh(this.plateGeo, plateMat);
         fp.rotation.y = Math.PI; fp.position.set(0, 0.36, -2.22); bodyTilt.add(fp);
 
-        // Boxy rectangular headlights & classic wrap-around Şahin taillights
         [-0.68, 0.68].forEach(lx => {
-          const hlm = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.06), this.headMat);
+          const hlm = new THREE.Mesh(pg.sahinHead, this.headMat);
           hlm.position.set(lx, 0.58, -2.11); bodyTilt.add(hlm);
-          const tl = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.18, 0.06), tailMat);
+          const tl = new THREE.Mesh(pg.sahinTail, tailMat);
           tl.position.set(lx, 0.60, 2.12); bodyTilt.add(tl);
         });
-        const slR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.07), sigLeftMat);
+        const slR = new THREE.Mesh(pg.sahinSigR, sigLeftMat);
         slR.position.set(-0.84, 0.60, 2.12); bodyTilt.add(slR);
-        const srR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.07), sigRightMat);
+        const srR = new THREE.Mesh(pg.sahinSigR, sigRightMat);
         srR.position.set(0.84, 0.60, 2.12); bodyTilt.add(srR);
-        const slF = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.07), sigLeftMat);
+        const slF = new THREE.Mesh(pg.sahinSigF, sigLeftMat);
         slF.position.set(-0.86, 0.58, -2.11); bodyTilt.add(slF);
-        const srF = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.07), sigRightMat);
+        const srF = new THREE.Mesh(pg.sahinSigF, sigRightMat);
         srF.position.set(0.86, 0.58, -2.11); bodyTilt.add(srF);
       } else {
-        // ---- Sculpted Low-Poly Sedan, Sarı Taksi, or Fastback Sport Coupe ----
         const isCoupe = typeDef.id === 'coupe';
         const isTaxi = typeDef.id === 'taxi';
         const halfLen = isCoupe ? 2.08 : 2.15;
 
-        // 1. Sculpted beveled lower body + aerodynamic greenhouse + body-colored roof cap
         bodyTilt.add(new THREE.Mesh(isCoupe ? this.geos.coupeBody : this.geos.sedanBody, bodyMat));
         bodyTilt.add(new THREE.Mesh(isCoupe ? this.geos.coupeGlass : this.geos.sedanGlass, this.glassMat));
         bodyTilt.add(new THREE.Mesh(isCoupe ? this.geos.coupeRoof : this.geos.sedanRoof, bodyMat));
 
-        // 2. Dark lower side skirts & molded front/rear diffuser bumpers
-        const skirt = new THREE.Mesh(new THREE.BoxGeometry(1.90, 0.13, halfLen * 2 + 0.06), this.darkTrimMat);
-        skirt.position.set(0, 0.28, 0);
-        bodyTilt.add(skirt);
+        const skirt = new THREE.Mesh(isCoupe ? pg.coupeSkirt : pg.sedanSkirt, this.darkTrimMat);
+        skirt.position.set(0, 0.28, 0); bodyTilt.add(skirt);
 
-        // 3. Sculpted radiator grille + chrome bar + lower air intake
-        const grille = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.22, 0.07), this.darkTrimMat);
-        grille.position.set(0, isCoupe ? 0.48 : 0.56, -halfLen - 0.01);
-        bodyTilt.add(grille);
-        const grilleChrome = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.04, 0.09), this.chromeMat);
-        grilleChrome.position.set(0, isCoupe ? 0.52 : 0.60, -halfLen - 0.015);
-        bodyTilt.add(grilleChrome);
+        const grille = new THREE.Mesh(pg.sedanGrille, this.darkTrimMat);
+        grille.position.set(0, isCoupe ? 0.48 : 0.56, -halfLen - 0.01); bodyTilt.add(grille);
+        const grilleChrome = new THREE.Mesh(pg.sedanGrilleChrome, this.chromeMat);
+        grilleChrome.position.set(0, isCoupe ? 0.52 : 0.60, -halfLen - 0.015); bodyTilt.add(grilleChrome);
 
-        // 4. Body-matched wing mirrors on A-pillars
-        addSideMirrors(0.96, isCoupe ? 0.88 : 0.96, -0.58, 0.20, 0.10, 0.12);
+        addSideMirrors(pg.sedanMirror, 0.96, isCoupe ? 0.88 : 0.96, -0.58);
 
-        // 5. Rear chrome exhaust tip(s) & subtle trunk chrome bar
-        const trunkBar = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.035, 0.05), this.chromeMat);
-        trunkBar.position.set(0, isCoupe ? 0.72 : 0.76, halfLen + 0.015);
-        bodyTilt.add(trunkBar);
+        const trunkBar = new THREE.Mesh(pg.trunkBar, this.chromeMat);
+        trunkBar.position.set(0, isCoupe ? 0.72 : 0.76, halfLen + 0.015); bodyTilt.add(trunkBar);
         const exhaustXs = isCoupe ? [-0.52, 0.52] : [0.54];
         exhaustXs.forEach(ex => {
-          const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.12, 8), this.chromeMat);
-          pipe.rotation.x = Math.PI / 2;
-          pipe.position.set(ex, 0.26, halfLen + 0.04);
-          bodyTilt.add(pipe);
+          const pipe = new THREE.Mesh(this.exhaustGeo, this.chromeMat);
+          pipe.position.set(ex, 0.26, halfLen + 0.04); bodyTilt.add(pipe);
         });
 
         if (isCoupe) {
-          // Aggressive front splitter lip + raised GT rear wing
-          const splitter = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.045, 0.26), this.darkTrimMat);
-          splitter.position.set(0, 0.23, -halfLen - 0.04);
-          bodyTilt.add(splitter);
-          const wing = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.055, 0.22), this.darkTrimMat);
-          wing.position.set(0, 1.02, halfLen - 0.18);
-          bodyTilt.add(wing);
+          const splitter = new THREE.Mesh(pg.coupeSplitter, this.darkTrimMat);
+          splitter.position.set(0, 0.23, -halfLen - 0.04); bodyTilt.add(splitter);
+          const wing = new THREE.Mesh(pg.coupeWing, this.darkTrimMat);
+          wing.position.set(0, 1.02, halfLen - 0.18); bodyTilt.add(wing);
           [-0.58, 0.58].forEach(sx => {
-            const strut = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.19, 0.14), this.darkTrimMat);
-            strut.position.set(sx, 0.91, halfLen - 0.20);
-            bodyTilt.add(strut);
+            const strut = new THREE.Mesh(pg.coupeStrut, this.darkTrimMat);
+            strut.position.set(sx, 0.91, halfLen - 0.20); bodyTilt.add(strut);
           });
         }
 
         if (isTaxi) {
-          // Authentic Turkish Sarı Taksi checkered side stripe + beveled glowing TAKSİ roof beacon
-          const checkSide = new THREE.Mesh(new THREE.BoxGeometry(1.89, 0.11, 2.55), this.taxiCheckMat);
-          checkSide.position.set(0, 0.64, 0.04);
-          bodyTilt.add(checkSide);
-          const sign = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.21, 0.22), [
+          const checkSide = new THREE.Mesh(pg.taxiCheck, this.taxiCheckMat);
+          checkSide.position.set(0, 0.64, 0.04); bodyTilt.add(checkSide);
+          const sign = new THREE.Mesh(pg.taxiSign, [
             this.darkTrimMat, this.darkTrimMat, this.darkTrimMat, this.darkTrimMat, this.taxiSignMat, this.taxiSignMat
           ]);
-          sign.position.set(0, 1.50, 0.12);
-          bodyTilt.add(sign);
+          sign.position.set(0, 1.50, 0.12); bodyTilt.add(sign);
         }
 
-        // 6. Sculpted alloy wheels + dark wheel-arch flares
         const wGeo = isCoupe ? this.coupeWheelGeo : this.carWheelGeo;
         const wZ = isCoupe ? 1.30 : 1.34;
         [[-0.93, -wZ], [0.93, -wZ], [-0.93, wZ], [0.93, wZ]].forEach(([wx, wz]) => {
-          const w = new THREE.Mesh(wGeo, [this.treadMat, this.rimMat, this.rimMat]);
+          const w = new THREE.Mesh(wGeo, this.wheelMats);
           w.position.set(wx, 0.34, wz);
           root.add(w);
           wheels.push(w);
@@ -798,42 +877,30 @@
           bodyTilt.add(arch);
         });
 
-        // 7. Front & Rear TR License Plates
-        const rp = new THREE.Mesh(plateGeo, plateMat);
-        rp.position.set(0, 0.48, halfLen + 0.035);
-        bodyTilt.add(rp);
-        const fp = new THREE.Mesh(plateGeo, plateMat);
-        fp.rotation.y = Math.PI;
-        fp.position.set(0, 0.38, -halfLen - 0.035);
-        bodyTilt.add(fp);
+        const rp = new THREE.Mesh(this.plateGeo, plateMat);
+        rp.position.set(0, 0.48, halfLen + 0.035); bodyTilt.add(rp);
+        const fp = new THREE.Mesh(this.plateGeo, plateMat);
+        fp.rotation.y = Math.PI; fp.position.set(0, 0.38, -halfLen - 0.035); bodyTilt.add(fp);
 
-        // 8. Sleek Swept Headlights, Taillights & Dynamic Turn Signals
         const lightY = isCoupe ? 0.68 : 0.72;
         const headY = isCoupe ? 0.56 : 0.63;
         [-0.65, 0.65].forEach(lx => {
-          const tl = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.13, 0.07), tailMat);
-          tl.position.set(lx, lightY, halfLen + 0.015);
-          bodyTilt.add(tl);
-          const hlm = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.13, 0.07), this.headMat);
-          hlm.position.set(lx, headY, -halfLen - 0.01);
-          bodyTilt.add(hlm);
+          const tl = new THREE.Mesh(pg.sedanTail, tailMat);
+          tl.position.set(lx, lightY, halfLen + 0.015); bodyTilt.add(tl);
+          const hlm = new THREE.Mesh(pg.sedanHead, this.headMat);
+          hlm.position.set(lx, headY, -halfLen - 0.01); bodyTilt.add(hlm);
         });
 
-        const slR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.11, 0.08), sigLeftMat);
-        slR.position.set(-0.84, lightY - 0.09, halfLen + 0.015);
-        bodyTilt.add(slR);
-        const srR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.11, 0.08), sigRightMat);
-        srR.position.set(0.84, lightY - 0.09, halfLen + 0.015);
-        bodyTilt.add(srR);
-        const slF = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.11, 0.08), sigLeftMat);
-        slF.position.set(-0.84, headY, -halfLen - 0.01);
-        bodyTilt.add(slF);
-        const srF = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.11, 0.08), sigRightMat);
-        srF.position.set(0.84, headY, -halfLen - 0.01);
-        bodyTilt.add(srF);
+        const slR = new THREE.Mesh(pg.sedanSig, sigLeftMat);
+        slR.position.set(-0.84, lightY - 0.09, halfLen + 0.015); bodyTilt.add(slR);
+        const srR = new THREE.Mesh(pg.sedanSig, sigRightMat);
+        srR.position.set(0.84, lightY - 0.09, halfLen + 0.015); bodyTilt.add(srR);
+        const slF = new THREE.Mesh(pg.sedanSig, sigLeftMat);
+        slF.position.set(-0.84, headY, -halfLen - 0.01); bodyTilt.add(slF);
+        const srF = new THREE.Mesh(pg.sedanSig, sigRightMat);
+        srF.position.set(0.84, headY, -halfLen - 0.01); bodyTilt.add(srF);
       }
 
-      // Subtle night headlight glow halos (visible on oncoming traffic at night/storm)
       const headHalos = [];
       [-hw * 0.68, hw * 0.68].forEach(hx => {
         const sp = new THREE.Sprite(this.headHaloMat);
@@ -843,7 +910,7 @@
         headHalos.push(sp);
       });
 
-      return { root, bodyTilt, tailMat, sigLeftMat, sigRightMat, wheels, headHalos };
+      return { root, bodyTilt, bodyMat, shadowMesh, tailMat, sigLeftMat, sigRightMat, wheels, headHalos };
     }
 
     _buildPool() {
@@ -852,6 +919,7 @@
         const parts = this._buildVehicleMesh(typeDef, i);
         parts.root.visible = false;
         this.scene.add(parts.root);
+        this.createdMeshesCount++;
 
         this.pool.push({
           index: i,
@@ -859,6 +927,8 @@
           type: typeDef,
           mesh: parts.root,
           bodyTilt: parts.bodyTilt,
+          bodyMat: parts.bodyMat,
+          shadowMesh: parts.shadowMesh,
           tailMat: parts.tailMat,
           sigLeftMat: parts.sigLeftMat,
           sigRightMat: parts.sigRightMat,
@@ -866,17 +936,20 @@
           laneIdx: 2,
           targetLaneIdx: 2,
           x: CFG.LANES[2],
-          z: -260,
-          prevZ: -260,
-          speed: 65,
-          baseSpeed: 65,
+          z: -390,
+          prevZ: -390,
+          speed: 75,
+          baseSpeed: 75,
           oncoming: false,
           braking: false,
           // Lane change state machine: 'none' | 'signaling' | 'changing'
           lcState: 'none',
           lcDir: 0,
           lcTimer: 0,
-          lcCooldown: 4 + Math.random() * 6,
+          lcCooldown: 4,
+          lcForcedByPlayer: false,
+          isYieldScenario: false,
+          patternTag: '',
           hazardTimer: 0,
           flashBackTimer: 0,
           nearMissed: false,
@@ -886,107 +959,225 @@
       }
     }
 
+    // Pull a matching inactive vehicle from the Object Pool (zero allocations!)
+    _acquireFromPool(preferredTypes) {
+      const start = Math.floor(Math.random() * this.POOL_SIZE);
+      if (preferredTypes && preferredTypes.length > 0) {
+        // Pick a random preferred type first for variety, then scan remaining preferred types
+        const tStart = Math.floor(Math.random() * preferredTypes.length);
+        for (let tOff = 0; tOff < preferredTypes.length; tOff++) {
+          const wantId = preferredTypes[(tStart + tOff) % preferredTypes.length];
+          for (let k = 0; k < this.POOL_SIZE; k++) {
+            const tc = this.pool[(start + k) % this.POOL_SIZE];
+            if (!tc.active && tc.type.id === wantId) return tc;
+          }
+        }
+      }
+      // Fallback to any inactive slot matching general lane eligibility (never TIR/minibus in left lane)
+      for (let k = 0; k < this.POOL_SIZE; k++) {
+        const tc = this.pool[(start + k) % this.POOL_SIZE];
+        if (!tc.active) return tc;
+      }
+      return null;
+    }
+
+    // Cleanly return a vehicle to the passive Object Pool (NEVER remove/dispose!)
+    _releaseToPool(tc) {
+      tc.active = false;
+      tc.mesh.visible = false;
+      tc.nearMissed = false;
+      tc.braking = false;
+      tc.lcState = 'none';
+      tc.lcDir = 0;
+      tc.lcTimer = 0;
+      tc.lcForcedByPlayer = false;
+      tc.isYieldScenario = false;
+      tc.patternTag = '';
+      tc.hazardTimer = 0;
+      tc.flashBackTimer = 0;
+      tc.honkCooldown = 0;
+      tc.bodyTilt.rotation.set(0, 0, 0);
+      tc.tailMat.color.setHex(0x991b1b);
+      tc.sigLeftMat.color.setHex(0x451a03);
+      tc.sigRightMat.color.setHex(0x451a03);
+      if (tc.shadowMesh) tc.shadowMesh.visible = true;
+    }
+
     setWeather(mode) {
       this.headHaloMat.opacity = mode === 'night' ? 0.68 : mode === 'storm' ? 0.42 : mode === 'snow' ? 0.18 : 0.0;
     }
 
-    _targetActiveCount(difficultyLevel) {
-      return Math.min(this.POOL_SIZE, 8 + Math.floor((difficultyLevel - 1) * 0.9));
+    // ==================== 3. BEHIND-THE-FOG SPAWN LINE & FAIR CORRIDOR VALIDATOR ====================
+    _getFogSpawnZ() {
+      const d = (this.scene && this.scene.fog && this.scene.fog.density) ? this.scene.fog.density : 0.0044;
+      // Exponential fog factor exp(-(d * dist)^2) <= 0.073 (>= 92.7% veiled in mist across all 4 weather modes!)
+      return -M.clamp(1.62 / Math.max(0.0038, d), 255, 392);
     }
 
-    reset(difficultyLevel = 1) {
-      this.stopPoliceChase();
-      if (this.police) this.police.cooldown = 6;
-      const want = this._targetActiveCount(difficultyLevel);
-      for (let i = 0; i < this.pool.length; i++) {
-        const tc = this.pool[i];
-        tc.active = false;
-        tc.mesh.visible = false;
-        tc.nearMissed = false;
-        tc.lcState = 'none';
-        tc.lcDir = 0;
-        tc.braking = false;
-        tc.hazardTimer = 0;
-        tc.flashBackTimer = 0;
-        tc.bodyTilt.rotation.z = 0;
+    _computeLaneSpeed(laneIdx, typeDef, difficultyLevel, speedMinOverride, speedMaxOverride) {
+      const lvl = M.clamp(difficultyLevel, 1, 10);
+      // Keep realistic boulevard speed scaling (max +16% at Lv10) so lane speed differentials stay smooth & fair
+      const lvlScale = 1 + (lvl - 1) * 0.018;
+
+      if (speedMinOverride > 0 && speedMaxOverride >= speedMinOverride) {
+        const s = speedMinOverride + Math.random() * (speedMaxOverride - speedMinOverride);
+        return laneIdx < 2 ? -s * lvlScale : s * lvlScale;
       }
 
-      // Place initial well-spaced traffic ahead of the player (z <= -42 so start lane is clear!)
-      for (let i = 0; i < want; i++) {
-        const tc = this.pool[i];
-        const zBand = -46 - i * 32 - Math.random() * 10;
-        this._spawnVehicle(tc, difficultyLevel, zBand);
+      if (laneIdx === 2) {
+        // Lane 2 (Sol Gidiş): agile/fluid fast lane (78..108 km/h)
+        const lo = Math.max(78, typeDef.speedMin + 14);
+        const hi = Math.max(lo + 12, Math.min(108, typeDef.speedMax + 6));
+        return (lo + Math.random() * (hi - lo)) * lvlScale;
       }
+      if (laneIdx === 3) {
+        // Lane 3 (Sağ Gidiş): calm commercial/cruising lane (44..74 km/h)
+        const lo = Math.max(44, typeDef.speedMin);
+        const hi = Math.min(74, Math.max(lo + 10, typeDef.speedMax - 8));
+        return (lo + Math.random() * (hi - lo)) * lvlScale;
+      }
+      if (laneIdx === 1) {
+        // Lane 1 (Karşı İç): faster oncoming traffic (-62..-94 km/h)
+        const lo = Math.max(60, typeDef.oncomingMin + 8);
+        const hi = Math.max(lo + 12, Math.min(94, typeDef.oncomingMax + 4));
+        return -(lo + Math.random() * (hi - lo)) * lvlScale;
+      }
+      // Lane 0 (Karşı Dış): calmer commercial oncoming traffic (-42..-68 km/h)
+      const lo = Math.max(42, typeDef.oncomingMin);
+      const hi = Math.min(68, Math.max(lo + 10, typeDef.oncomingMax - 6));
+      return -(lo + Math.random() * (hi - lo)) * lvlScale;
     }
 
-    _hasLaneClearance(laneIdx, zPos, halfL, excludeIndex) {
+    // Core Pillar 1 Invariant:
+    // Guarantees (a) same-lane clearance, (b) NO forward-lane impossible wall (±28-47m),
+    // (c) NO oncoming double-wall & NO 3-of-4-lane road seal, (d) NO predictive moving wall,
+    // and (e) preserves Selektör open right-lane pockets.
+    _isPlacementFair(laneIdx, zPos, halfL, speedKmh, playerSpeedKmh, excludeIndex) {
+      const isForward = laneIdx >= 2;
+      const pSpd = Math.max(60, playerSpeedKmh || 90);
+      const policeActive = !!(this.police && this.police.active);
+
+      // Speed-adaptive fair corridor window: 16m at low speeds -> 24m at Stage 3+Nitro (+4m during Police Chase!)
+      const forwardCorridorWin = M.clamp(16 + (pSpd / 260) * 8, 16, 24) + (policeActive ? 4 : 0);
+      const adjLane = laneIdx === 2 ? 3 : (laneIdx === 3 ? 2 : (laneIdx === 0 ? 1 : 0));
+
+      let otherBlockedInBand = 0;
+      let b0 = false, b1 = false, b2 = false, b3 = false;
+
       for (let i = 0; i < this.pool.length; i++) {
-        const other = this.pool[i];
-        if (!other.active || other.index === excludeIndex) continue;
-        if (other.laneIdx !== laneIdx && other.targetLaneIdx !== laneIdx) continue;
-        const minGap = halfL + other.type.halfL + 18;
-        if (Math.abs(other.z - zPos) < minGap) return false;
+        const o = this.pool[i];
+        if (!o.active || o.index === excludeIndex) continue;
+
+        const dz = Math.abs(o.z - zPos);
+        const sumHalfL = halfL + o.type.halfL;
+
+        // 1. Same-lane front/back minimum safety spacing
+        if (o.laneIdx === laneIdx || o.targetLaneIdx === laneIdx) {
+          const truckExtra = (halfL > 3.2 || o.type.halfL > 3.2) ? 5 : 0;
+          const minSameGap = sumHalfL + (isForward ? 15 : 19) + truckExtra;
+          if (dz < minSameGap) return false;
+
+          // Also prevent spawning a much faster car immediately behind a slower car (in either order) in the same lane
+          if (isForward && ((zPos > o.z && speedKmh > o.speed + 12) || (zPos < o.z && o.speed > speedKmh + 12)) && dz < sumHalfL + 28) {
+            return false;
+          }
+          if (!isForward && ((zPos < o.z && Math.abs(speedKmh) > Math.abs(o.speed) + 12) || (zPos > o.z && Math.abs(o.speed) > Math.abs(speedKmh) + 12)) && dz < sumHalfL + 32) {
+            return false;
+          }
+        }
+
+        // 2. Adjacent same-direction corridor protection ("İmkansız Duvar" + "Hareketli Duvar" engelleme!)
+        if (o.laneIdx === adjLane || o.targetLaneIdx === adjLane) {
+          const win = isForward ? forwardCorridorWin : 18;
+          if (dz < sumHalfL + win) {
+            this.director.wallPrevented++;
+            return false;
+          }
+
+          // Extra protection: keep Lane 3 open beside an active Selektör scenario car in Lane 2
+          if (laneIdx === 3 && o.isYieldScenario && dz < sumHalfL + 30) {
+            this.director.wallPrevented++;
+            return false;
+          }
+
+          // Predictive Moving-Wall Check for forward lanes (lanes 2 & 3):
+          // Verify differing speeds will NOT pull these two vehicles side-by-side in the player approach zone!
+          if (isForward) {
+            // In player-relative coords: gap(t) = (zPos - o.z) + ((o.speed - speedKmh) / 3.6) * t
+            const dvMps = (o.speed - speedKmh) / 3.6;
+            if (Math.abs(dvMps) > 0.25) {
+              const tClosest = M.clamp(-(zPos - o.z) / dvMps, 0, 10.5);
+              if (tClosest > 0.05) {
+                const futureGap = Math.abs((zPos - o.z) + dvMps * tClosest);
+                const zAtMeet = zPos + ((pSpd - speedKmh) / 3.6) * tClosest;
+                if (zAtMeet > -255 && zAtMeet < 28 && futureGap < sumHalfL + 14) {
+                  this.director.movingWallPrevented++;
+                  return false;
+                }
+              }
+            }
+          }
+        }
+
+        // 3. Track global 4-lane occupancy within ±14m to prevent sealing 3+ lanes simultaneously
+        if (dz < sumHalfL + 14) {
+          if (o.laneIdx === 0) b0 = true;
+          else if (o.laneIdx === 1) b1 = true;
+          else if (o.laneIdx === 2) b2 = true;
+          else if (o.laneIdx === 3) b3 = true;
+        }
       }
+
+      if (b0 && laneIdx !== 0) otherBlockedInBand++;
+      if (b1 && laneIdx !== 1) otherBlockedInBand++;
+      if (b2 && laneIdx !== 2) otherBlockedInBand++;
+      if (b3 && laneIdx !== 3) otherBlockedInBand++;
+      if (otherBlockedInBand >= 2) {
+        this.director.wallPrevented++;
+        return false;
+      }
+
       return true;
     }
 
-    _wouldCreateWall(laneIdx, zPos, excludeIndex) {
-      // Ensure at least 1 lane out of 4 stays open within a ±15m longitudinal band
-      let blockedCount = 0;
-      for (let l = 0; l < 4; l++) {
-        if (l === laneIdx) { blockedCount++; continue; }
-        for (let i = 0; i < this.pool.length; i++) {
-          const other = this.pool[i];
-          if (!other.active || other.index === excludeIndex) continue;
-          if (other.laneIdx === l && Math.abs(other.z - zPos) < 16) {
-            blockedCount++;
-            break;
-          }
+    // Activate a pooled vehicle with full state reset, paint variation, and fairness verification
+    _activateVehicle(laneIdx, preferredTypes, zTryBase, difficultyLevel, playerSpeedKmh, opts) {
+      const tc = this._acquireFromPool(preferredTypes);
+      if (!tc) return null;
+
+      // Guard lane hierarchy strictly: never place slow TIR/minibus in left fast lane (Lane 2)
+      if (laneIdx === 2 && (tc.type.id === 'truck' || tc.type.id === 'minibus')) {
+        return null;
+      }
+
+      const speedMinOv = opts && opts.speedMin ? opts.speedMin : 0;
+      const speedMaxOv = opts && opts.speedMax ? opts.speedMax : 0;
+      const spd = this._computeLaneSpeed(laneIdx, tc.type, difficultyLevel, speedMinOv, speedMaxOv);
+
+      // Try base Z and up to 2 slightly deeper behind-fog offsets; if none is fair, SKIP (NO blind fallback!)
+      let chosenZ = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const zCand = zTryBase - attempt * 24;
+        if (this._isPlacementFair(laneIdx, zCand, tc.type.halfL, spd, playerSpeedKmh, tc.index)) {
+          chosenZ = zCand;
+          break;
         }
       }
-      return blockedCount >= 4;
-    }
+      if (chosenZ === null) return null;
 
-    _spawnVehicle(tc, difficultyLevel, forcedZ = null) {
-      const laneOrder = [0, 1, 2, 3];
-      // Shuffle lanes
-      for (let i = 3; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        const tmp = laneOrder[i]; laneOrder[i] = laneOrder[j]; laneOrder[j] = tmp;
+      const oncoming = laneIdx < 2;
+
+      // Refresh paint color variation directly on existing bodyMat (zero allocations!)
+      const colors = tc.type.colors;
+      if (colors && colors.length > 1) {
+        this.director.colorCycle = (this.director.colorCycle + 1 + (tc.index % 3)) % colors.length;
+        tc.bodyMat.color.setHex(colors[this.director.colorCycle]);
       }
-
-      const baseZ = forcedZ !== null ? forcedZ : (-235 - Math.random() * 95);
-      let chosenLane = -1;
-      let chosenZ = baseZ;
-
-      for (let attempt = 0; attempt < 4; attempt++) {
-        const zTry = baseZ - attempt * 26;
-        for (let k = 0; k < 4; k++) {
-          const l = laneOrder[k];
-          if (this._hasLaneClearance(l, zTry, tc.type.halfL, tc.index) && !this._wouldCreateWall(l, zTry, tc.index)) {
-            chosenLane = l;
-            chosenZ = zTry;
-            break;
-          }
-        }
-        if (chosenLane !== -1) break;
-      }
-
-      if (chosenLane === -1) {
-        chosenLane = laneOrder[0];
-        chosenZ = -325 - Math.random() * 40;
-      }
-
-      const oncoming = chosenLane < 2;
-      const spdScale = 1 + (difficultyLevel - 1) * 0.045;
-      const spd = oncoming
-        ? -(tc.type.oncomingMin + Math.random() * (tc.type.oncomingMax - tc.type.oncomingMin)) * spdScale
-        : (tc.type.speedMin + Math.random() * (tc.type.speedMax - tc.type.speedMin)) * spdScale;
 
       tc.active = true;
-      tc.laneIdx = chosenLane;
-      tc.targetLaneIdx = chosenLane;
-      tc.x = CFG.LANES[chosenLane];
+      tc.laneIdx = laneIdx;
+      tc.targetLaneIdx = laneIdx;
+      tc.x = CFG.LANES[laneIdx];
       tc.z = chosenZ;
       tc.prevZ = chosenZ;
       tc.oncoming = oncoming;
@@ -996,53 +1187,364 @@
       tc.lcState = 'none';
       tc.lcDir = 0;
       tc.lcTimer = 0;
-      tc.lcCooldown = 3.5 + Math.random() * (9 - Math.min(5, difficultyLevel * 0.5));
+      tc.lcForcedByPlayer = false;
+      tc.lcCooldown = 3.8 + Math.random() * Math.max(2.5, 7.5 - difficultyLevel * 0.45);
+      tc.isYieldScenario = !!(opts && opts.isYield);
+      tc.patternTag = (opts && opts.tag) ? opts.tag : 'solo';
       tc.hazardTimer = 0;
       tc.flashBackTimer = 0;
       tc.nearMissed = false;
       tc.honkCooldown = 0;
       tc.mesh.rotation.y = oncoming ? Math.PI : 0;
-      tc.bodyTilt.rotation.z = 0;
+      tc.bodyTilt.rotation.set(0, 0, 0);
+      tc.tailMat.color.setHex(0x991b1b);
+      tc.sigLeftMat.color.setHex(0x451a03);
+      tc.sigRightMat.color.setHex(0x451a03);
+      if (tc.shadowMesh) tc.shadowMesh.visible = true;
       tc.mesh.position.set(tc.x, 0, tc.z);
       tc.mesh.visible = true;
+
+      this.director.totalSpawns++;
+      if (tc.isYieldScenario) this.director.highBeamScenarios++;
+      return tc;
     }
 
-    _canShiftToLane(tc, targetLane, playerX) {
-      // Never cut directly onto the player's side!
-      const targetX = CFG.LANES[targetLane];
-      if (tc.z > -32 && tc.z < 12 && Math.abs(playerX - targetX) < 2.8) return false;
-      for (let i = 0; i < this.pool.length; i++) {
-        const other = this.pool[i];
-        if (!other.active || other.index === tc.index) continue;
-        if (other.laneIdx !== targetLane && other.targetLaneIdx !== targetLane) continue;
-        const dz = other.z - tc.z; // negative = ahead, positive = behind
-        const minFront = tc.type.halfL + other.type.halfL + 16;
-        const minBack = tc.type.halfL + other.type.halfL + 14;
-        if (dz < minBack && dz > -minFront) return false;
+    // ==================== 4. WAVE & PATTERN DIRECTOR (DISTANCE & SPEED DRIVEN) ====================
+    _clearPatternQueue() {
+      this._patternHead = 0;
+      this._patternCount = 0;
+      this._patternBreathAfter = 0;
+    }
+
+    _pushPatternStep(lane, types, waitMeters, speedMin, speedMax, isYield, tag) {
+      if (this._patternCount >= this._patternSlots.length) return;
+      const idx = (this._patternHead + this._patternCount) % this._patternSlots.length;
+      const slot = this._patternSlots[idx];
+      slot.lane = lane;
+      slot.types = types;
+      slot.waitMeters = waitMeters;
+      slot.speedMin = speedMin;
+      slot.speedMax = speedMax;
+      slot.isYield = isYield;
+      slot.tag = tag;
+      this._patternCount++;
+    }
+
+    _enqueueNextWave(difficultyLevel, carSpeedKmh) {
+      const lvl = M.clamp(difficultyLevel, 1, 10);
+      const pSpd = Math.max(70, carSpeedKmh || 90);
+      const policeActive = !!(this.police && this.police.active);
+      const d = this.director;
+
+      // Speed-scaled spacing inside patterns aligned strictly above forwardCorridorWin
+      // so every slalom step lands cleanly on attempt 0 from Stock 80 km/h up to Stage 3+Nitro 318 km/h
+      const forwardCorridorWin = M.clamp(16 + (pSpd / 260) * 8, 16, 24) + (policeActive ? 4 : 0);
+      const slalomGap = forwardCorridorWin + M.lerp(8, 5, (lvl - 1) / 9);
+
+      // Priority 1: Periodic Selektör (High-Beam) Cruiser opportunity in Lane 2 with open Lane 3!
+      if (!policeActive && pSpd >= 90 && d.distSinceHighBeam >= (195 - lvl * 5)) {
+        d.distSinceHighBeam = 0;
+        d.lastPatternName = 'highbeam_cruiser';
+        d.rightLaneReserveM = Math.max(d.rightLaneReserveM, 30);
+        this._pushPatternStep(2, LANE_TYPES_HIGHBEAM, 0, 68, 82, true, 'highbeam');
+        this._patternBreathAfter = 0;
+        return;
       }
-      return true;
+
+      // Weighted selection of rhythmic traffic patterns scaling smoothly with difficulty level
+      const roll = Math.random();
+      const slalomChance = 0.36 + (lvl - 1) * 0.018;  // 36% at Lv1 -> ~52% at Lv10
+      const convoyChance = 0.24 + (lvl - 1) * 0.014;  // 24% at Lv1 -> ~36% at Lv10
+
+      if (roll < slalomChance) {
+        // PATTERN A: Makas Slalomu (3-4 diagonally alternating vehicles across Lanes 2 & 3)
+        d.lastPatternName = 'makas_slalom';
+        const count = (lvl >= 2 && Math.random() < 0.60 && !policeActive) ? 4 : 3;
+        let lane = Math.random() < 0.5 ? 2 : 3;
+        // Balanced speed band so slalom cars stay cleanly diagonally staggered and NEVER collapse into a wall!
+        const baseLo = 72;
+        const baseHi = 82;
+        for (let k = 0; k < count; k++) {
+          const isLeft = lane === 2;
+          this._pushPatternStep(
+            lane,
+            isLeft ? LANE_TYPES_SLALOM_LEFT : LANE_TYPES_SLALOM_RIGHT,
+            k === 0 ? 0 : slalomGap,
+            isLeft ? baseLo + 6 : baseLo - 4,
+            isLeft ? baseHi + 8 : baseHi - 2,
+            false,
+            'slalom'
+          );
+          lane = lane === 2 ? 3 : 2;
+        }
+        // Crisp 0.90-1.35s breathing room after completing a multi-car slalom wave
+        this._patternBreathAfter = 0.90 + Math.random() * 0.45;
+        return;
+      }
+
+      if (roll < slalomChance + convoyChance) {
+        // PATTERN B: Kademeli Yoğunluk (2 calm commercial vehicles in Lane 3 + offset Lane 2 cruiser with guaranteed open escape corridor)
+        d.lastPatternName = 'staggered_convoy';
+        const convoyGap = M.clamp(24 + (pSpd / 280) * 8, 24, 34);
+        const fastPullAhead = Math.random() < 0.65;
+        if (fastPullAhead) {
+          this._pushPatternStep(3, LANE_TYPES_RIGHT_CONVOY, 0, 50, 62, false, 'convoy');
+          this._pushPatternStep(3, LANE_TYPES_RIGHT_CALM, convoyGap, 50, 62, false, 'convoy');
+          this._pushPatternStep(2, LANE_TYPES_LEFT_FAST, slalomGap + 3, 88, 102, false, 'convoy');
+        } else {
+          this._pushPatternStep(2, LANE_TYPES_LEFT_FAST, 0, 74, 82, false, 'convoy');
+          this._pushPatternStep(3, LANE_TYPES_RIGHT_CONVOY, slalomGap + 6, 56, 64, false, 'convoy');
+          this._pushPatternStep(3, LANE_TYPES_RIGHT_CALM, convoyGap, 54, 62, false, 'convoy');
+        }
+        // Crisp 0.85-1.25s breathing gap after staggered convoy
+        this._patternBreathAfter = 0.85 + Math.random() * 0.40;
+        return;
+      }
+
+      // PATTERN C: Solo Fluid Traffic respecting strict lane hierarchy (Lane 3 calm commercial / Lane 2 agile sedan-coupe)
+      d.lastPatternName = 'solo_flow';
+      let lane;
+      if (d.rightLaneReserveM > 0) {
+        lane = 2;
+      } else {
+        lane = (d.lastSoloLane === 3) ? (Math.random() < 0.58 ? 2 : 3) : (Math.random() < 0.62 ? 3 : 2);
+      }
+      d.lastSoloLane = lane;
+      this._pushPatternStep(
+        lane,
+        lane === 3 ? LANE_TYPES_RIGHT_CALM : LANE_TYPES_LEFT_FAST,
+        0,
+        0,
+        0,
+        false,
+        'solo'
+      );
+      this._patternBreathAfter = ((d.wavesCompleted % 6) === 5) ? (0.85 + Math.random() * 0.35) : 0;
     }
 
-    update(dt, nowSec, car, difficultyLevel, allowCollision) {
-      const events = { collision: null, nearMisses: [] };
-      const wantCount = this._targetActiveCount(difficultyLevel);
+    _updateDirector(dt, car, difficultyLevel) {
+      const d = this.director;
+      const lvl = M.clamp(difficultyLevel, 1, 10);
+      const pSpd = Math.max(0, car.speed);
+      const policeActive = !!(this.police && this.police.active);
 
-      // Activate additional pooled cars as difficulty climbs
-      let activeCount = 0;
-      for (let i = 0; i < this.pool.length; i++) if (this.pool[i].active) activeCount++;
-      if (activeCount < wantCount) {
-        for (let i = 0; i < this.pool.length && activeCount < wantCount; i++) {
-          if (!this.pool[i].active) {
-            this._spawnVehicle(this.pool[i], difficultyLevel, -255 - Math.random() * 70);
-            activeCount++;
+      // Count active vehicles by direction (zero allocations)
+      let activeForward = 0;
+      let activeOncoming = 0;
+      for (let i = 0; i < this.pool.length; i++) {
+        const tc = this.pool[i];
+        if (!tc.active) continue;
+        if (tc.oncoming) activeOncoming++;
+        else activeForward++;
+      }
+
+      // Speed-adaptive active caps (rich rush-hour Aksaray boulevard flow across Stock & Stage 3+Nitro):
+      const highSpeedBonus = pSpd > 160 ? (pSpd > 230 ? 4 : 2) : 0;
+      let maxForward = M.clamp(12 + Math.floor(lvl * 0.8) + highSpeedBonus, 12, 21);
+      if (pSpd < 65) maxForward = Math.min(maxForward, 9);
+      if (policeActive) maxForward = Math.min(maxForward, 18);
+      const maxOncoming = M.clamp(7 + Math.floor(lvl * 0.6) + (pSpd > 180 ? 2 : 0), 7, 13);
+
+      // Distance & true closing-speed driven progress (NO fixed timers!)
+      const playerMoveM = (pSpd / 3.6) * dt;
+      let forwardFlowMps;
+      if (pSpd > 80) {
+        forwardFlowMps = (pSpd - 56) / 3.6;
+      } else if (pSpd > 20) {
+        forwardFlowMps = activeForward < 10 ? Math.max(9.2, (pSpd - 42) / 3.6) : Math.max(3.6, (pSpd - 54) / 3.6);
+      } else {
+        forwardFlowMps = activeForward < 6 ? 6.0 : 1.1;
+      }
+      const fwdDeltaM = forwardFlowMps * dt;
+
+      // Oncoming traffic closes at (playerSpeed + ~68 km/h)
+      const oncDeltaM = ((Math.max(25, pSpd) + 68) / 3.6) * dt;
+
+      d.distSinceHighBeam += playerMoveM;
+      if (d.rightLaneReserveM > 0) d.rightLaneReserveM = Math.max(0, d.rightLaneReserveM - fwdDeltaM);
+
+      const fogZ = this._getFogSpawnZ();
+
+      // ---- 1. Forward Wave & Pattern Spawning ----
+      if (d.breathDistRemaining > 0) {
+        d.breathDistRemaining = Math.max(0, d.breathDistRemaining - fwdDeltaM);
+      } else {
+        d.forwardMeterAccum += fwdDeltaM;
+
+        if (this._patternCount > 0) {
+          const step = this._patternSlots[this._patternHead];
+          if (d.forwardMeterAccum >= step.waitMeters) {
+            if (activeForward < maxForward) {
+              this._activateVehicle(
+                step.lane,
+                step.types,
+                fogZ - Math.random() * 12,
+                lvl,
+                pSpd,
+                { speedMin: step.speedMin, speedMax: step.speedMax, isYield: step.isYield, tag: step.tag }
+              );
+              d.forwardMeterAccum = 0;
+              this._patternHead = (this._patternHead + 1) % this._patternSlots.length;
+              this._patternCount--;
+
+              if (this._patternCount === 0) {
+                d.wavesCompleted++;
+                if (this._patternBreathAfter > 0) {
+                  d.breathDistRemaining = Math.max(26, (Math.max(85, pSpd) / 3.6) * this._patternBreathAfter);
+                  this._patternBreathAfter = 0;
+                }
+                const baseDist = M.lerp(28, 14, (lvl - 1) / 9);
+                d.nextForwardTriggerM = baseDist * (0.84 + Math.random() * 0.28);
+              }
+            } else {
+              d.forwardMeterAccum = step.waitMeters;
+            }
+          }
+        } else if (d.forwardMeterAccum >= d.nextForwardTriggerM && activeForward < maxForward) {
+          d.forwardMeterAccum = 0;
+          this._enqueueNextWave(lvl, pSpd);
+          if (this._patternCount > 0 && this._patternSlots[this._patternHead].waitMeters <= 0) {
+            const s0 = this._patternSlots[this._patternHead];
+            this._activateVehicle(
+              s0.lane,
+              s0.types,
+              fogZ - Math.random() * 12,
+              lvl,
+              pSpd,
+              { speedMin: s0.speedMin, speedMax: s0.speedMax, isYield: s0.isYield, tag: s0.tag }
+            );
+            this._patternHead = (this._patternHead + 1) % this._patternSlots.length;
+            this._patternCount--;
+            if (this._patternCount === 0) {
+              d.wavesCompleted++;
+              if (this._patternBreathAfter > 0) {
+                d.breathDistRemaining = Math.max(26, (Math.max(85, pSpd) / 3.6) * this._patternBreathAfter);
+                this._patternBreathAfter = 0;
+              }
+              const baseDist = M.lerp(28, 14, (lvl - 1) / 9);
+              d.nextForwardTriggerM = baseDist * (0.84 + Math.random() * 0.28);
+            }
           }
         }
       }
 
+      // ---- 2. Oncoming Distance-Based Spawning (Lanes 0 & 1, Escalating with Level) ----
+      d.oncomingMeterAccum += oncDeltaM;
+      if (d.oncomingMeterAccum >= d.nextOncomingTriggerM && activeOncoming < maxOncoming) {
+        const oncLane = Math.random() < (0.48 + (lvl - 1) * 0.015) ? 1 : 0;
+        const oncTypes = oncLane === 1 ? LANE_TYPES_ONC_INNER : LANE_TYPES_ONC_OUTER;
+        const spawned = this._activateVehicle(oncLane, oncTypes, fogZ - 8 - Math.random() * 18, lvl, pSpd, { tag: 'oncoming' });
+        d.oncomingMeterAccum = 0;
+        const baseOnc = M.lerp(56, 28, (lvl - 1) / 9);
+        d.nextOncomingTriggerM = spawned ? baseOnc * (0.80 + Math.random() * 0.36) : 16;
+      }
+    }
+
+    // ==================== 5. RESET & INITIAL BOULEVARD POPULATION ====================
+    reset(difficultyLevel = 1) {
+      this.stopPoliceChase();
+      if (this.police) this.police.cooldown = 6;
+
+      for (let i = 0; i < this.pool.length; i++) {
+        this._releaseToPool(this.pool[i]);
+      }
+      this._clearPatternQueue();
+
+      const d = this.director;
+      d.forwardMeterAccum = 0;
+      d.oncomingMeterAccum = 0;
+      d.nextForwardTriggerM = 22;
+      d.nextOncomingTriggerM = 38;
+      d.breathDistRemaining = 0;
+      d.rightLaneReserveM = 0;
+      d.distSinceHighBeam = 120;
+      d.wavesCompleted = 0;
+      d.lastPatternName = 'opening';
+      d.lastSoloLane = 3;
+      d.totalSpawns = 0;
+      d.wallPrevented = 0;
+      d.movingWallPrevented = 0;
+      d.clipCorrections = 0;
+      d.highBeamScenarios = 0;
+
+      // Seed a lively, buzzing rush-hour opening boulevard (10 staggered forward + 5 oncoming = 15 vehicles, launch lane clear!)
+      this._activateVehicle(3, LANE_TYPES_RIGHT_CALM, -48, difficultyLevel, 80, { speedMin: 56, speedMax: 64, tag: 'opening' });
+      this._activateVehicle(2, LANE_TYPES_HIGHBEAM, -86, difficultyLevel, 80, { speedMin: 72, speedMax: 78, isYield: true, tag: 'highbeam' });
+      this._activateVehicle(3, LANE_TYPES_RIGHT_CONVOY, -124, difficultyLevel, 80, { speedMin: 52, speedMax: 60, tag: 'opening' });
+      this._activateVehicle(2, LANE_TYPES_LEFT_FAST, -162, difficultyLevel, 80, { speedMin: 86, speedMax: 94, tag: 'opening' });
+      this._activateVehicle(3, LANE_TYPES_RIGHT_CALM, -200, difficultyLevel, 80, { speedMin: 56, speedMax: 64, tag: 'opening' });
+      this._activateVehicle(2, LANE_TYPES_SLALOM_LEFT, -238, difficultyLevel, 80, { speedMin: 84, speedMax: 92, tag: 'opening' });
+      this._activateVehicle(3, LANE_TYPES_RIGHT_CONVOY, -276, difficultyLevel, 80, { speedMin: 54, speedMax: 62, tag: 'opening' });
+      this._activateVehicle(2, LANE_TYPES_LEFT_FAST, -314, difficultyLevel, 80, { speedMin: 86, speedMax: 96, tag: 'opening' });
+      this._activateVehicle(3, LANE_TYPES_RIGHT_CALM, -352, difficultyLevel, 80, { speedMin: 56, speedMax: 64, tag: 'opening' });
+      this._activateVehicle(2, LANE_TYPES_SLALOM_LEFT, -386, difficultyLevel, 80, { speedMin: 84, speedMax: 94, tag: 'opening' });
+      this._activateVehicle(0, LANE_TYPES_ONC_OUTER, -96, difficultyLevel, 80, { tag: 'oncoming' });
+      this._activateVehicle(1, LANE_TYPES_ONC_INNER, -168, difficultyLevel, 80, { tag: 'oncoming' });
+      this._activateVehicle(0, LANE_TYPES_ONC_OUTER, -236, difficultyLevel, 80, { tag: 'oncoming' });
+      this._activateVehicle(1, LANE_TYPES_ONC_INNER, -304, difficultyLevel, 80, { tag: 'oncoming' });
+      this._activateVehicle(0, LANE_TYPES_ONC_OUTER, -372, difficultyLevel, 80, { tag: 'oncoming' });
+    }
+
+    // ==================== 6. SAFE LANE-CHANGE VALIDATOR ====================
+    _canShiftToLane(tc, targetLane, playerX, playerSpeedKmh, isHighBeamYield) {
+      // Respect strict lane hierarchy: never shift a truck/minibus into fast left lane (Lane 2)
+      if (targetLane === 2 && (tc.type.id === 'truck' || tc.type.id === 'minibus')) return false;
+
+      const targetX = CFG.LANES[targetLane];
+      // Never cut directly onto the player's side!
+      if (tc.z > -34 && tc.z < 14 && Math.abs(playerX - targetX) < 3.0) return false;
+
+      const minFrontExtra = isHighBeamYield ? 11 : 18;
+      const minBackExtra  = isHighBeamYield ? 10 : 16;
+
+      for (let i = 0; i < this.pool.length; i++) {
+        const o = this.pool[i];
+        if (!o.active || o.index === tc.index) continue;
+
+        if (o.laneIdx === targetLane || o.targetLaneIdx === targetLane) {
+          const dz = o.z - tc.z; // negative = ahead, positive = behind
+          const sumHalfL = tc.type.halfL + o.type.halfL;
+          if (dz < sumHalfL + minBackExtra && dz > -(sumHalfL + minFrontExtra)) {
+            return false;
+          }
+        }
+      }
+
+      // If this is an organic AI lane change (not player-requested Selektör yield),
+      // also make sure shifting won't seal the other forward lane into a side-by-side wall!
+      if (!isHighBeamYield && (targetLane === 2 || targetLane === 3)) {
+        const otherFwd = targetLane === 2 ? 3 : 2;
+        const wallGuard = M.clamp(28 + (Math.max(0, playerSpeedKmh || 90) / 260) * 12, 28, 40);
+        for (let i = 0; i < this.pool.length; i++) {
+          const o = this.pool[i];
+          if (!o.active || o.index === tc.index) continue;
+          if (o.laneIdx === otherFwd || o.targetLaneIdx === otherFwd) {
+            if (Math.abs(o.z - tc.z) < tc.type.halfL + o.type.halfL + wallGuard) {
+              return false;
+            }
+          }
+        }
+      }
+
+      return true;
+    }
+
+    // ==================== 7. FRAME UPDATE: DIRECTOR + ANTI-CLIPPING AI + COLLISION ====================
+    update(dt, nowSec, car, difficultyLevel, allowCollision) {
+      const events = this._events;
+      events.collision = null;
+      events.nearMisses.length = 0;
+      let nmCount = 0;
+
+      // 1. Run Distance & Pattern Traffic Director
+      this._updateDirector(dt, car, difficultyLevel);
+
       const blinkOn = Math.floor(nowSec * 7) % 2 === 0;
       const pHalfW = CFG.PLAYER_HALF_W;
       const pHalfL = CFG.PLAYER_HALF_L;
+      const lvl = M.clamp(difficultyLevel, 1, 10);
 
+      // 2. Per-Vehicle AI (Lane-Hierarchy Speed, Anti-Wall Staggering, Following & Signaled Overtaking)
       for (let i = 0; i < this.pool.length; i++) {
         const tc = this.pool[i];
         if (!tc.active) continue;
@@ -1054,70 +1556,118 @@
 
         tc.prevZ = tc.z;
 
-        // ---- Traffic-to-Traffic AI (Same-direction following + signaled lane changes) ----
         let targetSpeed = tc.baseSpeed;
         tc.braking = false;
 
         if (!tc.oncoming) {
+          // Find closest forward vehicle ahead in the same lateral corridor AND any leading adjacent-lane vehicle
           let closestAhead = null;
           let closestDist = 999;
+          let adjLeadCar = null;
+          let adjLeadGap = 999;
+          let adjTrailCar = null;
+          let adjTrailGap = 999;
+          const adjLane = tc.laneIdx === 2 ? 3 : 2;
+
           for (let j = 0; j < this.pool.length; j++) {
-            const other = this.pool[j];
-            if (!other.active || other.index === tc.index || other.oncoming) continue;
-            if (Math.abs(other.x - tc.x) > 1.75) continue;
-            const dist = (tc.z - other.z) - (tc.type.halfL + other.type.halfL);
-            if (dist > 0 && dist < closestDist) {
-              closestDist = dist;
-              closestAhead = other;
+            const o = this.pool[j];
+            if (!o.active || o.index === tc.index || o.oncoming) continue;
+
+            const sameCorridor =
+              Math.abs(o.x - tc.x) < (tc.type.halfW + o.type.halfW + 0.50) ||
+              o.targetLaneIdx === tc.laneIdx ||
+              (tc.lcState !== 'none' && (o.laneIdx === tc.targetLaneIdx || o.targetLaneIdx === tc.targetLaneIdx));
+
+            if (sameCorridor) {
+              const dist = (tc.z - o.z) - (tc.type.halfL + o.type.halfL);
+              if (dist > -2.5 && dist < closestDist) {
+                closestDist = dist;
+                closestAhead = o;
+              }
+            } else if ((o.laneIdx === adjLane || o.targetLaneIdx === adjLane) && !tc.lcForcedByPlayer && !o.lcForcedByPlayer) {
+              // Signed bumper-to-bumper longitudinal gap:
+              // positive leadDist => o is AHEAD of tc (-Z); positive trailDist => o is BEHIND tc (+Z)
+              const sumL = tc.type.halfL + o.type.halfL;
+              const leadDist = (tc.z - o.z) - sumL;
+              const trailDist = (o.z - tc.z) - sumL;
+              if (o.z <= tc.z && leadDist < adjLeadGap) {
+                adjLeadGap = leadDist;
+                adjLeadCar = o;
+              } else if (o.z > tc.z && trailDist < adjTrailGap) {
+                adjTrailGap = trailDist;
+                adjTrailCar = o;
+              }
             }
           }
 
-          if (closestAhead && closestDist < 28 && closestAhead.speed < tc.speed + 2) {
-            targetSpeed = Math.max(24, closestAhead.speed - (closestDist < 10 ? 8 : 0));
+          // Smooth Traffic-to-Traffic Following & Brake Lights
+          if (closestAhead && closestDist < 34 && closestAhead.speed < tc.speed + 2.5) {
+            const extraSlow = closestDist < 12 ? 12 : (closestDist < 20 ? 5 : 0);
+            targetSpeed = Math.max(24, closestAhead.speed - extraSlow);
             tc.braking = true;
 
-            // Consider signaling & overtaking around the slower vehicle
-            if (tc.type.canLaneChange && tc.lcState === 'none' && tc.lcCooldown <= 0 && tc.z < -26 && tc.z > -185) {
+            // Polite Signaled Overtake if side lane is completely open & wall-safe
+            if (tc.type.canLaneChange && tc.lcState === 'none' && tc.lcCooldown <= 0 &&
+                tc.z < -34 && tc.z > -220 && tc.baseSpeed > closestAhead.speed + 6) {
               const altLane = tc.laneIdx === 2 ? 3 : 2;
-              if (this._canShiftToLane(tc, altLane, car.x)) {
+              if (this._canShiftToLane(tc, altLane, car.x, car.speed, false)) {
                 tc.lcState = 'signaling';
                 tc.targetLaneIdx = altLane;
                 tc.lcDir = altLane > tc.laneIdx ? 1 : -1;
-                tc.lcTimer = 1.05; // 1.05s realistic turn signal warning before moving!
+                tc.lcTimer = 0.95; // Clear turn-signal warning before moving
+                tc.lcForcedByPlayer = false;
               }
             }
-          } else if (tc.type.canLaneChange && tc.lcState === 'none' && tc.lcCooldown <= 0 && difficultyLevel >= 2 && tc.z < -48 && tc.z > -165) {
-            // Occasional organic lane change scaled by difficulty
-            const chance = (0.04 + difficultyLevel * 0.015) * dt;
+          } else if (tc.type.canLaneChange && !tc.isYieldScenario && tc.lcState === 'none' &&
+              tc.lcCooldown <= 0 && lvl >= 2 && tc.z < -56 && tc.z > -195) {
+            // Occasional level-scaled organic lane change (never creates walls, never moves TIR into Lane 2)
+            const chance = (0.028 + (lvl - 1) * 0.011) * dt;
             if (Math.random() < chance) {
               const altLane = tc.laneIdx === 2 ? 3 : 2;
-              if (this._canShiftToLane(tc, altLane, car.x)) {
+              if (this._canShiftToLane(tc, altLane, car.x, car.speed, false)) {
                 tc.lcState = 'signaling';
                 tc.targetLaneIdx = altLane;
                 tc.lcDir = altLane > tc.laneIdx ? 1 : -1;
-                tc.lcTimer = 1.15;
+                tc.lcTimer = 1.05;
+                tc.lcForcedByPlayer = false;
               }
             }
           }
 
-          // Execute lane-change state machine
+          // Runtime Moving-Wall Breaker (Direction-Aware Stagger Hold — ALWAYS active in approach zone!):
+          // Never let a faster trailing vehicle pull side-by-side with a slower leading vehicle in the
+          // adjacent forward lane while approaching the player — preserves a permanent >=14m makas corridor!
+          const inApproachZone = tc.z < 12 && tc.z > -320;
+          const staggerFloor = (this.police && this.police.active) ? 20 : 16.5;
+          if (inApproachZone && adjLeadCar && adjLeadGap < staggerFloor) {
+            const holdTarget = Math.max(28, adjLeadCar.speed - (adjLeadGap < 14 ? 12 : 4));
+            if (targetSpeed > holdTarget) {
+              targetSpeed = holdTarget;
+              if (tc.speed > holdTarget + 2.5) tc.braking = true;
+            }
+          } else if (inApproachZone && adjTrailCar && adjTrailGap < 15 && (!closestAhead || closestDist > 30)) {
+            targetSpeed = Math.min(126, Math.max(targetSpeed, adjTrailCar.speed + 8));
+          }
+
+          // Execute Lane-Change State Machine
           if (tc.lcState === 'signaling') {
             tc.lcTimer -= dt;
             if (tc.lcTimer <= 0) {
-              if (this._canShiftToLane(tc, tc.targetLaneIdx, car.x)) {
+              if (this._canShiftToLane(tc, tc.targetLaneIdx, car.x, car.speed, tc.lcForcedByPlayer)) {
                 tc.lcState = 'changing';
               } else {
-                // Abort safely if blocked last-second
                 tc.lcState = 'none';
                 tc.targetLaneIdx = tc.laneIdx;
                 tc.lcDir = 0;
-                tc.lcCooldown = 2.5;
+                tc.lcForcedByPlayer = false;
+                tc.lcCooldown = 2.4;
               }
             }
           } else if (tc.lcState === 'changing') {
             const destX = CFG.LANES[tc.targetLaneIdx];
             const diff = destX - tc.x;
-            const step = Math.sign(diff) * Math.min(Math.abs(diff), 3.3 * dt);
+            const latRate = tc.lcForcedByPlayer ? (4.1 + (tc.lcLedLevel || 0) * 0.55) : 3.3; // Faster polite yield on higher LED/Zenon tiers!
+            const step = Math.sign(diff) * Math.min(Math.abs(diff), latRate * dt);
             tc.x += step;
             tc.bodyTilt.rotation.z = M.expDamp(tc.bodyTilt.rotation.z, -tc.lcDir * 0.065, 10, dt);
             if (Math.abs(destX - tc.x) < 0.04) {
@@ -1125,36 +1675,85 @@
               tc.laneIdx = tc.targetLaneIdx;
               tc.lcState = 'none';
               tc.lcDir = 0;
-              tc.lcCooldown = 4.5 + Math.random() * 6;
+              tc.lcForcedByPlayer = false;
+              tc.isYieldScenario = false;
+              tc.lcCooldown = 4.5 + Math.random() * 5.5;
             }
           } else {
             tc.bodyTilt.rotation.z = M.expDamp(tc.bodyTilt.rotation.z, 0, 10, dt);
           }
         } else {
-          // Oncoming lane spacing protection (prevent trucks/cars passing through each other)
+          // Oncoming lane following (oncoming vehicles travel toward +Z, so "ahead" means other.z > tc.z)
+          let closestOncDist = 999;
+          let closestOnc = null;
           for (let j = 0; j < this.pool.length; j++) {
-            const other = this.pool[j];
-            if (!other.active || other.index === tc.index || !other.oncoming) continue;
-            if (other.laneIdx !== tc.laneIdx) continue;
-            const dist = (other.z - tc.z) - (tc.type.halfL + other.type.halfL);
-            if (dist > 0 && dist < 24 && Math.abs(other.speed) < Math.abs(tc.speed)) {
-              targetSpeed = other.speed;
-              tc.braking = true;
+            const o = this.pool[j];
+            if (!o.active || o.index === tc.index || !o.oncoming) continue;
+            if (o.laneIdx !== tc.laneIdx) continue;
+            const dist = (o.z - tc.z) - (tc.type.halfL + o.type.halfL);
+            if (dist > -2.5 && dist < closestOncDist) {
+              closestOncDist = dist;
+              closestOnc = o;
             }
+          }
+          if (closestOnc && closestOncDist < 30 && Math.abs(closestOnc.speed) < Math.abs(tc.speed) + 2) {
+            targetSpeed = closestOnc.speed; // negative speed, slower = closer to 0
+            tc.braking = true;
           }
         }
 
-        tc.speed = M.expDamp(tc.speed, targetSpeed, tc.braking ? 7 : 3, dt);
+        // Apply speed damping (crisp braking when pacing or holding corridor stagger!)
+        tc.speed = M.expDamp(tc.speed, targetSpeed, tc.braking ? 10.5 : 3.4, dt);
 
         // Longitudinal relative motion
         const relZ = ((car.speed - tc.speed) / 3.6) * dt;
         tc.z += relZ;
+      }
+
+      // 3. Hard Traffic-to-Traffic Anti-Clipping Separation Pass (Guaranteed 0% Overlap!)
+      const MIN_BUMPER_GAP = 3.0;
+      for (let i = 0; i < this.pool.length; i++) {
+        const a = this.pool[i];
+        if (!a.active) continue;
+        for (let j = i + 1; j < this.pool.length; j++) {
+          const b = this.pool[j];
+          if (!b.active || a.oncoming !== b.oncoming) continue;
+          const lateralOverlap = Math.abs(a.x - b.x) < (a.type.halfW + b.type.halfW + 0.30);
+          if (!lateralOverlap) continue;
+
+          const minCenterDist = a.type.halfL + b.type.halfL + MIN_BUMPER_GAP;
+          const dz = Math.abs(a.z - b.z);
+          if (dz < minCenterDist) {
+            if (!a.oncoming) {
+              // Forward traffic (-Z): smaller z is leading, larger z is trailing
+              const lead  = a.z <= b.z ? a : b;
+              const trail = a.z <= b.z ? b : a;
+              trail.z = lead.z + minCenterDist;
+              if (trail.speed > lead.speed) trail.speed = lead.speed;
+              trail.braking = true;
+            } else {
+              // Oncoming traffic (+Z): larger z is leading, smaller z is trailing
+              const lead  = a.z >= b.z ? a : b;
+              const trail = a.z >= b.z ? b : a;
+              trail.z = lead.z - minCenterDist;
+              if (trail.speed < lead.speed) trail.speed = lead.speed; // negative speeds
+              trail.braking = true;
+            }
+            this.director.clipCorrections++;
+          }
+        }
+      }
+
+      // 4. Visual Sync, Swept Collision / Near-Miss Detection & Prompt Despawn Back to Pool
+      for (let i = 0; i < this.pool.length; i++) {
+        const tc = this.pool[i];
+        if (!tc.active) continue;
 
         // Wheel spin
         tc.wheelRot -= (Math.abs(tc.speed) / 3.6) * dt / (tc.type.id === 'truck' ? 0.46 : 0.34);
         for (let w = 0; w < tc.wheels.length; w++) tc.wheels[w].rotation.x = tc.wheelRot;
 
-        // Visual Brake Lights, Hazard Lights & Blinking Turn Signals
+        // Dynamic Brake Lights, Hazard Lights & Blinking Turn Signals
         tc.tailMat.color.setHex((tc.braking || tc.hazardTimer > 0.6) ? 0xff2222 : 0x991b1b);
         const sigActive = tc.lcState === 'signaling' || tc.lcState === 'changing';
         const hazardBlink = tc.hazardTimer > 0 && blinkOn;
@@ -1163,7 +1762,7 @@
 
         tc.mesh.position.set(tc.x, 0, tc.z);
 
-        // ---- Fair Swept-Z Collision & Near-Miss Check ----
+        // Fair Swept-Z Collision & Near-Miss Check
         if (allowCollision) {
           const zMin = Math.min(tc.prevZ, tc.z);
           const zMax = Math.max(tc.prevZ, tc.z);
@@ -1174,58 +1773,65 @@
           const zOverlaps = (zMax >= -hitHalfZ) && (zMin <= hitHalfZ);
           if (zOverlaps && dx < hitHalfX) {
             if (car.invulnTimer <= 0 && !events.collision) {
-              const pushDir = car.x < tc.x ? -1 : 1;
-              events.collision = {
-                tc,
-                pushDir,
-                isHeadOn: tc.oncoming,
-                relSpeed: Math.abs(car.speed - tc.speed)
-              };
-              // Gently push traffic car out of overlap without jarring forward teleport
+              const col = this._collisionBuf;
+              col.tc = tc;
+              col.pushDir = car.x < tc.x ? -1 : 1;
+              col.isHeadOn = tc.oncoming;
+              col.relSpeed = Math.abs(car.speed - tc.speed);
+              events.collision = col;
+
               tc.z += tc.z < 0 ? -4.5 : 4.5;
+              tc.mesh.position.z = tc.z;
               tc.nearMissed = true;
             }
           } else if (!tc.nearMissed && car.speed >= CFG.NEAR_MISS_MIN_SPEED) {
-            // Swept pass check: traffic car crossed player's center Z cleanly
             const passedPlayer = (tc.prevZ < 0 && tc.z >= 0) || (tc.prevZ > 0 && tc.z <= 0);
             if (passedPlayer) {
               const edgeGap = dx - (pHalfW + tc.type.halfW);
               if (edgeGap >= -CFG.HITBOX_FORGIVE_X && edgeGap <= CFG.NEAR_MISS_MAX_GAP) {
                 tc.nearMissed = true;
-                events.nearMisses.push({
-                  tc,
-                  gapX: Math.max(0, edgeGap),
-                  isUltra: edgeGap <= CFG.ULTRA_MISS_MAX_GAP,
-                  isOncoming: tc.oncoming,
-                  isTruck: tc.type.id === 'truck',
-                  side: tc.x < car.x ? -1 : 1,
-                  label: tc.type.label
-                });
+                if (nmCount < this._nearMissPool.length) {
+                  const nm = this._nearMissPool[nmCount++];
+                  nm.tc = tc;
+                  nm.gapX = Math.max(0, edgeGap);
+                  nm.isUltra = edgeGap <= CFG.ULTRA_MISS_MAX_GAP;
+                  nm.isOncoming = tc.oncoming;
+                  nm.isTruck = tc.type.id === 'truck';
+                  nm.side = tc.x < car.x ? -1 : 1;
+                  nm.label = tc.type.label;
+                  events.nearMisses.push(nm);
+                }
               }
             }
           }
         }
 
-        // Recycle vehicles out of view
-        if (tc.z > 36) {
-          this._spawnVehicle(tc, difficultyLevel, null);
-        } else if (tc.z < -350) {
-          this._spawnVehicle(tc, difficultyLevel, -260 - Math.random() * 50);
+        // Prompt Despawn back to passive Object Pool (zero GC, zero dispose!)
+        const despawnBehindZ = tc.oncoming ? 28 : 44;
+        if (tc.z > despawnBehindZ || tc.z < -475) {
+          this._releaseToPool(tc);
         }
       }
 
       return events;
     }
 
-    // Selektör (High-Beam Flash) AI reaction: yields to the right lane if clear, else hazards/honk
-    reactToHighBeam(playerX) {
+    // ==================== 8. SELEKTÖR (HIGH-BEAM FLASH) AI REACTION (3-TIER LED/ZENON SCALING) ====================
+    reactToHighBeam(playerX, ledLevel = 0) {
+      const res = this._highBeamResBuf;
+      const lvl = Math.max(0, Math.min(3, Math.floor(Number(ledLevel) || 0)));
+      const ledTiers = CFG.PERF_UPGRADES && CFG.PERF_UPGRADES.led && CFG.PERF_UPGRADES.led.tiers;
+      const tier = (ledTiers && ledTiers[lvl]) || { range: 68, yieldDelay: 0.36 };
+      const maxRange = tier.range || 68;
+      const yieldDelay = tier.yieldDelay || 0.36;
+
       let targetAhead = null;
-      let bestDist = 64;
+      let bestDist = maxRange;
 
       for (let i = 0; i < this.pool.length; i++) {
         const tc = this.pool[i];
         if (!tc.active || tc.oncoming) continue;
-        if (tc.z < -3.5 && tc.z > -64 && Math.abs(tc.x - playerX) < 2.25) {
+        if (tc.z < -3.5 && tc.z > -maxRange && Math.abs(tc.x - playerX) < 2.35) {
           const dist = Math.abs(tc.z);
           if (dist < bestDist) {
             bestDist = dist;
@@ -1235,40 +1841,75 @@
       }
 
       if (!targetAhead) {
-        // Check if player flashed an oncoming vehicle directly ahead
         for (let i = 0; i < this.pool.length; i++) {
           const tc = this.pool[i];
           if (!tc.active || !tc.oncoming) continue;
-          if (tc.z < -5 && tc.z > -58 && Math.abs(tc.x - playerX) < 2.4) {
+          if (tc.z < -5 && tc.z > -Math.min(96, maxRange) && Math.abs(tc.x - playerX) < 2.4) {
             tc.hazardTimer = 0.7;
-            return { reaction: 'oncoming_honk', tc };
+            res.reaction = 'oncoming_honk';
+            res.tc = tc;
+            return res;
           }
         }
-        return { reaction: 'none', tc: null };
+        res.reaction = 'none';
+        res.tc = null;
+        return res;
       }
 
-      // Already yielding
       if (targetAhead.lcState !== 'none') {
-        return { reaction: 'already_yielding', tc: targetAhead };
+        res.reaction = 'already_yielding';
+        res.tc = targetAhead;
+        return res;
       }
 
-      // Prefer yielding to the right lane (lane 3) when in fast lane (lane 2)
+      // Prefer yielding to the right lane (Lane 3) when in fast left lane (Lane 2)
       const preferredLane = targetAhead.laneIdx === 2 ? 3 : 2;
-      if (this._canShiftToLane(targetAhead, preferredLane, playerX)) {
+      if (this._canShiftToLane(targetAhead, preferredLane, playerX, 140, true)) {
         targetAhead.lcState = 'signaling';
         targetAhead.targetLaneIdx = preferredLane;
         targetAhead.lcDir = preferredLane > targetAhead.laneIdx ? 1 : -1;
-        targetAhead.lcTimer = 0.36; // Quick polite yield reaction!
+        targetAhead.lcTimer = yieldDelay; // Faster reaction with upgraded LED/Zenon!
+        targetAhead.lcForcedByPlayer = true;
+        targetAhead.lcLedLevel = lvl;
         targetAhead.lcCooldown = 6.0;
-        return {
-          reaction: preferredLane === 3 ? 'yield_right' : 'yield_left',
-          tc: targetAhead
-        };
+        res.reaction = preferredLane === 3 ? 'yield_right' : 'yield_left';
+        res.tc = targetAhead;
+        return res;
       }
 
-      // Road beside them is occupied -> flash hazard/brake lights and honk politely
+      // Adjacent lane is occupied -> flash hazard/brake lights and honk politely
       targetAhead.hazardTimer = 1.25;
-      return { reaction: 'blocked_honk', tc: targetAhead };
+      res.reaction = 'blocked_honk';
+      res.tc = targetAhead;
+      return res;
+    }
+
+    // Read-only diagnostics for verifying Object Pool, Corridor Fairness & Anti-Clipping
+    getDirectorStats() {
+      let activeCount = 0;
+      let activeForward = 0;
+      let activeOncoming = 0;
+      for (let i = 0; i < this.pool.length; i++) {
+        if (this.pool[i].active) {
+          activeCount++;
+          if (this.pool[i].oncoming) activeOncoming++;
+          else activeForward++;
+        }
+      }
+      return {
+        poolSize: this.POOL_SIZE,
+        createdMeshesCount: this.createdMeshesCount,
+        activeCount,
+        activeForward,
+        activeOncoming,
+        lastPattern: this.director.lastPatternName,
+        totalSpawns: this.director.totalSpawns,
+        wallPrevented: this.director.wallPrevented,
+        movingWallPrevented: this.director.movingWallPrevented,
+        clipCorrections: this.director.clipCorrections,
+        highBeamScenarios: this.director.highBeamScenarios,
+        fogSpawnZ: Math.round(this._getFogSpawnZ())
+      };
     }
   }
 
