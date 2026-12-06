@@ -55,7 +55,7 @@
     PICKUP_BOOST_SEC: 3.5,
     PICKUP_SLOW_SEC: 3.0,
     PICKUP_SLOW_CAP_KMH: 70,   // speed is held under this while slowed
-    PERK_INTERVAL_SCORE: 25000, // every N points of a run: pick 1 of 3 run-only perks
+    PERK_INTERVAL_SCORE: 100000, // every N points of a run: pick 1 of 3 run-only perks
     INVULN_DURATION: 1.65,
     HITSTOP_DURATION: 0.045,
     NEAR_MISS_MIN_SPEED: 75,

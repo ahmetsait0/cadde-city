@@ -41,7 +41,7 @@
       this._buildDom();
     }
 
-    interval() { return Math.max(1, Number(this.cfg.PERK_INTERVAL_SCORE) || 25000); }
+    interval() { return Math.max(1, Number(this.cfg.PERK_INTERVAL_SCORE) || 100000); }
 
     reset() {
       this.levels = {};

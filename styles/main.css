@@ -3011,7 +3011,7 @@ body.is-mobile-device .vibe-mult-pill {
   line-height: 1.35;
 }
 
-/* ==================== RUN PERKS (every 25 km: pick 1 of 3) ==================== */
+/* ==================== RUN PERKS (every 100.000 points: pick 1 of 3) ==================== */
 #hud-perks {
   position: fixed;
   top: 66px;

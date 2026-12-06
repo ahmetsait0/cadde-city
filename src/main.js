@@ -2619,7 +2619,7 @@
         }
       }
 
-      // Perk pick once the score passes the next 25.000-point mark (opens the panel and freezes the game)
+      // Perk pick once the score passes the next 100.000-point mark (opens the panel and freezes the game)
       if (gameState === 'playing') perks.check(run.score, { mode: run.mode, hp: run.hp, maxHp: CFG.MAX_HP });
 
       // Steering wheel & Horn slam
