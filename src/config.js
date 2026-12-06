@@ -89,8 +89,8 @@
         halfL: 2.18,
         speedMin: 50,
         speedMax: 84,
-        oncomingMin: 46,
-        oncomingMax: 72,
+        oncomingMin: 38,
+        oncomingMax: 56,
         canLaneChange: true,
         colors: [0x1d4ed8, 0xe2e8f0, 0x334155, 0xdc2626, 0x059669, 0x64748b, 0x4338ca]
       },
@@ -102,8 +102,8 @@
         halfL: 2.18,
         speedMin: 60,
         speedMax: 92,
-        oncomingMin: 52,
-        oncomingMax: 78,
+        oncomingMin: 40,
+        oncomingMax: 58,
         canLaneChange: true,
         colors: [0xfacc15]
       },
@@ -115,8 +115,8 @@
         halfL: 2.12,
         speedMin: 82,
         speedMax: 118,
-        oncomingMin: 68,
-        oncomingMax: 96,
+        oncomingMin: 44,
+        oncomingMax: 64,
         canLaneChange: true,
         colors: [0xef4444, 0x06b6d4, 0xf97316, 0xa855f7, 0x10b981, 0xf8fafc]
       },
@@ -128,8 +128,8 @@
         halfL: 2.82,
         speedMin: 44,
         speedMax: 68,
-        oncomingMin: 40,
-        oncomingMax: 60,
+        oncomingMin: 34,
+        oncomingMax: 48,
         canLaneChange: true,
         colors: [0xf1f5f9, 0xe0f2fe, 0xf8fafc]
       },
@@ -141,8 +141,8 @@
         halfL: 2.24,
         speedMin: 52,
         speedMax: 80,
-        oncomingMin: 46,
-        oncomingMax: 70,
+        oncomingMin: 36,
+        oncomingMax: 52,
         canLaneChange: true,
         colors: [0xf8fafc, 0x94a3b8, 0x475569, 0xdc2626, 0x1e3a8a]
       },
@@ -154,8 +154,8 @@
         halfL: 2.12,
         speedMin: 56,
         speedMax: 88,
-        oncomingMin: 48,
-        oncomingMax: 74,
+        oncomingMin: 38,
+        oncomingMax: 54,
         canLaneChange: true,
         colors: [0xf8fafc, 0x7f1d1d, 0x1e3a8a, 0xd6d3d1, 0x15803d]
       },
@@ -167,8 +167,8 @@
         halfL: 4.15,
         speedMin: 34,
         speedMax: 52,
-        oncomingMin: 34,
-        oncomingMax: 50,
+        oncomingMin: 30,
+        oncomingMax: 44,
         canLaneChange: false,
         colors: [0xdc2626, 0x2563eb, 0x0f766e, 0xd97706, 0x475569]
       }
@@ -292,10 +292,10 @@
         icon: '💡',
         title: 'Şimşek LED / Zenon',
         tiers: [
-          { level: 0, name: 'Halojen Standart',       range: 68,  yieldDelay: 0.36, glowMult: 1.00, colorHex: 0xffe49e, cost: 0,    preview: '68m / 0.36s' },
-          { level: 1, name: 'Beyaz LED Şimşek',       range: 84,  yieldDelay: 0.28, glowMult: 1.25, colorHex: 0xf0f9ff, cost: 450,  preview: '84m / 0.28s' },
-          { level: 2, name: '6000K Zenon Kiti',       range: 102, yieldDelay: 0.20, glowMult: 1.50, colorHex: 0xe0f2fe, cost: 1250, preview: '102m / 0.20s' },
-          { level: 3, name: 'Şimşek Bi-LED Pro',      range: 122, yieldDelay: 0.14, glowMult: 1.85, colorHex: 0xcffafe, cost: 2800, preview: '122m / 0.14s' }
+          { level: 0, name: 'Halojen Standart',       range: 58, yieldDelay: 0.58, latRate: 2.55, persuadeChance: 0.00, glowMult: 1.00, colorHex: 0xffe49e, cost: 0,    preview: '58m / 0.58s' },
+          { level: 1, name: 'Beyaz LED Şimşek',       range: 68, yieldDelay: 0.50, latRate: 2.75, persuadeChance: 0.15, glowMult: 1.25, colorHex: 0xf0f9ff, cost: 450,  preview: '68m / 0.50s • +%15 İkna' },
+          { level: 2, name: '6000K Zenon Kiti',       range: 78, yieldDelay: 0.42, latRate: 2.95, persuadeChance: 0.28, glowMult: 1.50, colorHex: 0xe0f2fe, cost: 1250, preview: '78m / 0.42s • +%28 İkna' },
+          { level: 3, name: 'Şimşek Bi-LED Pro',      range: 88, yieldDelay: 0.35, latRate: 3.15, persuadeChance: 0.40, glowMult: 1.85, colorHex: 0xcffafe, cost: 2800, preview: '88m / 0.35s • +%40 İkna' }
         ]
       },
       handling: {

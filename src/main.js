@@ -136,7 +136,7 @@
     scene.background = new THREE.Color(0x8ec5e8);
     scene.fog = new THREE.FogExp2(0xd8e6f0, 0.0044);
 
-    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.05, 540);
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.05, 640);
     camera.rotation.order = 'YXZ';
 
     // Procedural Day & Night PMREM environment reflections (warm horizon + crisp sky top -> natural automotive speculars!)
@@ -978,7 +978,7 @@
       if (car.highBeamCooldown > 0) return;
 
       car.highBeamTimer = 0.44;
-      car.highBeamCooldown = 0.36;
+      car.highBeamCooldown = 0.85;
       audio.playHighBeamClick();
       ui.setHighBeamFlashing(true);
       scheduleSafe(() => ui.setHighBeamFlashing(false), 430);
@@ -1000,8 +1000,11 @@
           scheduleSafe(() => { if (gameState === 'playing') speakGf(CFG.GF_HIGHBEAM_REACT, 2200, false); }, 420);
         }
       } else if (res.reaction === 'blocked_honk') {
-        scheduleSafe(() => { if (gameState === 'playing') audio.playHorn(330, 415, 0.24, 0.16); }, 180);
-        ui.showToast('📯 Yan şerit dolu — araç dörtlüyle tepki verdi!', 1600);
+        scheduleSafe(() => { if (gameState === 'playing') audio.playHorn(330, 415, 0.22, 0.14); }, 180);
+        ui.showToast('🚫 Sağ şerit dolu — öndeki araç geçemiyor!', 1600);
+      } else if (res.reaction === 'stubborn_ignore') {
+        scheduleSafe(() => { if (gameState === 'playing') audio.playHorn(295, 370, 0.18, 0.12); }, 180);
+        ui.showToast('😤 İnatçı sürücü yol vermiyor — makas veya ters şerit!', 1650);
       } else if (res.reaction === 'oncoming_honk') {
         scheduleSafe(() => { if (gameState === 'playing') audio.playHorn(370, 465, 0.28, 0.17); }, 160);
       }
@@ -2364,12 +2367,13 @@
           }
           if (wrongWayState.dist >= 500) checkUnlockBadge('ters_serit_delisi');
         } else if (wrongWayState.active) {
-          if (wrongWayState.dist >= 120) {
-            const wwBonus = Math.round(wrongWayState.dist * 1.4);
-            const wwCash = Math.round(wrongWayState.dist * 0.14);
+          if (wrongWayState.dist >= 70) {
+            const wwBonus = Math.round(wrongWayState.dist * 1.45);
+            const wwCash = Math.max(10, Math.round(wrongWayState.dist * 0.14));
+            const label = wrongWayState.dist >= 140 ? 'TERS ŞERİT BONUSU' : 'TERS ŞERİT SOLLAMA';
             run.score += wwBonus;
             store.addCash(wwCash);
-            fx.spawnNearMissPopup(`+${wwBonus}`, `⚡ TERS ŞERİT BONUSU (${Math.floor(wrongWayState.dist)}m) • +${wwCash} ₺`, -1, true);
+            fx.spawnNearMissPopup(`+${wwBonus}`, `⚡ ${label} (${Math.floor(wrongWayState.dist)}m) • +${wwCash} ₺`, -1, true);
           }
           wrongWayState.active = false;
           wrongWayState.dist = 0;
