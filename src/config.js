@@ -177,7 +177,7 @@
       }
     ],
 
-    // Selectable Player Vehicles (Unlockable with Cadde ₺ Cash or High Score)
+    // Player Vehicle (Fiat Egea 1.6)
     PLAYER_CARS: [
       {
         id: 'egea',
@@ -196,60 +196,6 @@
         engineCutoff: 1.00,
         desc: 'Dengeli ve akıcı Aksaray klasiği',
         stats: { speed: 78, accel: 76, handling: 82 }
-      },
-      {
-        id: 'sahin',
-        name: 'Tofaş Şahin 1.6S',
-        badge: 'ŞAHİN',
-        clusterName: 'TOFAŞ ŞAHİN',
-        clusterSub: '1.6 S KARB.',
-        cost: 1500,
-        unlockScore: 6000,
-        speedMult: 0.97,
-        accelMult: 1.10,
-        nitroMult: 1.12,
-        steerMult: 1.12,
-        enginePitch: 0.85,
-        engineGrit: 0.34,
-        engineCutoff: 0.92,
-        desc: 'Kıvrak direksiyon, tok karbüratör sesi',
-        stats: { speed: 74, accel: 85, handling: 92 }
-      },
-      {
-        id: 'civic',
-        name: 'Honda Civic RS',
-        badge: 'CIVIC',
-        clusterName: 'HONDA CIVIC',
-        clusterSub: 'VTEC TURBO',
-        cost: 3500,
-        unlockScore: 16000,
-        speedMult: 1.09,
-        accelMult: 1.18,
-        nitroMult: 1.16,
-        steerMult: 1.08,
-        enginePitch: 1.24,
-        engineGrit: 0.24,
-        engineCutoff: 1.18,
-        desc: 'Yüksek devir VTEC sesi & agresif hızlanma',
-        stats: { speed: 90, accel: 94, handling: 88 }
-      },
-      {
-        id: 'passat',
-        name: 'VW Passat 2.0 TSI',
-        badge: 'PASSAT',
-        clusterName: 'VW PASSAT',
-        clusterSub: '2.0 TSI R-LINE',
-        cost: 6000,
-        unlockScore: 30000,
-        speedMult: 1.16,
-        accelMult: 1.14,
-        nitroMult: 1.22,
-        steerMult: 1.02,
-        enginePitch: 0.78,
-        engineGrit: 0.22,
-        engineCutoff: 0.96,
-        desc: 'Otoban kralı, derin motor & en yüksek son hız',
-        stats: { speed: 98, accel: 90, handling: 84 }
       }
     ],
 
@@ -287,6 +233,19 @@
     ],
 
     POPBANG_COST: 1200,
+    XENON_COST: 950,
+
+    // Underglow Neon LED Strips under the car
+    UNDERGLOW_COLORS: [
+      { id: 'none',   name: 'Kapalı',        hex: 0x000000, css: '#1e293b', cost: 0 },
+      { id: 'cyan',   name: 'Buz Mavisi',    hex: 0x38bdf8, css: '#38bdf8', cost: 550 },
+      { id: 'red',    name: 'Ateş Kırmızısı',hex: 0xef4444, css: '#ef4444', cost: 600 },
+      { id: 'purple', name: 'Mor Neon',      hex: 0xa855f7, css: '#a855f7', cost: 650 },
+      { id: 'green',  name: 'Neon Yeşil',    hex: 0x22c55e, css: '#22c55e', cost: 650 },
+      { id: 'gold',   name: 'Kehribar Sarı', hex: 0xfacc15, css: '#facc15', cost: 700 },
+      { id: 'white',  name: 'Kristal Beyaz', hex: 0xf8fafc, css: '#f8fafc', cost: 750 },
+      { id: 'rgb',    name: 'Gökkuşağı RGB', hex: 0x38bdf8, css: 'linear-gradient(90deg,#ef4444,#eab308,#22c55e,#38bdf8,#a855f7)', cost: 1150, animated: true }
+    ],
 
     // 3-Tier Performance Upgrades (Stock 0 -> Tier 1 -> Tier 2 -> Tier 3)
     PERF_UPGRADES: {

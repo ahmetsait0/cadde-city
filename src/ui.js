@@ -55,6 +55,10 @@
       this.nicknameInput = document.getElementById('nickname-input');
       this.nicknameCount = document.getElementById('nickname-count');
       this.nicknameHint = document.getElementById('nickname-hint');
+      this.startPlateMid = document.getElementById('start-plate-mid');
+      this.startPlateEnd = document.getElementById('start-plate-end');
+      this.startPlateRand = document.getElementById('start-plate-rand');
+      this.startPlatePreviewTxt = document.getElementById('start-plate-preview-txt');
       this.startHighScore = document.getElementById('start-high-score');
       this.startCash = document.getElementById('start-cash');
       this.startBadgesCount = document.getElementById('start-badges-count');
@@ -67,14 +71,18 @@
       this.garageModal = document.getElementById('garage-modal');
       this.garageCash = document.getElementById('garage-cash');
       this.garageBadgesCount = document.getElementById('garage-badges-count');
-      this.garageCarsGrid = document.getElementById('garage-cars-grid');
       this.perfUpgradesGrid = document.getElementById('perf-upgrades-grid');
       this.perfCarSummary = document.getElementById('perf-car-summary');
+      this.modUnderglowList = document.getElementById('mod-underglow-list');
+      this.modXenonBtn = document.getElementById('mod-xenon-btn');
       this.modPaintList = document.getElementById('mod-paint-list');
       this.modLedList = document.getElementById('mod-led-list');
       this.modTesbihList = document.getElementById('mod-tesbih-list');
       this.modRimList = document.getElementById('mod-rim-list');
-      this.garagePlateInput = document.getElementById('garage-plate-input');
+      this.garagePlateMid = document.getElementById('garage-plate-mid');
+      this.garagePlateEnd = document.getElementById('garage-plate-end');
+      this.garagePlateRand = document.getElementById('garage-plate-rand');
+      this.garagePlatePreviewTxt = document.getElementById('garage-plate-preview-txt');
       this.garagePlateSave = document.getElementById('garage-plate-save');
       this.modPopBangBtn = document.getElementById('mod-popbang-btn');
       this.garageBadgesGrid = document.getElementById('garage-badges-grid');
@@ -329,18 +337,85 @@
       document.querySelectorAll('[data-garage-tab]').forEach(btn => {
         btn.addEventListener('click', () => this.switchGarageTab(btn.dataset.garageTab));
       });
-      if (this.garagePlateSave && this.garagePlateInput) {
-        const commitPlate = () => {
-          if (cb.onSavePlate) cb.onSavePlate(this.garagePlateInput.value);
+      // Segmented 68 XXX XXX License Plate Editors (Start Screen + Garage synced)
+      const bindPlatePair = (midEl, endEl, randEl, isStart) => {
+        if (!midEl || !endEl) return;
+        const readClean = () => {
+          const mid = CC.LeaderboardClient.sanitizePlatePart(midEl.value, 3);
+          const end = CC.LeaderboardClient.sanitizePlatePart(endEl.value, 3);
+          if (midEl.value !== mid) midEl.value = mid;
+          if (endEl.value !== end) endEl.value = end;
+          return { mid, end, full: CC.LeaderboardClient.formatPlate(mid, end) };
         };
-        this.garagePlateSave.addEventListener('click', commitPlate);
-        this.garagePlateInput.addEventListener('keydown', e => {
-          if (e.key === 'Enter') { e.preventDefault(); commitPlate(); }
+        const onLive = (autoFocusEnd) => {
+          const { mid, end, full } = readClean();
+          this.syncPlateInputs(full, isStart ? 'start' : 'garage', mid, end);
+          if (autoFocusEnd && mid.length === 3 && document.activeElement === midEl) {
+            try { endEl.focus(); } catch (e) {}
+          }
+          if (cb.onPlateLiveChange) cb.onPlateLiveChange(full, mid, end);
+        };
+        const onCommit = () => {
+          const { mid, end, full } = readClean();
+          if (isStart) {
+            if (cb.onPlateCommit) cb.onPlateCommit(full, mid, end, false);
+          } else {
+            if (cb.onSavePlate) cb.onSavePlate(full, mid, end);
+          }
+        };
+        midEl.addEventListener('input', () => onLive(true));
+        endEl.addEventListener('input', () => onLive(false));
+        endEl.addEventListener('keydown', e => {
+          if (e.key === 'Backspace' && endEl.value.length === 0) {
+            try { midEl.focus(); } catch (err) {}
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            onCommit();
+          }
+        });
+        midEl.addEventListener('keydown', e => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            if (endEl.value.length === 0) { try { endEl.focus(); } catch (err) {} }
+            else onCommit();
+          }
+        });
+        if (isStart) {
+          midEl.addEventListener('blur', () => onCommit());
+          endEl.addEventListener('blur', () => onCommit());
+        }
+        if (randEl) {
+          randEl.addEventListener('click', e => {
+            const cur = this.getPlateValue();
+            const rnd = CC.LeaderboardClient.randomPlate(cur);
+            this.syncPlateInputs(rnd);
+            if (cb.onPlateLiveChange) cb.onPlateLiveChange(rnd);
+            if (isStart && cb.onPlateCommit) cb.onPlateCommit(rnd, '', '', true);
+            else if (!isStart && cb.onSavePlate) cb.onSavePlate(rnd);
+            e.currentTarget.blur();
+          });
+        }
+      };
+
+      bindPlatePair(this.startPlateMid, this.startPlateEnd, this.startPlateRand, true);
+      bindPlatePair(this.garagePlateMid, this.garagePlateEnd, this.garagePlateRand, false);
+
+      if (this.garagePlateSave && this.garagePlateMid && this.garagePlateEnd) {
+        this.garagePlateSave.addEventListener('click', () => {
+          const mid = CC.LeaderboardClient.sanitizePlatePart(this.garagePlateMid.value, 3);
+          const end = CC.LeaderboardClient.sanitizePlatePart(this.garagePlateEnd.value, 3);
+          const full = CC.LeaderboardClient.formatPlate(mid, end);
+          if (cb.onSavePlate) cb.onSavePlate(full, mid, end);
         });
       }
       if (this.modPopBangBtn) {
         this.modPopBangBtn.addEventListener('click', () => {
           if (cb.onTogglePopBang) cb.onTogglePopBang();
+        });
+      }
+      if (this.modXenonBtn) {
+        this.modXenonBtn.addEventListener('click', () => {
+          if (cb.onToggleXenon) cb.onToggleXenon();
         });
       }
 
@@ -565,6 +640,41 @@
       this.syncModeButtons(store.get('gameMode'));
       this.syncStartCamButtons(store.get('camViewMode'));
       this.syncNickname(store.get('nickname') || '', true);
+      this.syncPlateInputs(store.get('plateText') || '');
+    }
+
+    syncPlateInputs(fullPlate, skipSource = '', rawMid = null, rawEnd = null) {
+      const clean = CC.LeaderboardClient.sanitizePlate(fullPlate || '');
+      const parsed = clean ? CC.LeaderboardClient.parsePlateParts(clean) : {
+        mid: rawMid !== null ? CC.LeaderboardClient.sanitizePlatePart(rawMid, 3) : '',
+        end: rawEnd !== null ? CC.LeaderboardClient.sanitizePlatePart(rawEnd, 3) : ''
+      };
+      if (skipSource !== 'start') {
+        if (this.startPlateMid) this.startPlateMid.value = parsed.mid;
+        if (this.startPlateEnd) this.startPlateEnd.value = parsed.end;
+      }
+      if (skipSource !== 'garage') {
+        if (this.garagePlateMid) this.garagePlateMid.value = parsed.mid;
+        if (this.garagePlateEnd) this.garagePlateEnd.value = parsed.end;
+      }
+      const badgeText = clean || ((parsed.mid || parsed.end) ? `68 ${parsed.mid || '---'} ${parsed.end || '---'}` : 'Plaka Yok');
+      const isEmpty = !clean;
+      [this.startPlatePreviewTxt, this.garagePlatePreviewTxt].forEach(el => {
+        if (!el) return;
+        el.textContent = badgeText;
+        el.classList.toggle('empty', isEmpty);
+      });
+      return clean;
+    }
+
+    getPlateValue() {
+      if (this.startPlateMid && this.startPlateEnd) {
+        return CC.LeaderboardClient.formatPlate(this.startPlateMid.value, this.startPlateEnd.value);
+      }
+      if (this.garagePlateMid && this.garagePlateEnd) {
+        return CC.LeaderboardClient.formatPlate(this.garagePlateMid.value, this.garagePlateEnd.value);
+      }
+      return '';
     }
 
     getNicknameInputValue() {
@@ -713,6 +823,22 @@
         nickTxt.className = 'lb-nick-text';
         nickTxt.textContent = entry.nickname;
         nickWrap.appendChild(nickTxt);
+
+        const cleanPlate = CC.LeaderboardClient.sanitizePlate(entry.plate || '');
+        if (cleanPlate) {
+          const plateBadge = document.createElement('span');
+          plateBadge.className = 'lb-plate';
+          plateBadge.setAttribute('aria-label', `Plaka ${cleanPlate}`);
+          const trBar = document.createElement('span');
+          trBar.className = 'lb-plate-tr';
+          trBar.textContent = 'TR';
+          const pTxt = document.createElement('span');
+          pTxt.className = 'lb-plate-txt';
+          pTxt.textContent = cleanPlate;
+          plateBadge.appendChild(trBar);
+          plateBadge.appendChild(pTxt);
+          nickWrap.appendChild(plateBadge);
+        }
 
         if (isSelf) {
           const selfTag = document.createElement('span');
@@ -883,11 +1009,12 @@
     }
 
     switchGarageTab(tab) {
-      this._garageActiveTab = tab;
-      document.querySelectorAll('[data-garage-tab]').forEach(b => b.classList.toggle('active', b.dataset.garageTab === tab));
-      ['cars', 'mods', 'badges'].forEach(id => {
+      const safeTab = tab === 'badges' ? 'badges' : 'mods';
+      this._garageActiveTab = safeTab;
+      document.querySelectorAll('[data-garage-tab]').forEach(b => b.classList.toggle('active', b.dataset.garageTab === safeTab));
+      ['mods', 'badges'].forEach(id => {
         const pane = document.getElementById(`garage-pane-${id}`);
-        if (pane) pane.classList.toggle('hidden', id !== tab);
+        if (pane) pane.classList.toggle('hidden', id !== safeTab);
       });
     }
 
@@ -896,14 +1023,11 @@
       this.syncEconomySummary(store);
       const cb = this.cb;
       const cash = Math.floor(store.get('cash') || 0);
-      const hiScore = Math.floor(store.get('highScore') || 0);
-      const ownedCars = store.get('ownedCars') || ['egea'];
-      const curCar = store.get('carModel') || 'egea';
-      const activeCar = (CFG.PLAYER_CARS || []).find(c => c.id === curCar) || (CFG.PLAYER_CARS && CFG.PLAYER_CARS[0]);
+      const activeCar = (CFG.PLAYER_CARS && CFG.PLAYER_CARS[0]) || { id: 'egea', name: 'Fiat Egea 1.6', speedMult: 1, accelMult: 1 };
 
       // 0. 3-Tier Performance Upgrades (Hızlanma & Son Hız)
       if (this.perfCarSummary && activeCar) {
-        this.perfCarSummary.textContent = `${activeCar.name} • Aktif Araç`;
+        this.perfCarSummary.textContent = activeCar.name;
       }
       if (this.perfUpgradesGrid && CFG.PERF_UPGRADES) {
         this.perfUpgradesGrid.textContent = '';
@@ -986,67 +1110,7 @@
         });
       }
 
-      // 1. Cars Grid
-      if (this.garageCarsGrid) {
-        this.garageCarsGrid.textContent = '';
-        (CFG.PLAYER_CARS || []).forEach(c => {
-          const unlockedByScore = c.unlockScore > 0 && hiScore >= c.unlockScore;
-          const isOwned = ownedCars.includes(c.id) || unlockedByScore;
-          const isEquipped = curCar === c.id;
-
-          const card = document.createElement('div');
-          card.className = 'car-card' + (isEquipped ? ' selected' : '');
-
-          const head = document.createElement('div');
-          head.className = 'car-card-head';
-          const name = document.createElement('div');
-          name.className = 'car-card-name';
-          name.textContent = c.name;
-          const tag = document.createElement('span');
-          tag.className = 'car-card-tag';
-          tag.textContent = c.clusterSub;
-          head.appendChild(name); head.appendChild(tag);
-
-          const desc = document.createElement('div');
-          desc.className = 'car-card-desc';
-          desc.textContent = c.desc;
-
-          const stats = document.createElement('div');
-          stats.className = 'car-stats';
-          [['Hız', c.stats.speed], ['İvme', c.stats.accel], ['Yol Tut.', c.stats.handling]].forEach(([lbl, val]) => {
-            const row = document.createElement('div');
-            row.className = 'car-stat-row';
-            const l = document.createElement('span'); l.textContent = lbl;
-            const trk = document.createElement('div'); trk.className = 'car-stat-track';
-            const fill = document.createElement('div'); fill.className = 'car-stat-fill';
-            fill.style.width = `${Math.min(100, val)}%`;
-            trk.appendChild(fill); row.appendChild(l); row.appendChild(trk);
-            stats.appendChild(row);
-          });
-
-          const btn = document.createElement('button');
-          btn.className = 'car-card-btn ' + (isEquipped ? 'equipped' : (isOwned ? '' : 'buy'));
-          if (isEquipped) {
-            btn.textContent = '✓ Seçili Araç';
-          } else if (isOwned) {
-            btn.textContent = '🚗 Bu Aracı Seç';
-          } else {
-            btn.textContent = `🔓 Satın Al: ${c.cost.toLocaleString('tr-TR')} ₺ (veya ${c.unlockScore.toLocaleString('tr-TR')} Rekor)`;
-            if (cash < c.cost) btn.style.opacity = '0.68';
-          }
-          btn.addEventListener('click', () => {
-            if (cb.onSelectGarageItem) cb.onSelectGarageItem('car', c.id);
-          });
-
-          card.appendChild(head);
-          card.appendChild(desc);
-          card.appendChild(stats);
-          card.appendChild(btn);
-          this.garageCarsGrid.appendChild(card);
-        });
-      }
-
-      // Helper for swatch lists (Paint, LED, Tesbih)
+      // Helper for swatch lists (Underglow, Paint, LED, Tesbih)
       const renderSwatches = (container, items, ownedKey, activeKey, itemType) => {
         if (!container) return;
         container.textContent = '';
@@ -1076,9 +1140,22 @@
         });
       };
 
+      renderSwatches(this.modUnderglowList, CFG.UNDERGLOW_COLORS || [], 'ownedUnderglows', 'underglowColor', 'underglow');
       renderSwatches(this.modPaintList, CFG.PAINT_COLORS || [], 'ownedPaints', 'paintColor', 'paint');
       renderSwatches(this.modLedList, CFG.LED_COLORS || [], 'ownedLeds', 'ledColor', 'led');
       renderSwatches(this.modTesbihList, CFG.TESBIH_COLORS || [], 'ownedTesbihs', 'tesbihColor', 'tesbih');
+
+      // Xenon Headlight Upgrade button (Default: Halojen Sarı -> Upgradeable: Xenon Far)
+      if (this.modXenonBtn) {
+        const xOwned = !!store.get('xenonOwned');
+        const xEnabled = !!store.get('xenonEnabled');
+        this.modXenonBtn.classList.toggle('active', xOwned && xEnabled);
+        if (!xOwned) {
+          this.modXenonBtn.textContent = `🔒 Xenon Far Yükselt — ${(CFG.XENON_COST || 950).toLocaleString('tr-TR')} ₺`;
+        } else {
+          this.modXenonBtn.textContent = xEnabled ? '💎 Xenon Far: AÇIK (Halojen Sarıya Dön)' : '🟡 Halojen Sarı: AKTİF (Xenon Aç)';
+        }
+      }
 
       // Wheel rims
       if (this.modRimList) {
@@ -1097,10 +1174,8 @@
         });
       }
 
-      // Plate input
-      if (this.garagePlateInput) {
-        this.garagePlateInput.value = store.get('plateText') || '68 AKS 068';
-      }
+      // Plate inputs synced with saved plate
+      this.syncPlateInputs(store.get('plateText') || '');
 
       // Exhaust Pop-Bang button
       if (this.modPopBangBtn) {

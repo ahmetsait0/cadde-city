@@ -769,29 +769,35 @@
     }
 
     getLicensePlateTexture(plateText) {
-      if (this.plateCache.has(plateText)) return this.plateCache.get(plateText);
+      const text = String(plateText || '68 AKS 068').trim() || '68 AKS 068';
+      if (this.plateCache.has(text)) return this.plateCache.get(text);
       const c = document.createElement('canvas');
       c.width = 256; c.height = 64;
       const g = c.getContext('2d');
-      g.fillStyle = '#f8fafc';
+      // Crisp white metallic TR license plate surface
+      const bg = g.createLinearGradient(0, 0, 0, 64);
+      bg.addColorStop(0, '#ffffff');
+      bg.addColorStop(1, '#e8eef5');
+      g.fillStyle = bg;
       g.fillRect(0, 0, 256, 64);
       g.strokeStyle = '#0f172a';
       g.lineWidth = 4;
       g.strokeRect(2, 2, 252, 60);
-      // TR blue strip
+      // Authentic TR blue left strip
       g.fillStyle = '#1d4ed8';
-      g.fillRect(4, 4, 28, 56);
+      g.fillRect(4, 4, 30, 56);
       g.fillStyle = '#ffffff';
       g.font = '900 15px "Segoe UI", sans-serif';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText('TR', 18, 44);
-      // Plate characters
+      g.fillText('TR', 19, 44);
+      // Plate characters auto-fitted neatly to plate width
       g.fillStyle = '#0f172a';
-      g.font = '900 34px "Segoe UI", monospace';
-      g.fillText(plateText, 144, 34);
+      const fontSize = text.length > 9 ? 31 : 34;
+      g.font = `900 ${fontSize}px "Segoe UI", monospace`;
+      g.fillText(text, 145, 34, 210);
       const tex = this.crisp(new THREE.CanvasTexture(c));
-      this.plateCache.set(plateText, tex);
+      this.plateCache.set(text, tex);
       return tex;
     }
 
@@ -925,13 +931,142 @@
       c.width = 128; c.height = 128;
       const g = c.getContext('2d');
       const grd = g.createRadialGradient(64, 64, 4, 64, 64, 62);
-      grd.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
-      grd.addColorStop(0.35, 'rgba(251, 191, 36, 0.45)');
-      grd.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      grd.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+      grd.addColorStop(0.35, 'rgba(255, 255, 255, 0.48)');
+      grd.addColorStop(1, 'rgba(255, 255, 255, 0)');
       g.fillStyle = grd;
       g.fillRect(0, 0, 128, 128);
       this._lampHaloTex = new THREE.CanvasTexture(c);
       return this._lampHaloTex;
+    }
+
+    // Aesthetic dual-beam automotive headlight projection on the asphalt (tinted white so Halogen/Xenon color applies cleanly)
+    getHeadlightRoadTexture() {
+      if (this._headlightRoadTex) return this._headlightRoadTex;
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const g = c.getContext('2d');
+      g.clearRect(0, 0, 512, 512);
+      g.globalCompositeOperation = 'lighter';
+
+      // Dual primary low-beam throw fans (bottom = bumper y=512, top = far road y=0)
+      const drawBeam = (cx, cy, rx, ry, rot, alpha) => {
+        g.save();
+        g.translate(cx, cy);
+        g.rotate(rot);
+        g.scale(rx, ry);
+        const grd = g.createRadialGradient(0, 0, 0.04, 0, 0, 1);
+        grd.addColorStop(0, `rgba(255,255,255,${alpha})`);
+        grd.addColorStop(0.36, `rgba(255,255,255,${(alpha * 0.62).toFixed(3)})`);
+        grd.addColorStop(0.72, `rgba(255,255,255,${(alpha * 0.22).toFixed(3)})`);
+        grd.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = grd;
+        g.beginPath();
+        g.arc(0, 0, 1, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+      };
+
+      // Wide soft road-hugging spread
+      drawBeam(256, 325, 215, 235, 0, 0.34);
+      // Left & right focused headlamp corridors
+      drawBeam(196, 330, 118, 225, -0.10, 0.50);
+      drawBeam(316, 330, 118, 225,  0.10, 0.50);
+      // Crisp bright foreground hot-cores near the lamps
+      drawBeam(186, 442, 66, 92, -0.06, 0.62);
+      drawBeam(326, 442, 66, 92,  0.06, 0.62);
+      // Center lane merge pool
+      drawBeam(256, 412, 95, 115, 0, 0.32);
+
+      // Soft edge vignette mask so zero rectangle borders ever show on asphalt
+      g.globalCompositeOperation = 'destination-in';
+      const vMask = g.createLinearGradient(0, 0, 0, 512);
+      vMask.addColorStop(0.0, 'rgba(255,255,255,0)');
+      vMask.addColorStop(0.18, 'rgba(255,255,255,0.65)');
+      vMask.addColorStop(0.45, 'rgba(255,255,255,1)');
+      vMask.addColorStop(0.92, 'rgba(255,255,255,0.92)');
+      vMask.addColorStop(1.0, 'rgba(255,255,255,0)');
+      g.fillStyle = vMask;
+      g.fillRect(0, 0, 512, 512);
+
+      const hMask = g.createLinearGradient(0, 0, 512, 0);
+      hMask.addColorStop(0.0, 'rgba(255,255,255,0)');
+      hMask.addColorStop(0.14, 'rgba(255,255,255,1)');
+      hMask.addColorStop(0.86, 'rgba(255,255,255,1)');
+      hMask.addColorStop(1.0, 'rgba(255,255,255,0)');
+      g.fillStyle = hMask;
+      g.fillRect(0, 0, 512, 512);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      this._headlightRoadTex = tex;
+      return tex;
+    }
+
+    // Soft longitudinal fade texture for subtle volumetric headlight/selektör cones
+    getBeamFadeTexture() {
+      if (this._beamFadeTex) return this._beamFadeTex;
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 256;
+      const g = c.getContext('2d');
+      const grd = g.createLinearGradient(0, 0, 0, 256);
+      grd.addColorStop(0.0, 'rgba(255,255,255,0.85)');
+      grd.addColorStop(0.28, 'rgba(255,255,255,0.42)');
+      grd.addColorStop(0.68, 'rgba(255,255,255,0.12)');
+      grd.addColorStop(1.0, 'rgba(255,255,255,0)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 64, 256);
+      const tex = new THREE.CanvasTexture(c);
+      this._beamFadeTex = tex;
+      return tex;
+    }
+
+    // Soft neon underbody halo pool texture for Underglow LED (pure white so any color/RGB tints cleanly)
+    getUnderglowTexture() {
+      if (this._underglowTex) return this._underglowTex;
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const g = c.getContext('2d');
+      g.clearRect(0, 0, 256, 256);
+
+      // Soft outer neon spill around the car footprint
+      g.save();
+      g.translate(128, 128);
+      g.scale(1.0, 1.0);
+      const outer = g.createRadialGradient(0, 0, 22, 0, 0, 122);
+      outer.addColorStop(0.0, 'rgba(255,255,255,0.95)');
+      outer.addColorStop(0.42, 'rgba(255,255,255,0.72)');
+      outer.addColorStop(0.72, 'rgba(255,255,255,0.24)');
+      outer.addColorStop(1.0, 'rgba(255,255,255,0)');
+      g.fillStyle = outer;
+      g.beginPath();
+      g.arc(0, 0, 124, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+
+      // Brighter side-skirt & bumper glow strips
+      g.globalCompositeOperation = 'lighter';
+      const drawStrip = (x, y, rx, ry, a) => {
+        g.save();
+        g.translate(x, y);
+        g.scale(rx, ry);
+        const s = g.createRadialGradient(0, 0, 0.08, 0, 0, 1);
+        s.addColorStop(0, `rgba(255,255,255,${a})`);
+        s.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = s;
+        g.beginPath();
+        g.arc(0, 0, 1, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+      };
+      drawStrip(76, 128, 30, 86, 0.42);
+      drawStrip(180, 128, 30, 86, 0.42);
+      drawStrip(128, 56, 62, 24, 0.34);
+      drawStrip(128, 200, 62, 24, 0.34);
+
+      const tex = new THREE.CanvasTexture(c);
+      this._underglowTex = tex;
+      return tex;
     }
 
     getSmokePuffTexture() {

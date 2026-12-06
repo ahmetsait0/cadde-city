@@ -456,9 +456,9 @@
       const hiScore = Math.floor(store.get('highScore') || 0);
       let list = [], ownedKey = '', activeKey = '', label = '';
 
-      if (itemType === 'car') { list = CFG.PLAYER_CARS; ownedKey = 'ownedCars'; activeKey = 'carModel'; label = 'Araç'; }
-      else if (itemType === 'paint') { list = CFG.PAINT_COLORS; ownedKey = 'ownedPaints'; activeKey = 'paintColor'; label = 'Boya'; }
+      if (itemType === 'paint') { list = CFG.PAINT_COLORS; ownedKey = 'ownedPaints'; activeKey = 'paintColor'; label = 'Boya'; }
       else if (itemType === 'led') { list = CFG.LED_COLORS; ownedKey = 'ownedLeds'; activeKey = 'ledColor'; label = 'Ambiyans LED'; }
+      else if (itemType === 'underglow') { list = CFG.UNDERGLOW_COLORS; ownedKey = 'ownedUnderglows'; activeKey = 'underglowColor'; label = 'Araç Altı LED'; }
       else if (itemType === 'tesbih') { list = CFG.TESBIH_COLORS; ownedKey = 'ownedTesbihs'; activeKey = 'tesbihColor'; label = 'Tesbih'; }
       else if (itemType === 'rim') { list = CFG.RIM_STYLES; ownedKey = 'ownedRims'; activeKey = 'rimStyle'; label = 'Jant'; }
       else return;
@@ -490,18 +490,66 @@
       checkUnlockBadge('modifiyeci');
     }
 
-    function handleSavePlate(rawPlate) {
+    function getActivePlate() {
+      const uiPlate = ui.getPlateValue ? ui.getPlateValue() : '';
+      return CC.LeaderboardClient.sanitizePlate(uiPlate || store.get('plateText') || '');
+    }
+
+    function syncOnlinePlateIfPossible(cleanPlate) {
+      const activeNick = getActiveNickname();
+      if (!activeNick) return;
+      const scope = gameState === 'gameover' ? lbScopes.gameover : lbScopes.start;
+      leaderboard.updatePlate(activeNick, cleanPlate, 10, scope).then(res => {
+        if (gameState === 'gameover') {
+          ui.renderLeaderboard('gameover', res, activeNick, Math.floor(run.score));
+        } else if (gameState === 'menu') {
+          ui.renderLeaderboard('start', res, activeNick);
+        }
+      });
+    }
+
+    function handlePlateLiveChange(cleanPlate) {
+      if (cleanPlate) {
+        store.set('plateText', cleanPlate);
+        applyGarageToGame();
+      }
+    }
+
+    function handlePlateCommit(cleanPlate, mid = '', end = '', notify = false) {
+      if (!cleanPlate && !mid && !end) {
+        store.set('plateText', '');
+        applyGarageToGame();
+        syncOnlinePlateIfPossible('');
+        return;
+      }
+      if (!cleanPlate) return;
+      store.set('plateText', cleanPlate);
+      applyGarageToGame();
+      syncOnlinePlateIfPossible(cleanPlate);
+      if (notify) ui.showToast(`🪪 Plaka ayarlandı: ${cleanPlate}`, 1700);
+    }
+
+    function handleSavePlate(rawPlate, mid = '', end = '') {
       audio.init();
       audio.resume();
-      const clean = String(rawPlate || '').toUpperCase().replace(/[^A-Z0-9 ]/g, '').replace(/\s+/g, ' ').trim().slice(0, 11);
-      if (clean.length < 4) {
-        ui.showToast('🪪 Geçerli bir plaka yaz (örn: 68 AKS 068)', 2000);
+      const clean = CC.LeaderboardClient.sanitizePlate(rawPlate || '');
+      if (!clean && !mid && !end) {
+        store.set('plateText', '');
+        applyGarageToGame();
+        ui.renderGarage(store);
+        syncOnlinePlateIfPossible('');
+        ui.showToast('🪪 Özel plaka temizlendi', 1600);
+        return;
+      }
+      if (!clean) {
+        ui.showToast('🪪 Plakanın her iki bölümünü doldur (örn: 68 AKS 068)', 2100);
         return;
       }
       store.set('plateText', clean);
       applyGarageToGame();
       audio.playGarageClick();
       ui.renderGarage(store);
+      syncOnlinePlateIfPossible(clean);
       ui.showToast(`🪪 Özel plaka takıldı: ${clean}`, 1900);
       checkUnlockBadge('modifiyeci');
     }
@@ -526,6 +574,30 @@
         if (next) audio.playPopBang(2);
         else audio.playGarageClick();
         ui.showToast(next ? '🔥 Egzoz Pop-Bang: AÇIK' : '🔇 Egzoz Pop-Bang: KAPALI', 1600);
+      }
+      applyGarageToGame();
+      ui.renderGarage(store);
+    }
+
+    function handleToggleXenon() {
+      audio.init();
+      audio.resume();
+      if (!store.get('xenonOwned')) {
+        const cost = CFG.XENON_COST || 950;
+        if (!store.spendCash(cost)) {
+          ui.showToast(`💰 Yetersiz bakiye! Xenon Far için ${cost.toLocaleString('tr-TR')} ₺ gerek.`, 2200);
+          return;
+        }
+        store.set('xenonOwned', true);
+        store.set('xenonEnabled', true);
+        audio.playRewardChime(false);
+        ui.showToast('💎 6000K Xenon Far takıldı!', 2200);
+        checkUnlockBadge('modifiyeci');
+      } else {
+        const next = !store.get('xenonEnabled');
+        store.set('xenonEnabled', next);
+        audio.playHighBeamClick();
+        ui.showToast(next ? '💎 Xenon Far: AÇIK' : '🟡 Halojen Sarı Far: AKTİF', 1700);
       }
       applyGarageToGame();
       ui.renderGarage(store);
@@ -1172,6 +1244,9 @@
       store.set('nickname', nickCheck.value);
       ui.syncNickname(nickCheck.value, true);
       ui.blurNicknameInput();
+      const startPlate = getActivePlate();
+      store.set('plateText', startPlate);
+      applyGarageToGame();
 
       // Bonus: best-effort landscape orientation lock on supporting mobile browsers (silent fallback on iOS Safari)
       tryLockLandscape();
@@ -1284,7 +1359,7 @@
 
       if (prevMode === 'freeroam' && prevScore > 0 && activeNick) {
         ui.setLeaderboardLoading('start', 'Skor güncelleniyor...');
-        leaderboard.submitScore(activeNick, prevScore, 10, lbScopes.start).then(res => {
+        leaderboard.submitScore(activeNick, prevScore, 10, lbScopes.start, getActivePlate()).then(res => {
           ui.renderLeaderboard('start', res, activeNick);
         });
       } else {
@@ -1319,7 +1394,7 @@
 
         ui.setLeaderboardLoading('gameover', 'Skorun tabloya kaydediliyor...');
         ui.syncLeaderboardScope('gameover', lbScopes.gameover);
-        leaderboard.submitScore(activeNick, finalScore, 10, lbScopes.gameover).then(res => {
+        leaderboard.submitScore(activeNick, finalScore, 10, lbScopes.gameover, getActivePlate()).then(res => {
           if (gameState === 'gameover') {
             ui.renderLeaderboard('gameover', res, activeNick, finalScore);
           }
@@ -1404,8 +1479,11 @@
       },
       onSelectGarageItem: handleSelectGarageItem,
       onBuyPerfUpgrade: handleBuyPerfUpgrade,
+      onPlateLiveChange: handlePlateLiveChange,
+      onPlateCommit: handlePlateCommit,
       onSavePlate: handleSavePlate,
       onTogglePopBang: handleTogglePopBang,
+      onToggleXenon: handleToggleXenon,
       onCustomMp3Files: handleCustomMp3Files,
       onStartGame: startGame,
       onTogglePause: togglePause,

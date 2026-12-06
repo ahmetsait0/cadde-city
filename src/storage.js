@@ -35,12 +35,16 @@
     ownedPaints: ['red'],
     ledColor: 'red',
     ownedLeds: ['red'],
+    underglowColor: 'none',
+    ownedUnderglows: ['none'],
     tesbihColor: 'amber',
     ownedTesbihs: ['amber'],
     rimStyle: 'sport',
     ownedRims: ['sport'],
     popBangOwned: false,
     popBangEnabled: false,
+    xenonOwned: false,
+    xenonEnabled: false,
     plateText: '68 AKS 068',
     // 3-Tier Performance Upgrades (0 = Stock, 1..3 = Upgraded)
     upgradeAccel: 0,
@@ -59,10 +63,29 @@
       ownedCars: ['egea'],
       ownedPaints: ['red'],
       ownedLeds: ['red'],
+      ownedUnderglows: ['none'],
       ownedTesbihs: ['amber'],
       ownedRims: ['sport'],
       achievements: []
     });
+  }
+
+  const PLATE_REGEX = /^68 [A-Z0-9]{1,3} [A-Z0-9]{1,3}$/;
+  const TR_CHAR_MAP = {
+    'Ç': 'C', 'ç': 'C', 'Ğ': 'G', 'ğ': 'G',
+    'İ': 'I', 'I': 'I', 'ı': 'I',
+    'Ö': 'O', 'ö': 'O', 'Ş': 'S', 'ş': 'S', 'Ü': 'U', 'ü': 'U'
+  };
+
+  function sanitizePlate(raw) {
+    if (typeof raw !== 'string') return '';
+    const clean = raw
+      .replace(/[ÇçĞğİIıÖöŞşÜü]/g, ch => TR_CHAR_MAP[ch] || ch)
+      .toUpperCase()
+      .replace(/[^A-Z0-9 ]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return PLATE_REGEX.test(clean) ? clean : '';
   }
 
   function sanitizeLbArray(arr) {
@@ -71,7 +94,8 @@
       .filter(item => item && typeof item.nickname === 'string' && Number.isFinite(Number(item.score)) && Number(item.score) > 0)
       .map(item => ({
         nickname: item.nickname.slice(0, 15),
-        score: Math.floor(Number(item.score))
+        score: Math.floor(Number(item.score)),
+        plate: sanitizePlate(typeof item.plate === 'string' ? item.plate : '')
       }))
       .sort((a, b) => b.score - a.score)
       .slice(0, 15);
@@ -89,7 +113,7 @@
         if (!raw) return;
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
-          const stringArrays = ['ownedCars', 'ownedPaints', 'ownedLeds', 'ownedTesbihs', 'ownedRims', 'achievements'];
+          const stringArrays = ['ownedCars', 'ownedPaints', 'ownedLeds', 'ownedUnderglows', 'ownedTesbihs', 'ownedRims', 'achievements'];
           for (const k of Object.keys(DEFAULTS)) {
             if (k === 'localLeaderboard') {
               this.data.localLeaderboard = sanitizeLbArray(parsed.localLeaderboard);
@@ -114,15 +138,20 @@
               this.data[k] = parsed[k];
             }
           }
-          // Guarantee default items are always owned
-          if (!this.data.ownedCars.includes('egea')) this.data.ownedCars.unshift('egea');
+          // Guarantee default items are always owned (Fiat Egea only)
+          this.data.carModel = 'egea';
+          this.data.ownedCars = ['egea'];
           if (!this.data.ownedPaints.includes('red')) this.data.ownedPaints.unshift('red');
           if (!this.data.ownedLeds.includes('red')) this.data.ownedLeds.unshift('red');
+          if (!this.data.ownedUnderglows.includes('none')) this.data.ownedUnderglows.unshift('none');
           if (!this.data.ownedTesbihs.includes('amber')) this.data.ownedTesbihs.unshift('amber');
           if (!this.data.ownedRims.includes('sport')) this.data.ownedRims.unshift('sport');
           if (!Number.isFinite(this.data.cash) || this.data.cash < 0) this.data.cash = 0;
           this.data.upgradeAccel = Math.max(0, Math.min(3, Math.floor(Number(this.data.upgradeAccel) || 0)));
           this.data.upgradeTopSpeed = Math.max(0, Math.min(3, Math.floor(Number(this.data.upgradeTopSpeed) || 0)));
+          if (typeof parsed.plateText === 'string') {
+            this.data.plateText = parsed.plateText.trim() === '' ? '' : (sanitizePlate(parsed.plateText) || '68 AKS 068');
+          }
         }
       } catch (e) {
         // localStorage unavailable (private browsing / sandboxed file)
@@ -183,22 +212,25 @@
 
     getGarageConfig() {
       return {
-        carModel: this.data.carModel || 'egea',
+        carModel: 'egea',
         paintColor: this.data.paintColor || 'red',
         ledColor: this.data.ledColor || 'red',
+        underglowColor: this.data.underglowColor || 'none',
         tesbihColor: this.data.tesbihColor || 'amber',
         rimStyle: this.data.rimStyle || 'sport',
         popBangEnabled: !!(this.data.popBangOwned && this.data.popBangEnabled),
+        xenonEnabled: !!(this.data.xenonOwned && this.data.xenonEnabled),
         plateText: this.data.plateText || '68 AKS 068',
         upgradeAccel: Math.max(0, Math.min(3, Math.floor(Number(this.data.upgradeAccel) || 0))),
         upgradeTopSpeed: Math.max(0, Math.min(3, Math.floor(Number(this.data.upgradeTopSpeed) || 0)))
       };
     }
 
-    // Mirrors Redis `ZADD leaderboard GT score nickname` locally for both all-time and daily boards
-    saveLocalScore(nickname, rawScore) {
+    // Mirrors Redis `ZADD leaderboard GT score nickname` + `HSET leaderboard:plates` locally
+    saveLocalScore(nickname, rawScore, rawPlate = '') {
       const nick = String(nickname || '').trim().slice(0, 15);
       const score = Math.floor(Number(rawScore) || 0);
+      const plate = sanitizePlate(rawPlate || this.data.plateText || '');
       if (nick.length < 2 || score <= 0) return false;
 
       const upsert = (list) => {
@@ -206,8 +238,9 @@
         let changed = false;
         if (existing) {
           if (score > existing.score) { existing.score = score; changed = true; }
+          if (plate && existing.plate !== plate) { existing.plate = plate; changed = true; }
         } else {
-          list.push({ nickname: nick, score });
+          list.push({ nickname: nick, score, plate });
           changed = true;
         }
         list.sort((a, b) => b.score - a.score);
@@ -228,6 +261,26 @@
       return allRes.changed || dailyRes.changed;
     }
 
+    updateLocalPlate(nickname, rawPlate) {
+      const nick = String(nickname || '').trim().slice(0, 15);
+      if (nick.length < 2) return false;
+      const plate = sanitizePlate(rawPlate || '');
+      let changed = false;
+      const applyTo = (list) => {
+        if (!Array.isArray(list)) return;
+        list.forEach(e => {
+          if (e && e.nickname === nick && e.plate !== plate) {
+            e.plate = plate;
+            changed = true;
+          }
+        });
+      };
+      applyTo(this.data.localLeaderboard);
+      if (this.data.localDailyLeaderboard) applyTo(this.data.localDailyLeaderboard.entries);
+      if (changed) this.save();
+      return changed;
+    }
+
     getLocalLeaderboard(limit = 10, scope = 'all') {
       let list;
       if (scope === 'daily') {
@@ -239,14 +292,19 @@
       } else {
         list = Array.isArray(this.data.localLeaderboard) ? this.data.localLeaderboard.slice() : [];
         if (list.length === 0 && this.data.highScore > 0 && this.data.nickname && this.data.nickname.length >= 2) {
-          list.push({ nickname: this.data.nickname, score: Math.floor(this.data.highScore) });
+          list.push({
+            nickname: this.data.nickname,
+            score: Math.floor(this.data.highScore),
+            plate: sanitizePlate(this.data.plateText || '')
+          });
         }
       }
       list.sort((a, b) => b.score - a.score);
       return list.slice(0, limit).map((item, idx) => ({
         rank: idx + 1,
         nickname: item.nickname,
-        score: Math.floor(item.score)
+        score: Math.floor(item.score),
+        plate: sanitizePlate(item.plate || '')
       }));
     }
 

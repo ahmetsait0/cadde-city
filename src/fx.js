@@ -21,12 +21,12 @@
       this.nearMissFlash = { left: 0, right: 0, ultra: false };
       this.radarFlash = 0;
 
-      // Full-screen heavy cigarette exhale smoke (500ms dense full cover + smooth dissipation)
+      // Full-screen cigarette exhale smoke (halved duration: 250ms dense hold + 820ms smooth fade)
       this.smokeScreen = {
         active: false,
         elapsed: 0,
-        holdDuration: 0.50,  // Exact 500ms full-screen heavy smoke coverage
-        fadeDuration: 1.65,  // Smooth soft dissipation afterwards
+        holdDuration: 0.25,
+        fadeDuration: 0.82,
         clouds: []
       };
 
