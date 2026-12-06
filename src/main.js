@@ -178,6 +178,10 @@
     const world = new CC.CityWorld(scene, texFactory);
     const playerCar = new CC.PlayerCar(scene, texFactory);
     const traffic = new CC.TrafficManager(scene, texFactory);
+    const intro = CC.IntroScene ? new CC.IntroScene(scene, playerCar) : null;
+    const introBlend = { fromPos: new THREE.Vector3(), fromQuat: new THREE.Quaternion(), active: false };
+    const pickups = new CC.RoadPickups(scene);
+    const roadFx = { boostTimer: 0, slowTimer: 0 };
     const fx = new CC.FxOverlay(fxCanvas);
     fx.setQualityMode(graphicsQuality);
     fx.setDynamicLow(graphicsQuality === 'auto' && isMobileDevice && dynRes.appliedDpr <= 1.25);
@@ -773,7 +777,7 @@
     function showTapeOnScreen() { if (spotify) spotify.setOnScreen(false); }
     function updateSpotifyScreen() {
       if (!spotify) return;
-      const inCar = (gameState === 'playing' || gameState === 'paused') && camViewMode !== 'chase' &&
+      const inCar = (gameState === 'playing' || gameState === 'paused' || gameState === 'perk') && camViewMode !== 'chase' &&
         playerCar.cockpitRoot && playerCar.cockpitRoot.visible;
       spotify.updateScreen(camera, playerCar.radioScreen, inCar);
     }
@@ -1223,6 +1227,9 @@
 
       run.score = 0;
       run.hp = CFG.MAX_HP;
+      perks.reset();
+      pickups.reset();
+      roadFx.boostTimer = roadFx.slowTimer = 0;
       run.combo = 0;
       run.comboTimer = 0;
       run.maxCombo = 1;
@@ -1365,8 +1372,36 @@
       audio.setPaused(false);
 
       resetRunState();
-      gameState = 'playing';
       pausedByPortrait = false;
+
+      // Opening cutscene: the driver leaves T.C. Aksaray Valiliği and gets into the car parked at the curb
+      if (intro) {
+        gameState = 'intro';
+        car.x = CFG.LANES[CFG.LANES.length - 1];
+        car.speed = 0;
+        car.prevSpeed = 0;
+        chaseCam.x = car.x;
+        ui.setScreenState('intro');
+        document.body.classList.add('intro-active');
+        playerCar.setViewMode('chase');
+        introBlend.active = false;
+        introBlend.switched = false;
+        intro.start(car.x, () => {
+          // Character is seated: switch the car back to the chosen view and blend the camera into it
+          intro.getPose(introBlend.fromPos, introBlend.fromQuat, camera);
+          introBlend.active = true;
+        }, () => {
+          introBlend.active = false;
+          beginDriving(nickCheck.value);
+        });
+        return;
+      }
+      beginDriving(nickCheck.value);
+    }
+
+    function beginDriving(nick) {
+      gameState = 'playing';
+      document.body.classList.remove('intro-active');
       ui.setScreenState('playing');
       ui.updateHud(run, car, store.get('highScore'), {
         cash: store.get('cash'),
@@ -1387,9 +1422,9 @@
 
       const modeLabel = run.mode === 'overtake'
         ? (isMobileDevice
-            ? `🏁 İyi sürüşler ${nickCheck.value}! Aksaray caddesi senin!`
-            : `🏁 İyi sürüşler ${nickCheck.value}! Selektör [F], Sigara [X], Monster [V], İltifat [L]!`)
-        : `🌆 Hoş geldin ${nickCheck.value} — Aksaray Serbest Cadde!`;
+            ? `🏁 İyi sürüşler ${nick}! Aksaray caddesi senin!`
+            : `🏁 İyi sürüşler ${nick}! Selektör [F], Sigara [X], Monster [V], İltifat [L]!`)
+        : `🌆 Hoş geldin ${nick} — Aksaray Serbest Cadde!`;
       ui.showToast(modeLabel, 2600);
 
       scheduleSafe(() => {
@@ -1430,7 +1465,9 @@
 
     function restartGame() {
       if (gameState === 'menu') { startGame(); return; }
+      if (gameState === 'intro') return;
       persistBestProgress();
+      if (intro) intro.hide();
       audio.init();
       audio.resume();
       audio.setPaused(false);
@@ -1456,6 +1493,9 @@
       persistBestProgress();
       clearScheduled();
       releaseCarHorn();
+      if (intro) intro.hide();
+      document.body.classList.remove('intro-active');
+      playerCar.setViewMode(camViewMode);
       gameState = 'menu';
       audio.setPaused(true);
       if (spotify) spotify.pause();
@@ -1659,6 +1699,35 @@
         if (down && (k === 'a' || k === 'd' || k === 's')) cancelEmoteToWheel();
       }
     });
+
+    // Run perks: every CFG.PERK_INTERVAL_SCORE points the game pauses and offers 3 perks (src/perks.js)
+    const perks = new CC.PerkSystem({
+      cfg: CFG,
+      onOpen: () => {
+        gameState = 'perk';
+        keys.w = keys.s = keys.a = keys.d = keys.nitro = false;
+        releaseCarHorn();
+        audio.setPaused(true);
+        try { if (!htmlAudio.paused) htmlAudio.pause(); } catch (e) {}
+        audio.playRewardChime(true);
+      },
+      onClose: (p) => {
+        if (p.id === 'tamir' && run.mode === 'overtake') run.hp = Math.min(CFG.MAX_HP, run.hp + 1);
+        gameState = 'playing';
+        audio.resume();
+        audio.setPaused(false);
+        const tr = currentTrack();
+        if (tapeState.inserted && tapeState.playing && tr && tr.type === 'mp3') {
+          try { htmlAudio.play().catch(() => {}); } catch (e) {}
+        }
+        ui.showToast(`${p.icon} ${p.name} alındı!`, 1800);
+      }
+    });
+    // Bereketli Yol perk: scale every cash reward earned during a run
+    {
+      const baseAddCash = store.addCash.bind(store);
+      store.addCash = (amount) => baseAddCash(Math.round(amount * (gameState === 'menu' ? 1 : perks.mod.cashMult)));
+    }
 
     // Spotify playlist player in the Araç drawer; it and the cassette deck never play over each other
     spotify = CC.SpotifyPlayer ? new CC.SpotifyPlayer({
@@ -2011,6 +2080,11 @@
         e.preventDefault();
       }
 
+      if (gameState === 'intro') {
+        if ((code === 'Enter' || code === 'Space' || code === 'Escape') && !e.repeat && intro) intro.skip();
+        return;
+      }
+
       if ((code === 'Escape' || code === 'KeyP') && !e.repeat) {
         if (code === 'Escape' && ui.garageModal && !ui.garageModal.classList.contains('hidden')) {
           ui.closeGarage();
@@ -2225,10 +2299,10 @@
             speakGf(CFG.GF_NITRO_REACT, 2300, false);
           }
         }
-        car.nitro = Math.max(0, car.nitro - CFG.NITRO_DRAIN_PER_SEC * perfUp.nitroDrainMult * dt);
+        car.nitro = Math.max(0, car.nitro - CFG.NITRO_DRAIN_PER_SEC * perfUp.nitroDrainMult * perks.mod.nitroDrainMult * dt);
       } else {
         const fastBonus = car.speed > 110 ? 1.8 : 0.7;
-        car.nitro = Math.min(CFG.NITRO_MAX, car.nitro + CFG.NITRO_PASSIVE_REGEN * perfUp.nitroRegenMult * fastBonus * dt);
+        car.nitro = Math.min(CFG.NITRO_MAX, car.nitro + CFG.NITRO_PASSIVE_REGEN * perfUp.nitroRegenMult * perks.mod.nitroGainMult * fastBonus * dt);
       }
       car.wasNitroActive = car.nitroActive;
 
@@ -2240,9 +2314,9 @@
       prevThrottleKey = !!keys.w;
       if (car.shiftClutch > 0) car.shiftClutch = Math.max(0, car.shiftClutch - dt);
 
-      const cSpdMult = (activeCarDef ? activeCarDef.speedMult : 1.0) * perfUp.speedMult;
-      const cAccMult = (activeCarDef ? activeCarDef.accelMult : 1.0) * perfUp.accelMult;
-      const cNitMult = (activeCarDef ? activeCarDef.nitroMult : 1.0) * perfUp.speedMult;
+      const cSpdMult = (activeCarDef ? activeCarDef.speedMult : 1.0) * perfUp.speedMult * perks.mod.speedMult;
+      const cAccMult = (activeCarDef ? activeCarDef.accelMult : 1.0) * perfUp.accelMult * perks.mod.accelMult;
+      const cNitMult = (activeCarDef ? activeCarDef.nitroMult : 1.0) * perfUp.speedMult * perks.mod.speedMult;
       const cStrMult = (activeCarDef ? activeCarDef.steerMult : 1.0) * perfUp.steerMult;
       const brakeDecel = (CFG.BRAKE_DECEL || 88) * perfUp.brakeMult;
       const isBraking = !!(keys.s && !keys.w && !car.nitroActive && car.speed > 1.5);
@@ -2255,8 +2329,9 @@
         }
         const gInfo = CFG.GEARS[car.gear] || CFG.GEARS[1];
         const gearMax = gInfo.max * cSpdMult;
-        const maxAllowed = gearMax + (car.nitroActive ? CFG.NITRO_SPEED_BONUS * cNitMult : 0);
-        const accelMult = (car.nitroActive ? CFG.NITRO_ACCEL_MULT : 1.0) * cAccMult;
+        const maxAllowed = gearMax + (car.nitroActive ? CFG.NITRO_SPEED_BONUS * cNitMult : 0) +
+          (roadFx.boostTimer > 0 ? CFG.PICKUP_BOOST_KMH : 0);
+        const accelMult = (car.nitroActive ? CFG.NITRO_ACCEL_MULT : 1.0) * cAccMult * (roadFx.boostTimer > 0 ? 1.6 : 1);
         const accelPower = (car.shiftClutch > 0 ? gInfo.accel * 0.3 : gInfo.accel) * accelMult;
         if (car.speed < maxAllowed) {
           car.speed = Math.min(maxAllowed, car.speed + accelPower * grip * dt);
@@ -2269,6 +2344,13 @@
       } else {
         if (car.speed > 0) car.speed = Math.max(0, car.speed - (7 + car.speed * 0.085) * dt);
         else if (car.speed < 0) car.speed = Math.min(0, car.speed + 16 * dt);
+      }
+
+      // Road pickups: boost timer lets the car exceed its gear limit, slow timer holds it under a cap
+      if (roadFx.boostTimer > 0) roadFx.boostTimer = Math.max(0, roadFx.boostTimer - dt);
+      if (roadFx.slowTimer > 0) {
+        roadFx.slowTimer = Math.max(0, roadFx.slowTimer - dt);
+        if (car.speed > CFG.PICKUP_SLOW_CAP_KMH) car.speed = M.expDamp(car.speed, CFG.PICKUP_SLOW_CAP_KMH, 5, dt);
       }
 
       // Automatic 6-Speed Shifting — synchronized directly with Web Audio synthetic engine + Stage 3 Blow-Off + Pop-Bang
@@ -2397,12 +2479,33 @@
       run.difficulty = M.clamp(1 + Math.floor(car.trip / 0.55 + run.score / 1800), 1, 10);
 
       const worldEvents = world.update(dt, nowSec, car.x, moveZ, audio, true);
+      if (intro) intro.scroll(moveZ);
       const tEvents = traffic.update(dt, nowSec, car, run.difficulty, true);
+
+      const pickupHit = pickups.update(dt, nowSec, car.x, Math.max(0, moveZ), traffic.pool);
+      if (pickupHit === 'boost') {
+        roadFx.slowTimer = 0;
+        roadFx.boostTimer = CFG.PICKUP_BOOST_SEC;
+        car.speed = Math.min(car.speed + 30, 260);
+        car.nitro = Math.min(CFG.NITRO_MAX, car.nitro + 10);
+        car.shake = Math.max(car.shake, 0.35);
+        run.score += 200;
+        audio.playBoostPad();
+        fx.spawnNearMissPopup('+200', '⚡ HIZ EKLENTİSİ! • +' + CFG.PICKUP_BOOST_KMH + ' km/h', 0, true);
+      } else if (pickupHit === 'slow') {
+        roadFx.boostTimer = 0;
+        roadFx.slowTimer = CFG.PICKUP_SLOW_SEC;
+        car.speed *= 0.6;
+        car.shake = Math.max(car.shake, 0.6);
+        tesbihPhys.angVel += (Math.random() > 0.5 ? 1 : -1) * 6;
+        audio.playSlowPad();
+        fx.spawnNearMissPopup('🐢 YAVAŞLADIN!', 'Yağ birikintisi • ' + CFG.PICKUP_SLOW_SEC + ' sn', 0, false);
+      }
 
       // EDS Speed Radar Detection & Police Chase Trigger
       if (worldEvents && worldEvents.edsPassed) {
         const spdInt = Math.round(Math.abs(car.speed));
-        const limit = CFG.EDS_SPEED_LIMIT || 115;
+        const limit = (CFG.EDS_SPEED_LIMIT || 115) + perks.mod.radarBonus;
         if (spdInt > limit) {
           worldEvents.edsPassed.flashTimer = 0.28;
           fx.triggerRadarFlash();
@@ -2423,18 +2526,21 @@
       // Police Chase Update (Escape reward vs Caught fine)
       const polRes = traffic.updatePolice(dt, nowSec, car, true);
       if (polRes.escaped) {
-        run.score += 1800;
-        store.addCash(380);
+        const polReward = Math.round(1800 * perks.mod.policeRewardMult);
+        const polCash = Math.round(380 * perks.mod.policeRewardMult);
+        run.score += polReward;
+        store.addCash(polCash);
         store.set('totalPoliceEscapes', (store.get('totalPoliceEscapes') || 0) + 1);
         audio.playRewardChime(false);
-        fx.spawnNearMissPopup('+1800', '🚨 POLİS ATLATILDI! • +380 ₺', 0, true);
-        ui.showToast('🚨 Trafik Polisini atlattın! +1.800 Puan, +380 ₺', 2800);
+        fx.spawnNearMissPopup('+' + polReward, `🚨 POLİS ATLATILDI! • +${Math.round(polCash * perks.mod.cashMult)} ₺`, 0, true);
+        ui.showToast(`🚨 Trafik Polisini atlattın! +${polReward.toLocaleString('tr-TR')} Puan, +${Math.round(polCash * perks.mod.cashMult)} ₺`, 2800);
         speakGf(CFG.GF_POLICE_ESCAPE, 2500, true);
         advanceMission('police_escape', 1);
         checkUnlockBadge('polis_atlatan');
       } else if (polRes.caught) {
-        store.spendCash(150);
-        ui.showToast('🚨 Trafik Polisi yakaladı! Hız cezası: -150 ₺', 2800);
+        const fine = Math.round(150 * perks.mod.policeFineMult);
+        store.spendCash(fine);
+        ui.showToast(`🚨 Trafik Polisi yakaladı! Hız cezası: -${fine} ₺`, 2800);
       }
 
       // Near-Misses
@@ -2442,7 +2548,7 @@
         const nm = tEvents.nearMisses[i];
         run.nearMisses++;
         run.combo = Math.min(CFG.MAX_COMBO, run.combo + 1);
-        run.comboTimer = CFG.COMBO_TIMEOUT;
+        run.comboTimer = CFG.COMBO_TIMEOUT * perks.mod.comboMult;
         if (run.combo > run.maxCombo) run.maxCombo = run.combo;
         if (car.speed >= 140) advanceMission('fast_near_miss', 1);
         if (run.combo >= 5) checkUnlockBadge('jilet_makasci');
@@ -2457,11 +2563,11 @@
         if (nm.isOncoming) basePts += 110;
         if (nm.isTruck) basePts += 90;
         const effectiveCombo = run.combo + (run.vibeMultBonus || 0);
-        const gained = Math.round(basePts * effectiveCombo);
+        const gained = Math.round(basePts * effectiveCombo * perks.mod.nearMissMult);
         run.score += gained;
 
         const baseNitroGain = nm.isUltra ? CFG.NITRO_ULTRA_MISS_GAIN : CFG.NITRO_NEAR_MISS_GAIN;
-        const nitroGain = Math.round(baseNitroGain * perfUp.nitroRegenMult);
+        const nitroGain = Math.round(baseNitroGain * perfUp.nitroRegenMult * perks.mod.nitroGainMult);
         car.nitro = Math.min(CFG.NITRO_MAX, car.nitro + nitroGain);
         audio.playNearMiss(run.combo, nm.isUltra, nm.isOncoming);
 
@@ -2482,11 +2588,17 @@
         car.speed *= col.isHeadOn ? 0.28 : 0.46;
         car.shake = 1.0;
         car.hitFlash = 1.0;
-        car.invulnTimer = CFG.INVULN_DURATION;
+        car.invulnTimer = CFG.INVULN_DURATION * perks.mod.invulnMult;
         tesbihPhys.angVel += col.pushDir * 12;
 
-        run.combo = 0;
-        run.comboTimer = 0;
+        // Darbe Kalkanı perk absorbs the hit: no combo or life loss
+        const shielded = perks.consumeShield();
+        if (shielded) {
+          fx.spawnNearMissPopup('🛡️ KALKAN!', 'Darbe Kalkanı kazayı emdi', 0, true);
+        } else {
+          run.combo = 0;
+          run.comboTimer = 0;
+        }
         resetCleanDistMission();
 
         audio.playCrash(col.isHeadOn ? 1.0 : 0.85);
@@ -2496,16 +2608,19 @@
         speakGf(col.isHeadOn ? CFG.GF_CRASH_HEADON_LINES : CFG.GF_CRASH_LINES, 2300, true);
 
         // During an active police chase, 1 single crash immediately results in police arrest (Game Over)
-        if (policeActiveAtCrash) {
+        if (policeActiveAtCrash && !shielded) {
           run.hp = 0;
           ui.showToast('🚨 Kaza yaptın — Trafik Polisi seni yakaladı!', 2600);
           triggerGameOver({ bustedByPolice: true });
-        } else if (run.mode === 'overtake') {
+        } else if (run.mode === 'overtake' && !shielded) {
           const dmg = (col.isHeadOn && col.relSpeed > 155) ? 2 : 1;
           run.hp = Math.max(0, run.hp - dmg);
           if (run.hp <= 0) triggerGameOver();
         }
       }
+
+      // Perk pick once the score passes the next 100.000-point mark (opens the panel and freezes the game)
+      if (gameState === 'playing') perks.check(run.score, { mode: run.mode, hp: run.hp, maxHp: CFG.MAX_HP });
 
       // Steering wheel & Horn slam
       car.wheelRot = M.expDamp(car.wheelRot, -car.steer * 1.15, 12, dt);
@@ -2685,6 +2800,7 @@
       const upgradedTopKmh = (CFG.GEARS[6] ? CFG.GEARS[6].max : 235) * cSpdMult;
       audio.updateEngine(car.rpm, Math.abs(car.speed), car.throttle, car.gear, acState.level, car.nitroActive, screech, upgradedTopKmh);
       audio.updatePoliceSiren(polState.active, polState.proximity, nowSec);
+      perks.renderHud(run.score);
       ui.updateHud(run, car, store.get('highScore'), {
         cash: store.get('cash'),
         wrongWay: wrongWayState,
@@ -2713,7 +2829,7 @@
       const glanceW = getComplimentGlanceWeight();
 
       const speedFov = M.clamp((Math.abs(car.speed) - 80) * 0.055, 0, 8.5);
-      const targetFov = (camViewMode === 'chase' ? 68 : 75) + speedFov + (car.nitroActive ? 8.5 : 0);
+      const targetFov = (camViewMode === 'chase' ? 68 : 75) + speedFov + (car.nitroActive ? 8.5 : 0) + (roadFx.boostTimer > 0 ? 6 : 0) - (roadFx.slowTimer > 0 ? 3 : 0);
       chaseCam.fov = M.expDamp(chaseCam.fov, targetFov, 7, dt);
       if (Math.abs(camera.fov - chaseCam.fov) > 0.12) {
         camera.fov = chaseCam.fov;
@@ -2814,6 +2930,25 @@
       updateCamera(dt, nowSec);
     }
 
+    function updateIntro(dt, nowSec) {
+      car.speed = 0;
+      world.update(dt, nowSec, car.x, 0, null, false);
+      playerCar.updateAnimations(dt, nowSec, {
+        car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, drinkState, complimentState, audio, lookYaw: lookState.yaw
+      });
+      const w = intro.update(dt, nowSec, camera, audio);
+      if (w >= 0 && introBlend.active) {
+        // Hold the last cutscene shot until the screen is black, then cut to the gameplay camera
+        if (w < 0.5) {
+          camera.position.copy(introBlend.fromPos);
+          camera.quaternion.copy(introBlend.fromQuat);
+        } else {
+          if (!introBlend.switched) { introBlend.switched = true; playerCar.setViewMode(camViewMode); }
+          updateCamera(dt, nowSec);
+        }
+      }
+    }
+
     // ==================== 9. MAIN REQUESTANIMATIONFRAME LOOP ====================
     let lastTime = performance.now();
     function animate(now) {
@@ -2838,6 +2973,8 @@
           return;
         }
         updatePlayingPhysics(dt, nowSec);
+      } else if (gameState === 'intro') {
+        updateIntro(dt, nowSec);
       } else if (gameState === 'menu') {
         updateMenuBackdrop(dt, nowSec);
       } else if (gameState === 'gameover') {

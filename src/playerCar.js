@@ -1197,9 +1197,10 @@
       const wfGlowBorder = new THREE.Mesh(new THREE.PlaneGeometry(0.165, 0.110), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
       wfGlowBorder.position.z = 0.0085;
       warwickFrameGroup.add(wfGlowBorder);
-      const wfPhoto = new THREE.Mesh(new THREE.PlaneGeometry(0.155, 0.100), new THREE.MeshBasicMaterial({ map: tf.makeWarwickTexture() }));
+      const wfPhoto = new THREE.Mesh(new THREE.PlaneGeometry(0.155, 0.100), new THREE.MeshBasicMaterial({ map: tf.makeWarwickTexture(), toneMapped: false }));
       wfPhoto.position.z = 0.0095;
       warwickFrameGroup.add(wfPhoto);
+      this._loadFireplaceScreen(wfPhoto.material);
       const wfStand = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.05), this.dashMat);
       wfStand.position.set(0, -0.065, -0.01);
       warwickFrameGroup.add(wfStand);
@@ -1429,6 +1430,27 @@
         const st = new THREE.Mesh(new THREE.BoxGeometry(0.0028, 0.0025, 0.40), this.stitchMat);
         st.position.set(0.41 + sx, 0.740, 0.21);
         cg.add(st);
+      });
+    }
+
+    // Looping fireplace animation on the small dash screen: 7 GIF frames stacked vertically in one sprite sheet
+    _loadFireplaceScreen(mat) {
+      this.fireTex = null;
+      this.FIRE_FRAMES = 7;
+      this.FIRE_FPS = 10;
+      this._fireFrame = -1;
+      const canFetch = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+      if (!canFetch) return; // file:// keeps the original picture
+      new THREE.TextureLoader().load('assets/textures/fireplace_sheet.jpg?v=1', (tex) => {
+        if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+        tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.minFilter = THREE.LinearFilter;
+        tex.generateMipmaps = false;
+        tex.repeat.set(1, 1 / this.FIRE_FRAMES);
+        tex.offset.set(0, (this.FIRE_FRAMES - 1) / this.FIRE_FRAMES);
+        mat.map = tex;
+        mat.needsUpdate = true;
+        this.fireTex = tex;
       });
     }
 
@@ -3440,6 +3462,15 @@
         const h = (nowSec * 0.25) % 1;
         if (this.underglowRoadMat) this.underglowRoadMat.color.setHSL(h, 0.98, 0.56);
         if (this.underglowTubeMat) this.underglowTubeMat.color.setHSL(h, 0.98, 0.62);
+      }
+
+      // Fireplace screen frame (top row of the sheet is frame 0; texture V runs bottom-up)
+      if (this.fireTex && this.cockpitRoot.visible) {
+        const f = Math.floor(nowSec * this.FIRE_FPS) % this.FIRE_FRAMES;
+        if (f !== this._fireFrame) {
+          this._fireFrame = f;
+          this.fireTex.offset.y = (this.FIRE_FRAMES - 1 - f) / this.FIRE_FRAMES;
+        }
       }
 
       // Cockpit animations (wipers, wheel, horn pad, shifter, tesbih, A/C, cassette, hands, GF)
