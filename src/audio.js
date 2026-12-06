@@ -567,6 +567,72 @@
       }
     }
 
+    // Road boost pad: rising whoosh + bright double chime
+    playBoostPad() {
+      if (!this.ready || !this.ctx || this.muted || this.paused) return;
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.Q.value = 1.6;
+      flt.frequency.setValueAtTime(500, now);
+      flt.frequency.exponentialRampToValueAtTime(4200, now + 0.45);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.28, now + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+      src.connect(flt); flt.connect(g); g.connect(this.master);
+      this._autoClean(src, [src, flt, g]);
+      src.start(now); src.stop(now + 0.58);
+      [880, 1320].forEach((f, i) => {
+        const o = this.ctx.createOscillator();
+        const og = this.ctx.createGain();
+        const t = now + 0.05 + i * 0.09;
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(f, t);
+        og.gain.setValueAtTime(0.001, t);
+        og.gain.linearRampToValueAtTime(0.14, t + 0.015);
+        og.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+        o.connect(og); og.connect(this.master);
+        this._autoClean(o, [o, og]);
+        o.start(t); o.stop(t + 0.24);
+      });
+    }
+
+    // Road slow pad (oil spill): wet skid hiss + falling "wah" tone
+    playSlowPad() {
+      if (!this.ready || !this.ctx || this.muted || this.paused) return;
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(2400, now);
+      flt.frequency.exponentialRampToValueAtTime(300, now + 0.7);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.3, now + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.75);
+      src.connect(flt); flt.connect(g); g.connect(this.master);
+      this._autoClean(src, [src, flt, g]);
+      src.start(now); src.stop(now + 0.78);
+      const o = this.ctx.createOscillator();
+      const og = this.ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(420, now);
+      o.frequency.exponentialRampToValueAtTime(90, now + 0.6);
+      const of = this.ctx.createBiquadFilter();
+      of.type = 'lowpass';
+      of.frequency.value = 900;
+      og.gain.setValueAtTime(0.001, now);
+      og.gain.linearRampToValueAtTime(0.12, now + 0.03);
+      og.gain.exponentialRampToValueAtTime(0.0001, now + 0.65);
+      o.connect(of); of.connect(og); og.connect(this.master);
+      this._autoClean(o, [o, of, og]);
+      o.start(now); o.stop(now + 0.68);
+    }
+
     playHighBeamClick() {
       if (!this.ready || !this.ctx || this.muted || this.paused) return;
       const now = this.ctx.currentTime;

@@ -47,6 +47,14 @@
 
     // Gameplay & Scoring
     MAX_HP: 3,
+    // Road pickups (src/pickups.js): boost pads vs slow-down oil spills
+    PICKUP_SPAWN_SEC: [5, 9],
+    PICKUP_SPAWN_Z: [-230, -270], // spawn distance ahead (m)
+    PICKUP_BOOST_CHANCE: 0.55,
+    PICKUP_BOOST_KMH: 45,      // extra top speed while boosted
+    PICKUP_BOOST_SEC: 3.5,
+    PICKUP_SLOW_SEC: 3.0,
+    PICKUP_SLOW_CAP_KMH: 70,   // speed is held under this while slowed
     PERK_INTERVAL_SCORE: 25000, // every N points of a run: pick 1 of 3 run-only perks
     INVULN_DURATION: 1.65,
     HITSTOP_DURATION: 0.045,

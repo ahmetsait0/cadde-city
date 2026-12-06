@@ -178,6 +178,8 @@
     const world = new CC.CityWorld(scene, texFactory);
     const playerCar = new CC.PlayerCar(scene, texFactory);
     const traffic = new CC.TrafficManager(scene, texFactory);
+    const pickups = new CC.RoadPickups(scene);
+    const roadFx = { boostTimer: 0, slowTimer: 0 };
     const fx = new CC.FxOverlay(fxCanvas);
     fx.setQualityMode(graphicsQuality);
     fx.setDynamicLow(graphicsQuality === 'auto' && isMobileDevice && dynRes.appliedDpr <= 1.25);
@@ -1129,6 +1131,8 @@
       run.score = 0;
       run.hp = CFG.MAX_HP;
       perks.reset();
+      pickups.reset();
+      roadFx.boostTimer = roadFx.slowTimer = 0;
       run.combo = 0;
       run.comboTimer = 0;
       run.maxCombo = 1;
@@ -2152,8 +2156,9 @@
         }
         const gInfo = CFG.GEARS[car.gear] || CFG.GEARS[1];
         const gearMax = gInfo.max * cSpdMult;
-        const maxAllowed = gearMax + (car.nitroActive ? CFG.NITRO_SPEED_BONUS * cNitMult : 0);
-        const accelMult = (car.nitroActive ? CFG.NITRO_ACCEL_MULT : 1.0) * cAccMult;
+        const maxAllowed = gearMax + (car.nitroActive ? CFG.NITRO_SPEED_BONUS * cNitMult : 0) +
+          (roadFx.boostTimer > 0 ? CFG.PICKUP_BOOST_KMH : 0);
+        const accelMult = (car.nitroActive ? CFG.NITRO_ACCEL_MULT : 1.0) * cAccMult * (roadFx.boostTimer > 0 ? 1.6 : 1);
         const accelPower = (car.shiftClutch > 0 ? gInfo.accel * 0.3 : gInfo.accel) * accelMult;
         if (car.speed < maxAllowed) {
           car.speed = Math.min(maxAllowed, car.speed + accelPower * grip * dt);
@@ -2166,6 +2171,13 @@
       } else {
         if (car.speed > 0) car.speed = Math.max(0, car.speed - (7 + car.speed * 0.085) * dt);
         else if (car.speed < 0) car.speed = Math.min(0, car.speed + 16 * dt);
+      }
+
+      // Road pickups: boost timer lets the car exceed its gear limit, slow timer holds it under a cap
+      if (roadFx.boostTimer > 0) roadFx.boostTimer = Math.max(0, roadFx.boostTimer - dt);
+      if (roadFx.slowTimer > 0) {
+        roadFx.slowTimer = Math.max(0, roadFx.slowTimer - dt);
+        if (car.speed > CFG.PICKUP_SLOW_CAP_KMH) car.speed = M.expDamp(car.speed, CFG.PICKUP_SLOW_CAP_KMH, 5, dt);
       }
 
       // Automatic 6-Speed Shifting — synchronized directly with Web Audio synthetic engine + Pop-Bang on downshift
@@ -2288,6 +2300,26 @@
 
       const worldEvents = world.update(dt, nowSec, car.x, moveZ, audio, true);
       const tEvents = traffic.update(dt, nowSec, car, run.difficulty, true);
+
+      const pickupHit = pickups.update(dt, nowSec, car.x, Math.max(0, moveZ), traffic.pool);
+      if (pickupHit === 'boost') {
+        roadFx.slowTimer = 0;
+        roadFx.boostTimer = CFG.PICKUP_BOOST_SEC;
+        car.speed = Math.min(car.speed + 30, 260);
+        car.nitro = Math.min(CFG.NITRO_MAX, car.nitro + 10);
+        car.shake = Math.max(car.shake, 0.35);
+        run.score += 200;
+        audio.playBoostPad();
+        fx.spawnNearMissPopup('+200', '⚡ HIZ EKLENTİSİ! • +' + CFG.PICKUP_BOOST_KMH + ' km/h', 0, true);
+      } else if (pickupHit === 'slow') {
+        roadFx.boostTimer = 0;
+        roadFx.slowTimer = CFG.PICKUP_SLOW_SEC;
+        car.speed *= 0.6;
+        car.shake = Math.max(car.shake, 0.6);
+        tesbihPhys.angVel += (Math.random() > 0.5 ? 1 : -1) * 6;
+        audio.playSlowPad();
+        fx.spawnNearMissPopup('🐢 YAVAŞLADIN!', 'Yağ birikintisi • ' + CFG.PICKUP_SLOW_SEC + ' sn', 0, false);
+      }
 
       // EDS Speed Radar Detection & Police Chase Trigger
       if (worldEvents && worldEvents.edsPassed) {
@@ -2592,7 +2624,7 @@
       const shakeY = (Math.random() - 0.5) * car.shake * 0.11;
 
       const speedFov = M.clamp((Math.abs(car.speed) - 80) * 0.055, 0, 8.5);
-      const targetFov = (camViewMode === 'chase' ? 68 : 75) + speedFov + (car.nitroActive ? 8.5 : 0);
+      const targetFov = (camViewMode === 'chase' ? 68 : 75) + speedFov + (car.nitroActive ? 8.5 : 0) + (roadFx.boostTimer > 0 ? 6 : 0) - (roadFx.slowTimer > 0 ? 3 : 0);
       chaseCam.fov = M.expDamp(chaseCam.fov, targetFov, 7, dt);
       if (Math.abs(camera.fov - chaseCam.fov) > 0.12) {
         camera.fov = chaseCam.fov;
