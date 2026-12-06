@@ -38,6 +38,7 @@
       this.wrongWayText = document.getElementById('wrongway-text');
       this.wrongWayDist = document.getElementById('wrongway-dist');
       this.policeHud = document.getElementById('police-hud');
+      this.policeHeadLabel = document.getElementById('police-head-label');
       this.policeBarFill = document.getElementById('police-bar-fill');
       this.missionCard = document.getElementById('mission-card');
       this.missionTitle = document.getElementById('mission-title');
@@ -1510,7 +1511,7 @@
         this.hudNitroCard.classList.toggle('nitro-active', car.nitroActive);
       }
 
-      // Wrong-Way Risk Bonus Pill
+      // Wrong-Way Risk Bonus Pill (reward always stays active!)
       const ww = extra.wrongWay;
       const wwOn = !!(ww && ww.active);
       if (this.wrongWayBadge) {
@@ -1519,6 +1520,11 @@
           this.wrongWayBadge.classList.toggle('hidden', !wwOn);
         }
         if (wwOn) {
+          const isDanger = (ww.campDuration || 0) > 5.0;
+          if (this._last.wwDanger !== isDanger) {
+            this._last.wwDanger = isDanger;
+            this.wrongWayBadge.classList.toggle('ww-danger', isDanger);
+          }
           const multStr = `TERS ŞERİT x${ww.mult.toFixed(1)}`;
           const distInt = Math.floor(ww.dist);
           if (this._last.wwMult !== multStr) {
@@ -1532,13 +1538,17 @@
         }
       }
 
-      // Police Chase Escape Bar
+      // Police Chase Escape Bar (active chases only — never triggered by wrong-way!)
       const ps = extra.policeState;
       const polOn = !!(ps && ps.active);
       if (this.policeHud) {
         if (this._last.policeOn !== polOn) {
           this._last.policeOn = polOn;
           this.policeHud.classList.toggle('hidden', !polOn);
+          this.policeHud.classList.remove('police-wanted-mode');
+          if (this.policeHeadLabel) {
+            this.policeHeadLabel.textContent = '🚨 POLİS TAKİBİ — KAÇ!';
+          }
         }
         if (polOn) {
           const pQ = Math.round(Math.max(0, Math.min(100, (ps.escapeRatio || 0) * 100)));

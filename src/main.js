@@ -327,7 +327,17 @@
     let activeCarDef = (CFG.PLAYER_CARS || []).find(c => c.id === store.get('carModel')) || (CFG.PLAYER_CARS && CFG.PLAYER_CARS[0]);
     const lbScopes = { start: 'all', gameover: 'all' };
     const lbModes = { start: 'all', gameover: 'all' };
-    const wrongWayState = { active: false, dist: 0, time: 0, mult: 2.0, warnCooldown: 0 };
+    const wrongWayState = {
+      active: false,
+      dist: 0,
+      time: 0,
+      mult: 2.0,
+      warnCooldown: 0,
+      campDuration: 0,
+      wantedRatio: 0,
+      campAlertCooldown: 0,
+      rewardPaused: false
+    };
     const missionState = { list: [], completedThisRun: 0 };
     let popBangCooldown = 0;
     let prevThrottleKey = false;
@@ -1301,6 +1311,10 @@
       wrongWayState.time = 0;
       wrongWayState.mult = 2.0;
       wrongWayState.warnCooldown = 0;
+      wrongWayState.campDuration = 0;
+      wrongWayState.wantedRatio = 0;
+      wrongWayState.campAlertCooldown = 0;
+      wrongWayState.rewardPaused = false;
       missionState.completedThisRun = 0;
       bankedScoreForCash = 0;
       popBangCooldown = 0;
@@ -2343,9 +2357,11 @@
       const hardSwerve = Math.abs(car.steer) > 0.72 && car.speed > 105;
       const screech = hardBrake ? 0.85 : (hardSwerve ? M.clamp((car.speed - 100) / 120, 0, 0.65) : 0);
 
-      // Distance, Score, Wrong-Way Risk Bonus, Missions & Difficulty
+      // Distance, Score, Wrong-Way Risk Bonus, Anti-Camping Police Trigger, Missions & Difficulty
       const moveZ = (car.speed / 3.6) * dt;
       if (wrongWayState.warnCooldown > 0) wrongWayState.warnCooldown = Math.max(0, wrongWayState.warnCooldown - dt);
+      if (wrongWayState.campAlertCooldown > 0) wrongWayState.campAlertCooldown = Math.max(0, wrongWayState.campAlertCooldown - dt);
+      wrongWayState.campDuration = (traffic && traffic.director) ? (traffic.director.wrongWayDuration || 0) : 0;
 
       if (car.speed > 0) {
         const kmStep = (car.speed / 3600) * dt;
@@ -2353,11 +2369,12 @@
         car.trip += kmStep;
         if (car.speed > run.maxSpeed) run.maxSpeed = car.speed;
 
-        // Wrong-Way Risk Multiplier (driving fast in oncoming left lanes x < -0.55)
+        // Wrong-Way Risk Bonus (continuous multiplier & nitro — NEVER cut off; police NEVER triggered by wrong-way!)
         if (car.x < -0.55 && car.speed > 65) {
           wrongWayState.active = true;
           wrongWayState.dist += moveZ;
           wrongWayState.time += dt;
+          wrongWayState.rewardPaused = false;
           wrongWayState.mult = M.clamp(2.0 + wrongWayState.dist / 350, 2.0, 3.5);
           car.nitro = Math.min(CFG.NITRO_MAX, car.nitro + dt * 4.5);
           advanceMission('wrong_way', moveZ);
@@ -2379,6 +2396,16 @@
           wrongWayState.dist = 0;
           wrongWayState.time = 0;
           wrongWayState.mult = 2.0;
+          wrongWayState.rewardPaused = false;
+        }
+
+        // Upper warning when oncoming anti-camping traffic pressure ramps up (>5s), with ZERO police trigger
+        wrongWayState.wantedRatio = 0;
+        if (wrongWayState.campDuration > 5.0 && car.x < -0.55 && car.speed > 35) {
+          if (wrongWayState.campAlertCooldown <= 0) {
+            wrongWayState.campAlertCooldown = 3.6;
+            ui.showToast('⚠️ TERS ŞERİT! Karşı trafik yoğunlaşıyor', 2100);
+          }
         }
 
         // Street Mission tracking: clean distance without crash

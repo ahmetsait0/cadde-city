@@ -294,7 +294,7 @@
         forwardMeterAccum: 0,
         oncomingMeterAccum: 0,
         nextForwardTriggerM: 46,
-        nextOncomingTriggerM: 120,
+        nextOncomingTriggerM: 92,
         breathDistRemaining: 0,
         rightLaneReserveM: 0,
         distSinceHighBeam: 110,
@@ -308,6 +308,15 @@
         stubbornRefusals: 0,
         rightBlockedRefusals: 0,
         overtakeWindowProtected: 0,
+        // Anti-Camping Oncoming Pressure State (Zero-GC!)
+        wrongWayDuration: 0,
+        normalLaneStayTimer: 0,
+        campingPressure: 0,
+        roadblockDistAccum: 0,
+        nextRoadblockDistM: 105,
+        campingRoadblocksSpawned: 0,
+        campingTargetedSpawns: 0,
+        campingForwardReturnReserveM: 0,
         wallPrevented: 0,
         movingWallPrevented: 0,
         clipCorrections: 0,
@@ -1083,14 +1092,14 @@
         return (lo + Math.random() * (hi - lo)) * lvlScale;
       }
       if (laneIdx === 1) {
-        // Lane 1 (Karşı İç): balanced urban oncoming tempo (-44..-62 km/h) for fair high-speed closing readability
-        const lo = Math.max(44, typeDef.oncomingMin + 6);
-        const hi = Math.max(lo + 10, Math.min(62, typeDef.oncomingMax));
+        // Lane 1 (Karşı İç): crisp urban oncoming tempo (-48..-68 km/h) — readable from afar, no empty corridor
+        const lo = Math.max(48, typeDef.oncomingMin + 8);
+        const hi = Math.max(lo + 10, Math.min(68, typeDef.oncomingMax + 4));
         return -(lo + Math.random() * (hi - lo)) * lvlScaleOnc;
       }
-      // Lane 0 (Karşı Dış): calm commercial oncoming tempo (-34..-48 km/h)
-      const lo = Math.max(34, typeDef.oncomingMin);
-      const hi = Math.min(48, Math.max(lo + 8, typeDef.oncomingMax - 4));
+      // Lane 0 (Karşı Dış): balanced commercial oncoming tempo (-38..-54 km/h)
+      const lo = Math.max(38, typeDef.oncomingMin + 2);
+      const hi = Math.min(54, Math.max(lo + 8, typeDef.oncomingMax - 2));
       return -(lo + Math.random() * (hi - lo)) * lvlScaleOnc;
     }
 
@@ -1109,21 +1118,26 @@
       return false;
     }
 
-    // Core Pillar 1 + Coordinated Overtaking Window Invariant:
+    // Core Pillar 1 + Coordinated Overtaking Window + Anti-Camping Fair Return Invariant:
     // Guarantees (a) same-lane clearance, (b) NO forward-lane impossible wall,
-    // (c) wide speed-scaled oncoming gaps for Stage 3 + Nitro overtaking,
-    // (d) coordinated forward <-> oncoming overtaking windows (never seals forward lanes + Lane 1 simultaneously!),
-    // and (e) preserves Selektör open right-lane pockets.
-    _isPlacementFair(laneIdx, zPos, halfL, speedKmh, playerSpeedKmh, excludeIndex) {
+    // (c) tuned oncoming gaps (+25-30% baseline, tightening sharply under wrong-way camping pressure > 5s),
+    // (d) coordinated forward <-> oncoming overtaking windows during fair 0-5s overtakes,
+    // and (e) ALWAYS leaves >=1 forward lane clear whenever an anti-camping oncoming roadblock seals Lanes 0+1!
+    _isPlacementFair(laneIdx, zPos, halfL, speedKmh, playerSpeedKmh, excludeIndex, opts) {
       const isForward = laneIdx >= 2;
       const pSpd = Math.max(60, playerSpeedKmh || 90);
       const policeActive = !!(this.police && this.police.active);
+      const campPressure = this.director.campingPressure || 0;
+      const isRoadblock = !!(opts && opts.isRoadblock);
 
       // Speed-adaptive fair corridor window: 16m at low speeds -> 24m at Stage 3+Nitro (+4m during Police Chase!)
-      const forwardCorridorWin = M.clamp(16 + (pSpd / 260) * 8, 16, 24) + (policeActive ? 4 : 0);
-      // Generous speed-scaled oncoming gaps so players can duck into Lane 1 & return safely even at 280+ km/h!
-      const oncSameGap = M.clamp(56 + Math.max(0, pSpd - 90) * 0.42, 56, 138);
-      const oncAdjGap  = M.clamp(46 + Math.max(0, pSpd - 90) * 0.34, 46, 112);
+      // Slightly wider when forcing player back from wrong-way camping so return to forward lanes is ALWAYS fair!
+      const forwardCorridorWin = M.clamp(16 + (pSpd / 260) * 8, 16, 24) + (policeActive ? 4 : 0) + (campPressure > 0.1 ? 6 : 0);
+      // Baseline oncoming gaps tuned ~25-30% denser than before, tightening dynamically during wrong-way camping (>5s)
+      const baseOncSame = M.clamp(46 + Math.max(0, pSpd - 90) * 0.30, 46, 106);
+      const baseOncAdj  = M.clamp(38 + Math.max(0, pSpd - 90) * 0.24, 38, 86);
+      const oncSameGap = isRoadblock ? 34 : M.lerp(baseOncSame, 26, campPressure);
+      const oncAdjGap  = isRoadblock ? 0  : M.lerp(baseOncAdj, 14, campPressure);
       const adjLane = laneIdx === 2 ? 3 : (laneIdx === 3 ? 2 : (laneIdx === 0 ? 1 : 0));
 
       let otherBlockedInBand = 0;
@@ -1148,23 +1162,26 @@
           if (isForward && ((zPos > o.z && speedKmh > o.speed + 12) || (zPos < o.z && o.speed > speedKmh + 12)) && dz < sumHalfL + 28) {
             return false;
           }
-          if (!isForward && ((zPos < o.z && Math.abs(speedKmh) > Math.abs(o.speed) + 10) || (zPos > o.z && Math.abs(o.speed) > Math.abs(speedKmh) + 10)) && dz < sumHalfL + 44) {
+          if (!isForward && !isRoadblock && ((zPos < o.z && Math.abs(speedKmh) > Math.abs(o.speed) + 10) || (zPos > o.z && Math.abs(o.speed) > Math.abs(speedKmh) + 10)) && dz < sumHalfL + 36) {
             return false;
           }
         }
 
         // 2. Adjacent same-direction corridor protection ("İmkansız Duvar" + "Hareketli Duvar" engelleme!)
+        // Note: intentionally bypassed for paired anti-camping oncoming roadblocks on Lanes 0+1!
         if (o.laneIdx === adjLane || o.targetLaneIdx === adjLane) {
-          const win = isForward ? forwardCorridorWin : oncAdjGap;
-          if (dz < sumHalfL + win) {
-            this.director.wallPrevented++;
-            return false;
+          if (!isRoadblock) {
+            const win = isForward ? forwardCorridorWin : oncAdjGap;
+            if (dz < sumHalfL + win) {
+              this.director.wallPrevented++;
+              return false;
+            }
           }
 
           if (isForward && dz < sumHalfL + 38) {
             forwardHasCloseAdj = true;
           }
-          if (!isForward && o.laneIdx === 1 && dz < sumHalfL + 60) {
+          if (!isForward && o.laneIdx === 1 && dz < sumHalfL + 52) {
             lane1NearAtPos = true;
           }
 
@@ -1192,9 +1209,9 @@
         }
 
         // 3. Coordinated Forward <-> Oncoming Overtaking Window Protection!
-        // When placing an ONCOMING vehicle, ensure it will NOT cross directly beside a stubborn Lane 2 blocker
-        // or a tight forward-lane pair (where right-lane Selektör is blocked) inside the active overtaking zone!
-        if (!isForward && !o.oncoming) {
+        // Active during fair 0-5s overtakes (campPressure === 0): protects Lane 1 overtaking pockets beside forward pinches!
+        // During Anti-Camping (>5s), we instead guarantee >=1 FORWARD lane is open for a fair return!
+        if (!isForward && !o.oncoming && campPressure <= 0.01 && !isRoadblock) {
           const closingMps = (o.speed - speedKmh) / 3.6;
           if (closingMps > 5 && zPos < o.z + 24) {
             const tMeet = Math.max(0, (o.z - zPos) / closingMps);
@@ -1221,7 +1238,7 @@
       }
 
       // Symmetric Coordinated Check: when placing a FORWARD car that forms a tight forward pair,
-      // reject if an approaching Lane 1 oncoming car is already projected to seal that exact overtaking window!
+      // reject if an approaching Lane 1 oncoming car (or anti-camping roadblock!) is projected to cross that zone!
       if (isForward && forwardHasCloseAdj) {
         for (let i = 0; i < this.pool.length; i++) {
           const o = this.pool[i];
@@ -1240,6 +1257,15 @@
         }
       }
 
+      // Anti-Camping Fair Return Guard: if a paired oncoming roadblock is sealing Lanes 0+1, NEVER let both forward lanes close!
+      if (isRoadblock) {
+        if (b2 && b3) {
+          this.director.wallPrevented++;
+          return false;
+        }
+        return true;
+      }
+
       if (b0 && laneIdx !== 0) otherBlockedInBand++;
       if (b1 && laneIdx !== 1) otherBlockedInBand++;
       if (b2 && laneIdx !== 2) otherBlockedInBand++;
@@ -1249,6 +1275,66 @@
         return false;
       }
 
+      return true;
+    }
+
+    // Helper: verifies that at the crossing zone of an anti-camping oncoming roadblock (zCand, speedKmh),
+    // AT LEAST ONE normal forward lane (Lane 2 or Lane 3) remains cleanly open so the player is forced back — NEVER trapped!
+    _hasFairForwardReturnForRoadblock(zCand, roadblockSpdKmh, playerSpeedKmh) {
+      const pSpd = Math.max(70, playerSpeedKmh || 120);
+      for (let i = 0; i < this.pool.length; i++) {
+        const a = this.pool[i];
+        if (!a.active || a.oncoming || a.laneIdx !== 2) continue;
+        // Check if Lane 2 car a will meet this roadblock inside the player approach/escape zone
+        const closingMps = (a.speed - roadblockSpdKmh) / 3.6;
+        if (closingMps <= 4 || zCand > a.z + 20) continue;
+        const tMeet = Math.max(0, (a.z - zCand) / closingMps);
+        if (tMeet > 11.5) continue;
+        const zMeet = a.z + ((pSpd - a.speed) / 3.6) * tMeet;
+        if (zMeet < -240 || zMeet > 35) continue;
+        // If Lane 2 car a meets the roadblock here, check if Lane 3 ALSO has a car within ±30m of a!
+        if (this._hasCloseForwardNeighbor(a, 30)) {
+          return false; // Both forward lanes would be tight right at the roadblock -> try another Z!
+        }
+      }
+      return true;
+    }
+
+    // Spawn a side-by-side oncoming pair sealing BOTH Lane 0 & Lane 1 from the existing Object Pool (Zero-GC!)
+    // Forces a wrong-way camper (>5s) back into normal forward lanes while guaranteeing >=1 forward lane stays open!
+    _spawnOncomingRoadblock(zBase, difficultyLevel, playerSpeedKmh) {
+      const lvl = M.clamp(difficultyLevel, 1, 10);
+      const rbSpd = -(54 + Math.min(14, lvl * 1.3) + Math.random() * 6); // -55..-72 km/h synchronized side-by-side pair
+
+      // Find a fair Z where neither oncoming lane clips AND at least 1 forward lane is guaranteed open at crossing
+      let chosenZ = null;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const zCand = zBase - attempt * 26;
+        if (!this._hasFairForwardReturnForRoadblock(zCand, rbSpd, playerSpeedKmh)) continue;
+        if (!this._isPlacementFair(0, zCand, 2.8, rbSpd, playerSpeedKmh, -1, { isRoadblock: true })) continue;
+        if (!this._isPlacementFair(1, zCand, 2.3, rbSpd, playerSpeedKmh, -1, { isRoadblock: true })) continue;
+        chosenZ = zCand;
+        break;
+      }
+      if (chosenZ === null) return false;
+
+      // Pull two pooled vehicles directly (zero allocations!)
+      const c0 = this._activateVehicle(0, LANE_TYPES_ONC_OUTER, chosenZ, lvl, playerSpeedKmh, {
+        speedMin: Math.abs(rbSpd), speedMax: Math.abs(rbSpd), tag: 'roadblock', isRoadblock: true, fixedZ: true
+      });
+      if (!c0) return false;
+      const c1 = this._activateVehicle(1, LANE_TYPES_ONC_INNER, chosenZ - 1.5, lvl, playerSpeedKmh, {
+        speedMin: Math.abs(rbSpd), speedMax: Math.abs(rbSpd), tag: 'roadblock', isRoadblock: true, fixedZ: true
+      });
+      if (!c1) {
+        // Keep single vehicle as targeted pressure rather than wasting it
+        return false;
+      }
+      // Lock identical speeds so the pair stays side-by-side like an unmistakable oncoming wall!
+      c1.baseSpeed = c0.baseSpeed;
+      c1.speed = c0.speed;
+      this.director.campingRoadblocksSpawned++;
+      this.director.campingForwardReturnReserveM = Math.max(this.director.campingForwardReturnReserveM, 42);
       return true;
     }
 
@@ -1268,9 +1354,10 @@
 
       // Try base Z and up to 2 slightly deeper behind-fog offsets; if none is fair, SKIP (NO blind fallback!)
       let chosenZ = null;
-      for (let attempt = 0; attempt < 3; attempt++) {
+      const maxAttempts = (opts && opts.fixedZ) ? 1 : 3;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
         const zCand = zTryBase - attempt * 24;
-        if (this._isPlacementFair(laneIdx, zCand, tc.type.halfL, spd, playerSpeedKmh, tc.index)) {
+        if (this._isPlacementFair(laneIdx, zCand, tc.type.halfL, spd, playerSpeedKmh, tc.index, opts)) {
           chosenZ = zCand;
           break;
         }
@@ -1407,6 +1494,16 @@
       const forwardCorridorWin = M.clamp(16 + (pSpd / 260) * 8, 16, 24) + (policeActive ? 4 : 0);
       const slalomGap = forwardCorridorWin + M.lerp(8, 5, (lvl - 1) / 9);
 
+      // Priority 0: While forcing a wrong-way camper back to forward lanes, spawn only clean solo traffic so >=1 lane stays open!
+      if (d.campingForwardReturnReserveM > 0 || d.campingPressure > 0.15) {
+        d.lastPatternName = 'camping_return_solo';
+        const lane = d.lastSoloLane === 2 ? 3 : 2;
+        d.lastSoloLane = lane;
+        this._pushPatternStep(lane, lane === 3 ? LANE_TYPES_RIGHT_CALM : LANE_TYPES_LEFT_FAST, 0, 0, 0, false, 'solo');
+        this._patternBreathAfter = 0.75;
+        return;
+      }
+
       // Priority 1: Periodic Selektör (High-Beam) Cruiser opportunity in Lane 2 with open Lane 3!
       if (!policeActive && pSpd >= 90 && d.distSinceHighBeam >= (195 - lvl * 5)) {
         d.distSinceHighBeam = 0;
@@ -1504,12 +1601,33 @@
         else activeForward++;
       }
 
-      // Speed-adaptive active caps (rich forward traffic + ~50% sparser oncoming for high-speed overtakes):
+      // Anti-Camping Continuous Wrong-Way Timer (Zero-GC!)
+      // 0-5s: Fair overtaking window; >5s: escalating oncoming pressure & side-by-side oncoming roadblocks!
+      // Returning to normal forward lanes for >= 1.75s smoothly resets the camping counter.
+      if (car.x < -0.55 && pSpd > 35) {
+        d.wrongWayDuration += dt;
+        d.normalLaneStayTimer = 0;
+      } else if (car.x >= -0.35) {
+        d.normalLaneStayTimer += dt;
+        if (d.normalLaneStayTimer >= 1.75) {
+          d.wrongWayDuration = Math.max(0, d.wrongWayDuration - dt * 6.0);
+        } else {
+          // Slow decay during brief lane dips so dipping right for 0.3s cannot exploit-reset the timer!
+          d.wrongWayDuration = Math.max(0, d.wrongWayDuration - dt * 0.35);
+        }
+      }
+      d.campingPressure = d.wrongWayDuration > 5.0 ? M.clamp((d.wrongWayDuration - 5.0) / 5.0, 0, 1) : 0;
+      const campPressure = d.campingPressure;
+
+      // Speed-adaptive active caps:
+      // Baseline oncoming +25-30% denser (4..7); under wrong-way camping (>5s) dynamically scales up to 11 from existing 34-car pool!
       const highSpeedBonus = pSpd > 160 ? (pSpd > 230 ? 4 : 2) : 0;
       let maxForward = M.clamp(12 + Math.floor(lvl * 0.8) + highSpeedBonus, 12, 21);
       if (pSpd < 65) maxForward = Math.min(maxForward, 9);
       if (policeActive) maxForward = Math.min(maxForward, 18);
-      const maxOncoming = M.clamp(3 + Math.floor((lvl - 1) * 0.35), 3, 6);
+      if (campPressure > 0.2) maxForward = Math.min(maxForward, 14); // Guarantee generous forward return room during anti-camping!
+      const baseMaxOncoming = M.clamp(4 + Math.floor((lvl - 1) * 0.35), 4, 7);
+      const maxOncoming = Math.min(12, baseMaxOncoming + Math.round(campPressure * 5));
 
       // Distance & true closing-speed driven progress (NO fixed timers!)
       const playerMoveM = (pSpd / 3.6) * dt;
@@ -1523,11 +1641,12 @@
       }
       const fwdDeltaM = forwardFlowMps * dt;
 
-      // Oncoming traffic closes at (playerSpeed + ~52 km/h balanced city tempo)
-      const oncDeltaM = ((Math.max(25, pSpd) + 52) / 3.6) * dt;
+      // Oncoming traffic closes at (playerSpeed + ~56 km/h balanced city tempo)
+      const oncDeltaM = ((Math.max(25, pSpd) + 56) / 3.6) * dt;
 
       d.distSinceHighBeam += playerMoveM;
       if (d.rightLaneReserveM > 0) d.rightLaneReserveM = Math.max(0, d.rightLaneReserveM - fwdDeltaM);
+      if (d.campingForwardReturnReserveM > 0) d.campingForwardReturnReserveM = Math.max(0, d.campingForwardReturnReserveM - fwdDeltaM);
 
       const fogZ = this._getFogSpawnZ();
 
@@ -1594,20 +1713,59 @@
         }
       }
 
-      // ---- 2. Oncoming Distance-Based Spawning (~50% sparser + speed-scaled wide overtaking windows + deeper Z!) ----
+      // ---- 2. Oncoming Distance-Based Spawning (+25-30% tuned baseline + Dynamic Anti-Camping Pressure & Roadblocks!) ----
       d.oncomingMeterAccum += oncDeltaM;
-      if (d.oncomingMeterAccum >= d.nextOncomingTriggerM && activeOncoming < maxOncoming) {
-        // Favor outer oncoming Lane 0 slightly (56%) so inner Lane 1 stays cleanly usable for rhythmic overtakes
-        const oncLane = Math.random() < (0.42 + (lvl - 1) * 0.01) ? 1 : 0;
+
+      // Anti-Camping Side-by-Side Oncoming Roadblock (seals BOTH Lane 0 & Lane 1 when camping > 5s!)
+      let roadblockPending = false;
+      if (d.wrongWayDuration > 5.0) {
+        d.roadblockDistAccum += oncDeltaM;
+        // First roadblock fires quickly past 5.0s; subsequent roadblocks repeat every ~105-145m with priority over solo spawns!
+        if (d.roadblockDistAccum >= d.nextRoadblockDistM) {
+          roadblockPending = true;
+          if (activeOncoming <= maxOncoming - 2) {
+            const rbZ = this._getOncomingSpawnZ(pSpd) + 35; // Far ahead with clear headlights (~420-495m), unmistakable wall!
+            const placedRb = this._spawnOncomingRoadblock(rbZ, lvl, pSpd);
+            if (placedRb) {
+              d.roadblockDistAccum = 0;
+              d.nextRoadblockDistM = M.lerp(135, 95, campPressure) + Math.random() * 22;
+              d.oncomingMeterAccum = 0;
+              roadblockPending = false;
+            }
+          }
+        }
+      } else {
+        // Prime first roadblock so it deploys swiftly once wrongWayDuration crosses 5.0s!
+        d.roadblockDistAccum = 78;
+        d.nextRoadblockDistM = 95;
+      }
+
+      // Compute dynamic oncoming trigger interval (baseline +25-30% tighter, compressing sharply under camping pressure!)
+      const baseOnc = M.lerp(94, 58, (lvl - 1) / 9);
+      const speedGapBonus = Math.max(0, (pSpd - 110) * 0.32);
+      const campIntervalScale = M.lerp(1.0, 0.36, campPressure);
+      const effectiveOncTrigger = Math.min(d.nextOncomingTriggerM, (baseOnc + speedGapBonus) * campIntervalScale);
+
+      // Pause solo oncoming spawns briefly while a side-by-side roadblock is queued so solo cars never block the pair!
+      if (!roadblockPending && d.oncomingMeterAccum >= effectiveOncTrigger && activeOncoming < maxOncoming) {
+        let oncLane;
+        let targetedCamp = false;
+        if (d.wrongWayDuration > 5.0 && Math.random() < M.lerp(0.68, 0.86, campPressure)) {
+          // Actively target the exact oncoming lane the camper is occupying!
+          oncLane = car.x < -3.6 ? 0 : 1;
+          targetedCamp = true;
+        } else {
+          // Normal baseline: balanced mix across Lane 0 (52%) & Lane 1 (48%) so neither lane is endlessly empty
+          oncLane = Math.random() < (0.46 + (lvl - 1) * 0.01) ? 1 : 0;
+        }
         const oncTypes = oncLane === 1 ? LANE_TYPES_ONC_INNER : LANE_TYPES_ONC_OUTER;
-        const oncSpawnZ = this._getOncomingSpawnZ(pSpd) - Math.random() * 20;
-        const spawned = this._activateVehicle(oncLane, oncTypes, oncSpawnZ, lvl, pSpd, { tag: 'oncoming' });
+        const oncSpawnZ = this._getOncomingSpawnZ(pSpd) - Math.random() * 18;
+        const spawned = this._activateVehicle(oncLane, oncTypes, oncSpawnZ, lvl, pSpd, { tag: targetedCamp ? 'camp_target' : 'oncoming' });
+        if (spawned && targetedCamp) d.campingTargetedSpawns++;
         d.oncomingMeterAccum = 0;
-        const baseOnc = M.lerp(122, 74, (lvl - 1) / 9);
-        const speedGapBonus = Math.max(0, (pSpd - 110) * 0.44);
         d.nextOncomingTriggerM = spawned
-          ? (baseOnc + speedGapBonus) * (0.85 + Math.random() * 0.35)
-          : (26 + speedGapBonus * 0.25);
+          ? (baseOnc + speedGapBonus) * campIntervalScale * (0.84 + Math.random() * 0.32)
+          : (18 + speedGapBonus * 0.15);
       }
     }
 
@@ -1625,7 +1783,7 @@
       d.forwardMeterAccum = 0;
       d.oncomingMeterAccum = 0;
       d.nextForwardTriggerM = 22;
-      d.nextOncomingTriggerM = 115;
+      d.nextOncomingTriggerM = 90;
       d.breathDistRemaining = 0;
       d.rightLaneReserveM = 0;
       d.distSinceHighBeam = 120;
@@ -1639,13 +1797,21 @@
       d.stubbornRefusals = 0;
       d.rightBlockedRefusals = 0;
       d.overtakeWindowProtected = 0;
+      d.wrongWayDuration = 0;
+      d.normalLaneStayTimer = 0;
+      d.campingPressure = 0;
+      d.roadblockDistAccum = 72;
+      d.nextRoadblockDistM = 95;
+      d.campingRoadblocksSpawned = 0;
+      d.campingTargetedSpawns = 0;
+      d.campingForwardReturnReserveM = 0;
       d.wallPrevented = 0;
       d.movingWallPrevented = 0;
       d.clipCorrections = 0;
       d.highBeamScenarios = 0;
       this._highBeamActionCooldown = 0;
 
-      // Seed a lively boulevard opening (10 staggered forward + 2 well-spaced oncoming with wide overtaking pocket!)
+      // Seed a lively boulevard opening (10 staggered forward + 3 well-spaced oncoming)
       this._activateVehicle(3, LANE_TYPES_RIGHT_CALM, -48, difficultyLevel, 80, { speedMin: 56, speedMax: 64, tag: 'opening' });
       this._activateVehicle(2, LANE_TYPES_HIGHBEAM, -86, difficultyLevel, 80, { speedMin: 72, speedMax: 78, isYield: true, tag: 'highbeam' });
       this._activateVehicle(3, LANE_TYPES_RIGHT_CONVOY, -124, difficultyLevel, 80, { speedMin: 52, speedMax: 60, tag: 'opening' });
@@ -1656,8 +1822,9 @@
       this._activateVehicle(2, LANE_TYPES_LEFT_FAST, -314, difficultyLevel, 80, { speedMin: 86, speedMax: 96, tag: 'opening' });
       this._activateVehicle(3, LANE_TYPES_RIGHT_CALM, -352, difficultyLevel, 80, { speedMin: 56, speedMax: 64, tag: 'opening' });
       this._activateVehicle(2, LANE_TYPES_SLALOM_LEFT, -386, difficultyLevel, 80, { speedMin: 84, speedMax: 94, tag: 'opening' });
-      this._activateVehicle(0, LANE_TYPES_ONC_OUTER, -165, difficultyLevel, 80, { tag: 'oncoming' });
-      this._activateVehicle(1, LANE_TYPES_ONC_INNER, -355, difficultyLevel, 80, { tag: 'oncoming' });
+      this._activateVehicle(0, LANE_TYPES_ONC_OUTER, -155, difficultyLevel, 80, { tag: 'oncoming' });
+      this._activateVehicle(1, LANE_TYPES_ONC_INNER, -295, difficultyLevel, 80, { tag: 'oncoming' });
+      this._activateVehicle(0, LANE_TYPES_ONC_OUTER, -425, difficultyLevel, 80, { tag: 'oncoming' });
     }
 
     // ==================== 6. SAFE LANE-CHANGE VALIDATOR ====================
@@ -2138,6 +2305,10 @@
         stubbornRefusals: this.director.stubbornRefusals,
         rightBlockedRefusals: this.director.rightBlockedRefusals,
         overtakeWindowProtected: this.director.overtakeWindowProtected,
+        wrongWayDuration: +this.director.wrongWayDuration.toFixed(2),
+        campingPressure: +this.director.campingPressure.toFixed(2),
+        campingRoadblocksSpawned: this.director.campingRoadblocksSpawned,
+        campingTargetedSpawns: this.director.campingTargetedSpawns,
         wallPrevented: this.director.wallPrevented,
         movingWallPrevented: this.director.movingWallPrevented,
         clipCorrections: this.director.clipCorrections,

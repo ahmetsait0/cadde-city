@@ -610,7 +610,7 @@ body.radio-hover, body.radio-hover * { cursor: pointer !important; }
 /* ==================== TOAST & SPEECH BUBBLES ==================== */
 #toast {
   position: fixed;
-  top: clamp(74px, 14vh, 118px);
+  top: clamp(66px, 9.5vh, 88px);
   left: 50%;
   transform: translateX(-50%) translateY(-10px);
   z-index: 30;
@@ -2095,7 +2095,7 @@ body.is-mobile-device.is-portrait-lock .rotate-card {
 
 #wrongway-badge {
   position: fixed;
-  top: clamp(112px, 18vh, 152px);
+  top: clamp(110px, 15.2vh, 134px);
   left: 50%;
   transform: translateX(-50%);
   padding: 6px 16px;
@@ -2111,6 +2111,17 @@ body.is-mobile-device.is-portrait-lock .rotate-card {
   animation: wwPulse 0.65s ease-in-out infinite alternate;
 }
 #wrongway-badge.hidden { display: none; }
+#wrongway-badge.ww-danger {
+  border-color: rgba(239, 68, 68, 0.92);
+  background: linear-gradient(90deg, rgba(153, 27, 27, 0.88), rgba(180, 83, 9, 0.86));
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.42);
+}
+#police-hud.police-wanted-mode {
+  border-color: rgba(245, 158, 11, 0.85);
+}
+#police-hud.police-wanted-mode #police-bar-fill {
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+}
 #wrongway-dist {
   padding: 2px 7px;
   border-radius: 999px;
@@ -2125,7 +2136,7 @@ body.is-mobile-device.is-portrait-lock .rotate-card {
 
 #police-hud {
   position: fixed;
-  top: clamp(146px, 21.5vh, 188px);
+  top: clamp(154px, 21vh, 182px);
   left: 50%;
   transform: translateX(-50%);
   padding: 7px 16px;
