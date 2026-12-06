@@ -2805,6 +2805,8 @@ body.is-mobile-device .vibe-mult-pill {
   background: #121212;
   visibility: hidden;
   pointer-events: none;
+  will-change: transform;
+  contain: layout style;
 }
 #spotify-screen.on {
   visibility: visible;

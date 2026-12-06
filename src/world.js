@@ -1171,14 +1171,20 @@
       }
 
       const isGreen = Math.floor(nowSec / 6) % 2 === 0;
-      for (let i = 0; i < this.trafficLightBulbs.length; i++) {
-        const tl = this.trafficLightBulbs[i];
-        tl.redM.color.setHex(isGreen ? 0x450a0a : 0xff2222);
-        tl.grnM.color.setHex(isGreen ? 0x22c55e : 0x052e16);
+      if (this._lastTlGreen !== isGreen) {
+        this._lastTlGreen = isGreen;
+        for (let i = 0; i < this.trafficLightBulbs.length; i++) {
+          const tl = this.trafficLightBulbs[i];
+          tl.redM.color.setHex(isGreen ? 0x450a0a : 0xff2222);
+          tl.grnM.color.setHex(isGreen ? 0x22c55e : 0x052e16);
+        }
       }
       const beaconOn = Math.floor(nowSec * 2) % 2 === 0;
-      for (let i = 0; i < this.beaconMats.length; i++) {
-        this.beaconMats[i].color.setHex(beaconOn ? 0xff2222 : 0x450a0a);
+      if (this._lastBeaconOn !== beaconOn) {
+        this._lastBeaconOn = beaconOn;
+        for (let i = 0; i < this.beaconMats.length; i++) {
+          this.beaconMats[i].color.setHex(beaconOn ? 0xff2222 : 0x450a0a);
+        }
       }
 
       // Animate sidewalk bikini NPCs walking & reactions (skip distant off-screen chunks to save CPU/GPU matrix updates)

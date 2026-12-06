@@ -2842,17 +2842,17 @@
       g.fillText(dur > 0 ? M.fmtTime(dur) : '∞', ix + iw, 254);
       g.textAlign = 'left';
 
-      // Spectrum analyzer
+      // Spectrum analyzer (single shared vertical gradient outside the bar loop — zero per-bar allocations!)
       const spec = (tapeState.playing && audio.ready) ? audio.getSpectrum() : null;
       const nb = this.specLevels.length, bw = iw / nb;
+      const sg = g.createLinearGradient(0, 336, 0, 270);
+      sg.addColorStop(0, tr.color2); sg.addColorStop(1, tr.color);
+      g.fillStyle = sg;
       for (let i = 0; i < nb; i++) {
         const v = spec ? spec[Math.min(spec.length - 1, 1 + Math.floor(i * 1.9))] / 255 : 0;
         this.specLevels[i] = Math.max(v, this.specLevels[i] - dt * 1.8);
         const bh = 4 + this.specLevels[i] * 66;
         const by = 336 - bh;
-        const sg = g.createLinearGradient(0, 336, 0, 270);
-        sg.addColorStop(0, tr.color2); sg.addColorStop(1, tr.color);
-        g.fillStyle = sg;
         roundRectPath(g, ix + i * bw + 2, by, bw - 4, bh, 3); g.fill();
       }
 

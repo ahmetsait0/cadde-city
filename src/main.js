@@ -80,14 +80,16 @@
       renderer = new THREE.WebGLRenderer({ antialias: false });
     }
 
-    const AUTO_DPR_LADDER = [1.0, 1.25, 1.5, 2.0, 2.25];
+    const AUTO_DPR_LADDER_MOBILE = [1.0, 1.25, 1.5, 2.0, 2.25];
+    const AUTO_DPR_LADDER_DESKTOP = [0.85, 1.0, 1.15, 1.25, 1.5];
     let graphicsQuality = store.get('graphicsQuality');
     if (graphicsQuality !== 'low' && graphicsQuality !== 'high') graphicsQuality = 'auto';
 
     function getAutoDprRungs() {
       const devDpr = window.devicePixelRatio || 1;
-      const maxAuto = Math.min(devDpr, 2.25);
-      const rungs = AUTO_DPR_LADDER.filter(v => v <= maxAuto + 0.001);
+      const ladder = isMobileDevice ? AUTO_DPR_LADDER_MOBILE : AUTO_DPR_LADDER_DESKTOP;
+      const maxAuto = isMobileDevice ? Math.min(devDpr, 2.25) : Math.min(Math.max(devDpr, 1.0), 1.5);
+      const rungs = ladder.filter(v => v <= maxAuto + 0.001);
       if (rungs.length === 0) rungs.push(Math.min(devDpr, 1.0));
       else if (maxAuto - rungs[rungs.length - 1] > 0.05) rungs.push(Number(maxAuto.toFixed(2)));
       return rungs;
@@ -95,7 +97,7 @@
 
     function getInitialAutoDpr() {
       const devDpr = window.devicePixelRatio || 1;
-      return isMobileDevice ? Math.min(devDpr, 2.0) : Math.min(devDpr, 1.5);
+      return isMobileDevice ? Math.min(devDpr, 2.0) : Math.min(devDpr, 1.25);
     }
 
     const dynRes = {
@@ -110,10 +112,10 @@
 
     function computeDesiredDpr() {
       const devDpr = window.devicePixelRatio || 1;
-      if (graphicsQuality === 'low') return 1.0;
-      if (graphicsQuality === 'high') return Math.min(devDpr, 2.5);
-      if (!isMobileDevice) return Math.min(devDpr, 1.5);
-      return M.clamp(dynRes.targetDpr, 1.0, Math.min(devDpr, 2.25));
+      if (graphicsQuality === 'low') return isMobileDevice ? 1.0 : 0.9;
+      if (graphicsQuality === 'high') return Math.min(devDpr, isMobileDevice ? 2.5 : 2.0);
+      const maxAuto = isMobileDevice ? Math.min(devDpr, 2.25) : Math.min(Math.max(devDpr, 1.0), 1.5);
+      return M.clamp(dynRes.targetDpr, isMobileDevice ? 1.0 : 0.85, maxAuto);
     }
 
     const initialDpr = Number(computeDesiredDpr().toFixed(2));
@@ -1258,7 +1260,6 @@
 
       resetRunState();
       gameState = 'playing';
-      if (spotify) spotify.ensureLoaded();
       pausedByPortrait = false;
       ui.setScreenState('playing');
       ui.updateHud(run, car, store.get('highScore'), {
@@ -1606,7 +1607,7 @@
         dynRes.appliedDpr = nextDpr;
         renderer.setPixelRatio(nextDpr);
         renderer.setSize(window.innerWidth, window.innerHeight, false);
-        fx.setDynamicLow(graphicsQuality === 'auto' && isMobileDevice && nextDpr <= 1.25);
+        fx.setDynamicLow(graphicsQuality === 'auto' && nextDpr <= (isMobileDevice ? 1.25 : 1.0));
       } else if (forceResize) {
         renderer.setSize(window.innerWidth, window.innerHeight, false);
       }
@@ -1641,7 +1642,7 @@
     }
 
     function tickDynamicResolution(rawDt) {
-      if (!isMobileDevice || graphicsQuality !== 'auto' || gameState !== 'playing' || isPortraitBlocked || document.hidden) {
+      if (graphicsQuality !== 'auto' || gameState !== 'playing' || isPortraitBlocked || document.hidden) {
         dynRes.sampleFrames = 0;
         dynRes.sampleTime = 0;
         return;
@@ -1818,14 +1819,33 @@
       else if (id === 'voldown') changeTapeVolume(-0.05);
     }
 
+    let _lastRadioRaycastAt = 0;
+    let _lastRadioHover = false;
     window.addEventListener('mousemove', e => {
       if (isMobileDevice || gameState !== 'playing') return;
-      const hit = (e.target === renderer.domElement || e.target === fxCanvas) ? radioHitTest(e.clientX, e.clientY) : null;
-      tapeState.hover = hit && hit.kind === 'btn' ? hit.id : null;
-      document.body.classList.toggle('radio-hover', !!(hit && hit.kind !== 'screen'));
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const inDashZone = e.clientX > vw * 0.34 && e.clientY > vh * 0.40;
+      let hit = null;
+      if (inDashZone && (e.target === renderer.domElement || e.target === fxCanvas)) {
+        const nowMs = performance.now();
+        if (nowMs - _lastRadioRaycastAt >= 65) {
+          _lastRadioRaycastAt = nowMs;
+          hit = radioHitTest(e.clientX, e.clientY);
+          tapeState.hover = hit && hit.kind === 'btn' ? hit.id : null;
+          const nextHover = !!(hit && hit.kind !== 'screen');
+          if (nextHover !== _lastRadioHover) {
+            _lastRadioHover = nextHover;
+            document.body.classList.toggle('radio-hover', nextHover);
+          }
+        }
+      } else if (_lastRadioHover || tapeState.hover) {
+        tapeState.hover = null;
+        _lastRadioHover = false;
+        document.body.classList.remove('radio-hover');
+      }
       if (hit || !mouseLookEnabled || camViewMode === 'chase') return;
-      let nx = (e.clientX / window.innerWidth) * 2 - 1;
-      let ny = (e.clientY / window.innerHeight) * 2 - 1;
+      let nx = (e.clientX / vw) * 2 - 1;
+      let ny = (e.clientY / vh) * 2 - 1;
       if (Math.abs(nx) < 0.14) nx = 0; else nx = (nx - Math.sign(nx) * 0.14) / 0.86;
       if (Math.abs(ny) < 0.18) ny = 0; else ny = (ny - Math.sign(ny) * 0.18) / 0.82;
       lookState.mouseNormX = M.clamp(nx, -1, 1);
@@ -1942,9 +1962,11 @@
     });
 
     // ==================== 8. ZERO-GC PHYSICS & SCORING STEP ====================
-    let screenRefreshAccum = 0;
-    let mirrorRefreshAccum = 0;
-    let minimapRefreshAccum = 0;
+    // Staggered initial offsets so cluster, radio, mirror & minimap NEVER upload GPU textures on the same frame!
+    let clusterRefreshAccum = 0.0;
+    let radioRefreshAccum = 0.037;
+    let mirrorRefreshAccum = 0.021;
+    let minimapRefreshAccum = 0.011;
 
     function updateCassetteLogic(dt) {
       if (tapeState.lookTimer > 0) tapeState.lookTimer = Math.max(0, tapeState.lookTimer - dt);
@@ -2463,32 +2485,44 @@
       });
       updateCamera(dt, nowSec);
 
-      // Throttled GPU & 2D Canvas refreshes (adapts to mobile quality mode + skip off-screen/collapsed uploads)
-      const lightMobileCadence = graphicsQuality === 'low' || (isMobileDevice && graphicsQuality === 'auto' && dynRes.appliedDpr <= 1.25);
-      const screenInterval = lightMobileCadence ? 0.08 : (isMobileDevice ? 0.055 : 0.044);
-      const mirrorInterval = lightMobileCadence ? 0.10 : (isMobileDevice ? 0.068 : 0.055);
-      const minimapInterval = lightMobileCadence ? 0.065 : (isMobileDevice ? 0.048 : 0.036);
+      // Staggered GPU & 2D Canvas refreshes (max 1 heavy WebGL texImage2D upload per frame -> zero PC micro-stutter!)
+      const lightCadence = graphicsQuality === 'low' || (graphicsQuality === 'auto' && dynRes.appliedDpr <= (isMobileDevice ? 1.25 : 1.0));
+      const clusterInterval = lightCadence ? 0.095 : (isMobileDevice ? 0.075 : 0.068);
+      const radioInterval = lightCadence ? 0.16 : (isMobileDevice ? 0.13 : 0.115);
+      const mirrorInterval = lightCadence ? 0.12 : (isMobileDevice ? 0.095 : 0.088);
+      const minimapInterval = lightCadence ? 0.085 : (isMobileDevice ? 0.068 : 0.062);
 
-      screenRefreshAccum += dt;
-      if (screenRefreshAccum >= screenInterval) {
-        if (camViewMode !== 'chase') {
-          if (lookState.yaw > -1.25 && lookState.yaw < 0.85) {
-            playerCar.drawRadioScreen(nowSec, screenRefreshAccum, tapeState, htmlAudio, audio);
-          }
-          if (lookState.yaw > -0.58 && lookState.yaw < 0.65) {
-            playerCar.updateCluster(nowSec, car, weatherMode, manualMode, acState.level, tapeState);
-          }
-        }
-        screenRefreshAccum = 0;
-      }
       const polState = traffic.getPoliceState();
+      let didTextureUpload = false;
+
+      clusterRefreshAccum += dt;
+      if (clusterRefreshAccum >= clusterInterval) {
+        if (camViewMode !== 'chase' && lookState.yaw > -0.58 && lookState.yaw < 0.65) {
+          playerCar.updateCluster(nowSec, car, weatherMode, manualMode, acState.level, tapeState);
+          didTextureUpload = true;
+        }
+        clusterRefreshAccum = 0;
+      }
+
+      radioRefreshAccum += dt;
+      if (!didTextureUpload && radioRefreshAccum >= radioInterval) {
+        const spotifyCovers = !!(spotify && spotify.isVisibleOnScreen());
+        if (camViewMode !== 'chase' && !spotifyCovers && lookState.yaw > -1.25 && lookState.yaw < 0.85) {
+          playerCar.drawRadioScreen(nowSec, radioRefreshAccum, tapeState, htmlAudio, audio);
+          didTextureUpload = true;
+        }
+        radioRefreshAccum = 0;
+      }
+
       mirrorRefreshAccum += dt;
-      if (mirrorRefreshAccum >= mirrorInterval) {
+      if (!didTextureUpload && mirrorRefreshAccum >= mirrorInterval) {
         if (camViewMode !== 'chase' && lookState.yaw > -0.75 && lookState.yaw < 1.15) {
           playerCar.updateMirror(car.x, weatherMode, traffic.pool, polState);
+          didTextureUpload = true;
         }
         mirrorRefreshAccum = 0;
       }
+
       minimapRefreshAccum += dt;
       if (minimapRefreshAccum >= minimapInterval) {
         if (!ui.minimapCollapsed) {
@@ -2517,7 +2551,7 @@
       const speedFov = M.clamp((Math.abs(car.speed) - 80) * 0.055, 0, 8.5);
       const targetFov = (camViewMode === 'chase' ? 68 : 75) + speedFov + (car.nitroActive ? 8.5 : 0);
       chaseCam.fov = M.expDamp(chaseCam.fov, targetFov, 7, dt);
-      if (Math.abs(camera.fov - chaseCam.fov) > 0.04) {
+      if (Math.abs(camera.fov - chaseCam.fov) > 0.12) {
         camera.fov = chaseCam.fov;
         camera.updateProjectionMatrix();
       }
