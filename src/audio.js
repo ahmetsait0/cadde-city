@@ -200,6 +200,21 @@
       this.sirenGain.connect(this.master);
       this.sirenOsc.start();
 
+      // Persistent Zero-GC 2M+ Police Helicopter Rotor Thump (muted until 2M+ police chase activates)
+      this.heliNoise = this.ctx.createBufferSource();
+      this.heliNoise.buffer = this.noiseBuf;
+      this.heliNoise.loop = true;
+      this.heliFilter = this.ctx.createBiquadFilter();
+      this.heliFilter.type = 'lowpass';
+      this.heliFilter.frequency.value = 145;
+      this.heliFilter.Q.value = 2.6;
+      this.heliGain = this.ctx.createGain();
+      this.heliGain.gain.value = 0.0001;
+      this.heliNoise.connect(this.heliFilter);
+      this.heliFilter.connect(this.heliGain);
+      this.heliGain.connect(this.master);
+      this.heliNoise.start();
+
       // Apply any car profile & Stage level selected before audio.init()
       this._applyStageTone();
 
@@ -436,6 +451,24 @@
       this.sirenOsc.frequency.setTargetAtTime(freq, now, 0.035);
       this.sirenFilter.frequency.setTargetAtTime(freq * 1.25, now, 0.04);
       this.sirenGain.gain.setTargetAtTime(0.045 + prox * 0.085, now, 0.07);
+    }
+
+    // Continuous zero-GC 2M+ Police Helicopter rhythmic rotor chop
+    updateHeliRotor(active, fadeAlpha, inBeam, nowSec) {
+      if (!this.ready || !this.ctx || !this.heliGain || !this.heliFilter) return;
+      const now = this.ctx.currentTime;
+      const a = Math.max(0, Math.min(1, fadeAlpha || 0));
+      if (!active || a <= 0.01 || this.muted || this.paused) {
+        this.heliGain.gain.setTargetAtTime(0.0001, now, 0.09);
+        return;
+      }
+      // Subtle rhythmic ~10.5 Hz twin-blade thump, subtly deeper & clearer when caught inside the spotlight!
+      const wave = 0.5 + 0.5 * Math.sin(nowSec * Math.PI * 2 * 10.5);
+      const chop = 0.38 + 0.62 * wave * wave;
+      const targetGain = (inBeam ? 0.145 : 0.095) * a * chop;
+      const targetCutoff = 115 + chop * 95 + (inBeam ? 38 : 0);
+      this.heliFilter.frequency.setTargetAtTime(targetCutoff, now, 0.03);
+      this.heliGain.gain.setTargetAtTime(Math.max(0.0001, targetGain), now, 0.025);
     }
 
     // Exhaust Pop-Bang crackle on downshift / throttle lift (when Pop-Bang upgrade enabled)

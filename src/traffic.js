@@ -10,14 +10,15 @@
     '68 TKS 924', '34 FB 1907', '68 AKS 190', '68 EGE 068'
   ];
 
-  // 34-Vehicle Typed Object Pool Blueprint (covers all 7 authentic sculpted Turkish low-poly classes)
-  // 10 sedan, 5 coupe, 5 sahin, 4 taxi, 4 doblo, 3 minibus, 3 truck
+  // 38-Vehicle Typed Object Pool Blueprint (34 core city/highway + 2 pre-allocated 1M+ Undercover Police + 2 Long Intercity TIRs)
+  // 10 sedan, 5 coupe, 5 sahin, 4 taxi, 4 doblo, 3 minibus, 3 truck, 2 undercover, 2 long_tir
   const POOL_BLUEPRINT = [
     'sedan', 'doblo', 'sahin', 'minibus', 'coupe', 'taxi', 'truck', 'sedan',
     'doblo', 'sedan', 'minibus', 'coupe', 'taxi', 'sahin', 'truck', 'sedan',
     'doblo', 'sedan', 'minibus', 'coupe', 'taxi', 'sahin', 'truck', 'sedan',
     'sedan', 'coupe', 'sahin', 'sedan', 'taxi', 'doblo', 'sedan', 'coupe',
-    'sahin', 'sedan'
+    'sahin', 'sedan',
+    'undercover', 'long_tir', 'undercover', 'long_tir'
   ];
 
   // Static lane-hierarchy type priority lists (zero runtime array allocations)
@@ -29,6 +30,10 @@
   const LANE_TYPES_HIGHBEAM     = ['sedan', 'sahin', 'doblo', 'taxi'];              // Lane 2: Selektör yield scenario cruiser
   const LANE_TYPES_ONC_INNER    = ['sedan', 'coupe', 'taxi', 'sahin'];              // Lane 1: oncoming inner (fast)
   const LANE_TYPES_ONC_OUTER    = ['truck', 'minibus', 'doblo', 'taxi', 'sedan'];   // Lane 0: oncoming outer (calm/commercial)
+  // 1M+ E-90 Endgame threat type lists (strictly gated behind endgamePhase >= 1)
+  const LANE_TYPES_UNDERCOVER_ONLY = ['undercover'];
+  const LANE_TYPES_LONG_TIR_ONLY   = ['long_tir'];
+  const LANE_TYPES_ONC_OUTER_E90   = ['long_tir', 'truck', 'minibus', 'doblo', 'sedan'];
 
   // Build a beveled sculpted side-profile ExtrudeGeometry centered along X (width) with -Z = FRONT, +Z = REAR
   function makeVehicleProfileGeo(pointsZY, width, bevel = 0.055) {
@@ -76,6 +81,8 @@
       this.headMat = new THREE.MeshBasicMaterial({ color: 0xfffce0, toneMapped: false });
       this.oncomingHeadMat = new THREE.MeshBasicMaterial({ color: 0xfffff2, toneMapped: false, fog: false });
       this.amberMarkerMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, toneMapped: false });
+      this.redContourMat = new THREE.MeshBasicMaterial({ color: 0xff2233, toneMapped: false });
+      this.undercoverGlassMat = new THREE.MeshStandardMaterial({ color: 0x050912, metalness: 0.92, roughness: 0.08, envMapIntensity: 1.25 });
       this.shadowMat = new THREE.MeshBasicMaterial({ map: texFactory.getShadowTexture(), transparent: true, depthWrite: false });
       this.taxiSignMat = new THREE.MeshBasicMaterial({ map: texFactory.makeTaxiSignTexture(), toneMapped: false });
       this.dolmusSignMat = new THREE.MeshBasicMaterial({ map: texFactory.makeDolmusSignTexture(), toneMapped: false });
@@ -195,7 +202,17 @@
         truckChassis: new THREE.BoxGeometry(2.28, 0.34, 8.22),
         truckTail: new THREE.BoxGeometry(0.42, 0.18, 0.08),
         truckHead: new THREE.BoxGeometry(0.44, 0.22, 0.08),
-        truckSig: new THREE.BoxGeometry(0.18, 0.18, 0.09)
+        truckSig: new THREE.BoxGeometry(0.18, 0.18, 0.09),
+
+        // 1M+ Long Intercity TIR (12.0m, 2.75x sedan length) & Undercover Police shared primitives
+        longTirTrailer: new THREE.BoxGeometry(2.38, 2.94, 9.45),
+        longTirRail: new THREE.BoxGeometry(2.42, 0.10, 9.50),
+        longTirGuard: new THREE.BoxGeometry(0.06, 0.20, 4.40),
+        longTirChassis: new THREE.BoxGeometry(2.30, 0.36, 11.70),
+        longTirContourV: new THREE.BoxGeometry(0.075, 2.86, 0.05),
+        longTirContourH: new THREE.BoxGeometry(2.34, 0.075, 0.05),
+        undercoverAntenna: new THREE.CylinderGeometry(0.011, 0.015, 0.46, 5),
+        undercoverStrobe: new THREE.BoxGeometry(0.24, 0.065, 0.06)
       };
 
       // ---- Pre-Built Sculpted ExtrudeGeometry Silhouettes for all 7 Vehicle Classes ----
@@ -255,20 +272,53 @@
         ], 2.22, 0.07),
         truckFairing: makeVehicleProfileGeo([
           [-3.45, 2.72], [-2.10, 3.44], [-1.92, 3.44], [-1.92, 2.72]
-        ], 2.06, 0.04)
+        ], 2.06, 0.04),
+        longTirCab: makeVehicleProfileGeo([
+          [-5.88, 0.58], [-5.88, 1.68], [-5.72, 2.66], [-5.34, 2.82],
+          [-3.72, 2.82], [-3.72, 0.58]
+        ], 2.26, 0.07),
+        longTirFairing: makeVehicleProfileGeo([
+          [-5.26, 2.80], [-3.90, 3.56], [-3.72, 3.56], [-3.72, 2.80]
+        ], 2.10, 0.04)
       };
 
       // ---- Zero-GC Reusable Frame Buffers & Pattern Queue ----
-      this._events = { collision: null, nearMisses: [] };
+      this.endgamePhase = 0; // 0 = City (<1M), 1 = 1M+ E-90, 2 = 2M+ Endgame
+      this._events = { collision: null, nearMisses: [], undercoverTriggered: null };
       this._collisionBuf = { tc: null, pushDir: 1, isHeadOn: false, relSpeed: 0 };
+      this._undercoverBuf = { tc: null, speedKmh: 0, isNearMiss: false };
       this._nearMissPool = [];
       for (let i = 0; i < 8; i++) {
         this._nearMissPool.push({
           tc: null, gapX: 0, isUltra: false, isOncoming: false, isTruck: false, side: 1, label: ''
         });
       }
-      this._policeStateBuf = { active: false, x: 0, z: 99, strobeRed: true, escapeRatio: 0, proximity: 0 };
-      this._policeResBuf = { escaped: false, caught: false };
+      this._policeStateBuf = {
+        active: false, x: 0, z: 99, strobeRed: true, escapeRatio: 0, proximity: 0,
+        heliActive: false, heliAlpha: 0, heliInBeam: false, heliLockRatio: 0
+      };
+      this._policeResBuf = { escaped: false, caught: false, caughtByHeli: false, heliJustDeployed: false };
+      this._duelStateBuf = {
+        active: false,
+        phase: 'idle',
+        rivalId: '',
+        rivalName: '',
+        rivalPlate: '',
+        playerRatio: 0,
+        rivalRatio: 0,
+        remainingKm: 2.5,
+        leadMeters: 0,
+        rivalX: 0,
+        rivalZ: 99
+      };
+      this._duelResBuf = {
+        challengeStarted: false,
+        raceStarted: false,
+        won: false,
+        lost: false,
+        rivalName: '',
+        rivalId: ''
+      };
       this._highBeamResBuf = { reaction: 'none', tc: null };
       this._highBeamActionCooldown = 0;
 
@@ -321,11 +371,18 @@
         movingWallPrevented: 0,
         clipCorrections: 0,
         highBeamScenarios: 0,
+        distSinceUndercover: 180,
+        distSinceLongTir: 140,
+        undercoverSpawns: 0,
+        undercoverTriggers: 0,
+        longTirSpawns: 0,
         colorCycle: 0
       };
 
       this._buildPool();
       this._buildPoliceCruiser();
+      this._buildHeliSearchlight();
+      this._buildRivalPool();
       this.reset(1);
     }
 
@@ -435,6 +492,76 @@
       };
     }
 
+    // ==================== 1a-2. 2M+ POLICE HELICOPTER SEARCHLIGHT (0 SPOTLIGHTS, 0 SHADOW MAPS, ZERO-GC!) ====================
+    _buildHeliSearchlight() {
+      const group = new THREE.Group();
+
+      // 1. Bright ground searchlight decal (y = 0.05, soft radial gradient, AdditiveBlending, depthWrite: false)
+      const spotMat = new THREE.MeshBasicMaterial({
+        map: this.tf.getHeliSearchlightTexture(),
+        color: 0xf8fafc,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false
+      });
+      const spotDisc = new THREE.Mesh(new THREE.PlaneGeometry(10.8, 12.6), spotMat);
+      spotDisc.rotation.x = -Math.PI / 2;
+      spotDisc.position.y = 0.05;
+      group.add(spotDisc);
+
+      // 2. Red/White warning lock-on rim (flashes sharply when player lingers inside searchlight!)
+      const rimMat = new THREE.MeshBasicMaterial({
+        color: 0xff2626,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false
+      });
+      const rimRing = new THREE.Mesh(new THREE.RingGeometry(4.35, 5.10, 36), rimMat);
+      rimRing.rotation.x = -Math.PI / 2;
+      rimRing.scale.set(1.0, 1.15, 1.0);
+      rimRing.position.y = 0.06;
+      group.add(rimRing);
+
+      // 3. Faint translucent downward searchlight cone (open cylinder shaft from night sky -> asphalt decal)
+      const coneMat = new THREE.MeshBasicMaterial({
+        map: this.tf.getHeliBeamTexture(),
+        color: 0xe0f2fe,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        fog: false
+      });
+      const beamCone = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 5.1, 28, 20, 1, true), coneMat);
+      beamCone.position.set(2.0, 13.6, -2.4);
+      beamCone.rotation.set(0.09, 0, 0.14);
+      group.add(beamCone);
+
+      group.visible = false;
+      this.scene.add(group);
+      this.heliGroup = group;
+
+      this.heli = {
+        active: false,
+        announced: false,
+        alpha: 0,
+        x: CFG.LANES[2],
+        z: -4.5,
+        inBeam: false,
+        lockDanger: 0, // 0..1 capture pressure while trapped inside searchlight beam
+        group,
+        spotMat,
+        rimMat,
+        coneMat,
+        beamCone
+      };
+    }
+
     startPoliceChase(playerX) {
       if (!this.police || this.police.active) return false;
       this.police.active = true;
@@ -444,20 +571,42 @@
       this.police.caughtTimer = 0;
       this.police.mesh.position.set(this.police.x, 0, this.police.z);
       this.police.mesh.visible = true;
+      if (this.heli) {
+        this.heli.announced = false;
+        this.heli.lockDanger = 0;
+        this.heli.inBeam = false;
+        this.heli.x = M.clamp(playerX + (playerX > 0 ? -2.2 : 2.2), -5.8, 5.8);
+        this.heli.z = -5.5;
+      }
       return true;
     }
 
-    stopPoliceChase() {
+    stopPoliceChase(immediate = false) {
       if (!this.police) return;
       this.police.active = false;
       this.police.mesh.visible = false;
       this.police.escapeDist = 0;
       this.police.caughtTimer = 0;
+      if (this.heli) {
+        this.heli.active = false;
+        this.heli.inBeam = false;
+        this.heli.lockDanger = 0;
+        this.heli.announced = false;
+        if (immediate) {
+          this.heli.alpha = 0;
+          this.heli.group.visible = false;
+        }
+      }
     }
 
     getPoliceState() {
       const p = this.police;
+      const h = this.heli;
       const b = this._policeStateBuf;
+      b.heliActive = !!(h && h.active && h.alpha > 0.05);
+      b.heliAlpha = h ? h.alpha : 0;
+      b.heliInBeam = !!(h && h.inBeam);
+      b.heliLockRatio = h ? M.clamp(h.lockDanger, 0, 1) : 0;
       if (!p || !p.active) {
         b.active = false; b.x = 0; b.z = 99; b.strobeRed = true; b.escapeRatio = 0; b.proximity = 0;
         return b;
@@ -473,11 +622,78 @@
 
     updatePolice(dt, nowSec, car, isPlaying) {
       const p = this.police;
+      const h = this.heli;
       const res = this._policeResBuf;
       res.escaped = false;
       res.caught = false;
+      res.caughtByHeli = false;
+      res.heliJustDeployed = false;
       if (!p) return res;
       if (p.cooldown > 0) p.cooldown = Math.max(0, p.cooldown - dt);
+
+      // Update 2M+ Helicopter Searchlight smooth fade-out even after police chase ends!
+      const wantHeli = !!(p.active && this.endgamePhase >= 2 && isPlaying);
+      if (h) {
+        if (wantHeli) {
+          if (!h.announced) {
+            h.announced = true;
+            res.heliJustDeployed = true;
+          }
+          h.active = true;
+          h.alpha = Math.min(1, h.alpha + dt * 1.45);
+        } else {
+          h.active = false;
+          h.inBeam = false;
+          h.lockDanger = Math.max(0, h.lockDanger - dt * 1.2);
+          h.alpha = Math.max(0, h.alpha - dt * 1.35);
+        }
+
+        if (h.alpha > 0.01) {
+          h.group.visible = true;
+          if (wantHeli) {
+            // Smooth sweep across highway lanes + lazy helicopter tracking (escapable with crisp makas / lane switch!)
+            const sweepX = Math.sin(nowSec * 0.92) * 3.7 + Math.cos(nowSec * 0.43) * 1.45;
+            const targetHX = M.clamp(car.x * 0.56 + sweepX, -6.8, 6.8);
+            const targetHZ = -2.4 + Math.sin(nowSec * 0.68) * 4.4;
+            h.x = M.expDamp(h.x, targetHX, 1.55, dt);
+            h.z = M.expDamp(h.z, targetHZ, 1.80, dt);
+
+            const dxH = car.x - h.x;
+            const dzH = 0 - h.z;
+            h.inBeam = h.alpha > 0.35 && (((dxH * dxH) / (4.65 * 4.65) + (dzH * dzH) / (5.45 * 5.45)) <= 1.0);
+            if (h.inBeam) {
+              h.lockDanger = Math.min(1, h.lockDanger + dt * 0.21);
+            } else {
+              h.lockDanger = Math.max(0, h.lockDanger - dt * 0.34);
+            }
+          }
+
+          h.group.position.set(h.x, 0, h.z);
+          // Subtle overhead helicopter hover sway on the translucent light shaft
+          h.beamCone.rotation.z = 0.14 + Math.sin(nowSec * 0.7) * 0.05;
+          h.beamCone.rotation.x = 0.09 + Math.cos(nowSec * 0.55) * 0.04;
+
+          const flashRed = Math.floor(nowSec * 10) % 2 === 0;
+          if (h.inBeam) {
+            h.spotMat.color.setHex(flashRed ? 0xffd6d6 : 0xffffff);
+            h.spotMat.opacity = h.alpha * (flashRed ? 0.96 : 0.84);
+            h.rimMat.color.setHex(flashRed ? 0xff1e1e : 0xffffff);
+            h.rimMat.opacity = h.alpha * (0.62 + h.lockDanger * 0.35);
+            h.coneMat.color.setHex(flashRed ? 0xfca5a5 : 0xe0f2fe);
+            h.coneMat.opacity = h.alpha * 0.11;
+          } else {
+            h.spotMat.color.setHex(0xf8fafc);
+            h.spotMat.opacity = h.alpha * 0.80;
+            h.rimMat.opacity = h.alpha * 0.14;
+            h.rimMat.color.setHex(0xbae6fd);
+            h.coneMat.color.setHex(0xe0f2fe);
+            h.coneMat.opacity = h.alpha * 0.075;
+          }
+        } else {
+          h.group.visible = false;
+        }
+      }
+
       if (!p.active) return res;
 
       p.strobeRed = Math.floor(nowSec * 9) % 2 === 0;
@@ -497,25 +713,42 @@
       const policeCruiseSpd = 128;
       const relKmh = spd - policeCruiseSpd;
       const moveM = (spd / 3.6) * dt;
+      const heliLocked = !!(h && h.inBeam);
 
-      if (spd >= 132) {
+      if (heliLocked) {
+        // Caught inside helicopter searchlight: suppresses escape progress & applies strong capture pressure!
+        if (spd < 175) {
+          p.escapeDist = Math.max(0, p.escapeDist - dt * 26);
+        } else {
+          p.escapeDist += moveM * 0.22;
+        }
+      } else if (spd >= 132) {
         const fastBoost = spd > 175 ? 1.55 : (spd > 155 ? 1.25 : 1.0);
         p.escapeDist += moveM * fastBoost;
       } else if (spd < 95) {
         p.escapeDist = Math.max(0, p.escapeDist - dt * 32);
       }
 
-      const targetZ = M.clamp(11.5 + relKmh * 0.14 + (p.escapeDist / p.escapeTarget) * 14, 6.2, 30);
+      const targetZ = M.clamp(11.5 + relKmh * 0.14 + (p.escapeDist / p.escapeTarget) * 14 - (heliLocked ? 3.5 : 0), 6.2, 30);
       p.z = M.expDamp(p.z, targetZ, 2.2, dt);
       p.mesh.position.set(p.x, 0, p.z);
 
       const spin = (Math.max(40, spd) / 3.6) * dt / 0.34;
       for (let i = 0; i < p.wheels.length; i++) p.wheels[i].rotation.x -= spin;
 
+      // Sustained lock inside 2M+ Helicopter Searchlight fills capture danger to 100% -> caught!
+      if (h && h.active && h.lockDanger >= 1.0) {
+        this.stopPoliceChase(false);
+        p.cooldown = 16;
+        res.caught = true;
+        res.caughtByHeli = true;
+        return res;
+      }
+
       if (spd < 28 && p.z < 9.5) {
         p.caughtTimer += dt;
         if (p.caughtTimer >= 2.2) {
-          this.stopPoliceChase();
+          this.stopPoliceChase(false);
           p.cooldown = 16;
           res.caught = true;
           return res;
@@ -530,6 +763,620 @@
         res.escaped = true;
         return res;
       }
+
+      return res;
+    }
+
+    // ==================== 1b. 1M+ "CADDE KAPIŞMASI" — 3 POOLED LOW-POLY RIVAL CARS & 2.5 KM DUEL AI ====================
+    _buildRivalPool() {
+      const specs = [
+        { id: 'passat_black', name: 'Siyah Passat', plate: '68 PST 068', halfW: 0.94, halfL: 2.18 },
+        { id: 'sahin_white',  name: 'Beyaz Tofaş Şahin', plate: '68 SHN 068', halfW: 0.90, halfL: 2.10 },
+        { id: 'civic_sport',  name: 'Spor Civic', plate: '68 CVC 068', halfW: 0.95, halfL: 2.12 }
+      ];
+
+      this.rivalPool = [];
+      this.rivalMeshes = [];
+      const pg = this.pGeos;
+      const darkLimousineGlass = new THREE.MeshStandardMaterial({
+        color: 0x050912, metalness: 0.92, roughness: 0.08, envMapIntensity: 1.25
+      });
+      const yellowFogMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, toneMapped: false });
+      const redAccentMat = new THREE.MeshBasicMaterial({ color: 0xef4444, toneMapped: false });
+      const cyanAccentMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, toneMapped: false });
+
+      for (let i = 0; i < specs.length; i++) {
+        const sp = specs[i];
+        const root = new THREE.Group();
+        const bodyTilt = new THREE.Group();
+        root.add(bodyTilt);
+
+        const tailMat = new THREE.MeshBasicMaterial({ color: 0xdc2626, toneMapped: false });
+        const headMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, toneMapped: false });
+        const sigLeftMat = new THREE.MeshBasicMaterial({ color: 0x451a03, toneMapped: false });
+        const sigRightMat = new THREE.MeshBasicMaterial({ color: 0x451a03, toneMapped: false });
+        const plateMat = new THREE.MeshBasicMaterial({ map: this.tf.getLicensePlateTexture(sp.plate) });
+        const wheels = [];
+
+        const sh = new THREE.Mesh(this.shadowUnitGeo, this.shadowMat);
+        sh.scale.set(sp.halfW * 2.55, sp.halfL * 2.38, 1);
+        sh.rotation.x = -Math.PI / 2;
+        sh.position.y = 0.02;
+        root.add(sh);
+
+        const headHaloMat = new THREE.SpriteMaterial({
+          map: this.tf.getLampHaloTexture(),
+          color: sp.id === 'sahin_white' ? 0xfef08a : 0xe0f2fe,
+          transparent: true,
+          opacity: 0.62,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const headHalos = [];
+
+        if (sp.id === 'passat_black') {
+          // 1. Modifiyeli Siyah Passat — lowered jet-black chassis, dark tint, crisp LED front/rear signatures
+          const bodyMat = new THREE.MeshStandardMaterial({
+            color: 0x0c1118, metalness: 0.84, roughness: 0.16, envMapIntensity: 1.2
+          });
+          bodyTilt.position.y = -0.05;
+          bodyTilt.add(new THREE.Mesh(this.geos.sedanBody, bodyMat));
+          bodyTilt.add(new THREE.Mesh(this.geos.sedanGlass, darkLimousineGlass));
+          bodyTilt.add(new THREE.Mesh(this.geos.sedanRoof, bodyMat));
+
+          const skirt = new THREE.Mesh(pg.sedanSkirt, this.darkTrimMat);
+          skirt.position.set(0, 0.25, 0); bodyTilt.add(skirt);
+          const frontLip = new THREE.Mesh(pg.coupeSplitter, this.darkTrimMat);
+          frontLip.position.set(0, 0.23, -2.18); bodyTilt.add(frontLip);
+          const grille = new THREE.Mesh(pg.sedanGrille, this.darkTrimMat);
+          grille.position.set(0, 0.56, -2.16); bodyTilt.add(grille);
+          const chromeBar1 = new THREE.Mesh(pg.sedanGrilleChrome, this.chromeMat);
+          chromeBar1.position.set(0, 0.61, -2.17); bodyTilt.add(chromeBar1);
+          const chromeBar2 = new THREE.Mesh(pg.sedanGrilleChrome, this.chromeMat);
+          chromeBar2.position.set(0, 0.52, -2.17); bodyTilt.add(chromeBar2);
+          // Sharp LED DRL strip + full-width rear LED tail signature
+          const frontLedBar = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.038, 0.06), headMat);
+          frontLedBar.position.set(0, 0.66, -2.17); bodyTilt.add(frontLedBar);
+          const rearLedBar = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.045, 0.06), tailMat);
+          rearLedBar.position.set(0, 0.74, 2.17); bodyTilt.add(rearLedBar);
+          const lipSpoiler = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.05, 0.14), this.darkTrimMat);
+          lipSpoiler.position.set(0, 0.90, 2.02); bodyTilt.add(lipSpoiler);
+
+          [-0.64, 0.64].forEach(lx => {
+            const hl = new THREE.Mesh(pg.sedanHead, headMat);
+            hl.position.set(lx, 0.63, -2.16); bodyTilt.add(hl);
+            const tl = new THREE.Mesh(pg.sedanTail, tailMat);
+            tl.position.set(lx, 0.72, 2.16); bodyTilt.add(tl);
+            const halo = new THREE.Sprite(headHaloMat);
+            halo.position.set(lx, 0.63, -2.26); halo.scale.set(2.0, 2.0, 1);
+            bodyTilt.add(halo); headHalos.push(halo);
+          });
+          [-0.56, 0.56].forEach(ex => {
+            const pipe = new THREE.Mesh(this.exhaustGeo, this.chromeMat);
+            pipe.position.set(ex, 0.25, 2.19); bodyTilt.add(pipe);
+          });
+          for (let s = -1; s <= 1; s += 2) {
+            const m = new THREE.Mesh(pg.sedanMirror, bodyMat);
+            m.position.set(s * 0.96, 0.95, -0.58); m.rotation.y = s * -0.18; bodyTilt.add(m);
+          }
+          const slR = new THREE.Mesh(pg.sedanSig, sigLeftMat); slR.position.set(-0.86, 0.72, 2.17); bodyTilt.add(slR);
+          const srR = new THREE.Mesh(pg.sedanSig, sigRightMat); srR.position.set(0.86, 0.72, 2.17); bodyTilt.add(srR);
+          const slF = new THREE.Mesh(pg.sedanSig, sigLeftMat); slF.position.set(-0.86, 0.63, -2.16); bodyTilt.add(slF);
+          const srF = new THREE.Mesh(pg.sedanSig, sigRightMat); srF.position.set(0.86, 0.63, -2.16); bodyTilt.add(srF);
+
+          const fp = new THREE.Mesh(this.plateGeo, plateMat); fp.rotation.y = Math.PI; fp.position.set(0, 0.37, -2.20); bodyTilt.add(fp);
+          const rp = new THREE.Mesh(this.plateGeo, plateMat); rp.position.set(0, 0.49, 2.20); bodyTilt.add(rp);
+
+          [[-0.93, -1.34], [0.93, -1.34], [-0.93, 1.34], [0.93, 1.34]].forEach(([wx, wz]) => {
+            const w = new THREE.Mesh(this.coupeWheelGeo, this.wheelMats);
+            w.position.set(wx, 0.33, wz); root.add(w); wheels.push(w);
+          });
+        } else if (sp.id === 'sahin_white') {
+          // 2. Klasik Beyaz Tofaş Şahin — boxy white body, rear-window sun-visor louver, iconic yellow fog lamps!
+          const bodyMat = new THREE.MeshStandardMaterial({
+            color: 0xf8fafc, metalness: 0.42, roughness: 0.24, envMapIntensity: 0.95
+          });
+          bodyTilt.add(new THREE.Mesh(this.geos.sahinBody, bodyMat));
+          bodyTilt.add(new THREE.Mesh(this.geos.sahinGlass, this.glassMat));
+          bodyTilt.add(new THREE.Mesh(this.geos.sahinRoof, bodyMat));
+
+          const fBump = new THREE.Mesh(pg.sahinBump, this.darkTrimMat);
+          fBump.position.set(0, 0.36, -2.11); bodyTilt.add(fBump);
+          const rBump = new THREE.Mesh(pg.sahinBump, this.darkTrimMat);
+          rBump.position.set(0, 0.36, 2.11); bodyTilt.add(rBump);
+          const sideStrip = new THREE.Mesh(pg.sahinStrip, this.darkTrimMat);
+          sideStrip.position.set(0, 0.56, 0); bodyTilt.add(sideStrip);
+          const grille = new THREE.Mesh(pg.sahinGrille, this.darkTrimMat);
+          grille.position.set(0, 0.58, -2.11); bodyTilt.add(grille);
+          const tBadge = new THREE.Mesh(pg.sahinBadge, this.chromeMat);
+          tBadge.position.set(0, 0.58, -2.12); bodyTilt.add(tBadge);
+
+          // Iconic black rear-window sun-visor louver (panjur / güneşlik)
+          const louverGeo = new THREE.BoxGeometry(1.38, 0.045, 0.14);
+          for (let lv = 0; lv < 4; lv++) {
+            const slat = new THREE.Mesh(louverGeo, this.darkTrimMat);
+            slat.position.set(0, 1.25 - lv * 0.11, 0.86 + lv * 0.105);
+            slat.rotation.x = 0.24;
+            bodyTilt.add(slat);
+          }
+          // Iconic warm golden-yellow front fog lamps under bumper
+          const fogGeo = new THREE.BoxGeometry(0.24, 0.12, 0.08);
+          const fogHaloMat = new THREE.SpriteMaterial({
+            map: this.tf.getLampHaloTexture(), color: 0xfacc15, transparent: true, opacity: 0.82,
+            blending: THREE.AdditiveBlending, depthWrite: false
+          });
+          [-0.56, 0.56].forEach(fx => {
+            const fog = new THREE.Mesh(fogGeo, yellowFogMat);
+            fog.position.set(fx, 0.28, -2.18); bodyTilt.add(fog);
+            const fh = new THREE.Sprite(fogHaloMat);
+            fh.position.set(fx, 0.28, -2.26); fh.scale.set(1.55, 1.55, 1); bodyTilt.add(fh);
+          });
+
+          for (let s = -1; s <= 1; s += 2) {
+            const m = new THREE.Mesh(pg.sahinMirror, this.darkTrimMat);
+            m.position.set(s * 0.94, 0.90, -0.68); m.rotation.y = s * -0.18; bodyTilt.add(m);
+          }
+          [-0.68, 0.68].forEach(lx => {
+            const hl = new THREE.Mesh(pg.sahinHead, headMat);
+            hl.position.set(lx, 0.58, -2.11); bodyTilt.add(hl);
+            const tl = new THREE.Mesh(pg.sahinTail, tailMat);
+            tl.position.set(lx, 0.60, 2.12); bodyTilt.add(tl);
+            const halo = new THREE.Sprite(headHaloMat);
+            halo.position.set(lx, 0.58, -2.22); halo.scale.set(1.85, 1.85, 1);
+            bodyTilt.add(halo); headHalos.push(halo);
+          });
+          const slR = new THREE.Mesh(pg.sahinSigR, sigLeftMat); slR.position.set(-0.84, 0.60, 2.13); bodyTilt.add(slR);
+          const srR = new THREE.Mesh(pg.sahinSigR, sigRightMat); srR.position.set(0.84, 0.60, 2.13); bodyTilt.add(srR);
+          const slF = new THREE.Mesh(pg.sahinSigF, sigLeftMat); slF.position.set(-0.86, 0.58, -2.12); bodyTilt.add(slF);
+          const srF = new THREE.Mesh(pg.sahinSigF, sigRightMat); srF.position.set(0.86, 0.58, -2.12); bodyTilt.add(srF);
+
+          const rp = new THREE.Mesh(this.plateGeo, plateMat); rp.position.set(0, 0.52, 2.14); bodyTilt.add(rp);
+          const fp = new THREE.Mesh(this.plateGeo, plateMat); fp.rotation.y = Math.PI; fp.position.set(0, 0.36, -2.23); bodyTilt.add(fp);
+
+          [[-0.89, -1.28], [0.89, -1.28], [-0.89, 1.28], [0.89, 1.28]].forEach(([wx, wz]) => {
+            const w = new THREE.Mesh(this.carWheelGeo, this.wheelMats);
+            w.position.set(wx, 0.33, wz); root.add(w); wheels.push(w);
+          });
+        } else {
+          // 3. Spor Civic — electric sporty coupe, aggressive front splitter, high black GT rear wing, dual exhaust
+          const bodyMat = new THREE.MeshStandardMaterial({
+            color: 0x1d4ed8, metalness: 0.74, roughness: 0.18, envMapIntensity: 1.15
+          });
+          bodyTilt.position.y = -0.04;
+          bodyTilt.add(new THREE.Mesh(this.geos.coupeBody, bodyMat));
+          bodyTilt.add(new THREE.Mesh(this.geos.coupeGlass, darkLimousineGlass));
+          bodyTilt.add(new THREE.Mesh(this.geos.coupeRoof, this.darkTrimMat)); // black sport roof
+
+          const skirt = new THREE.Mesh(pg.coupeSkirt, this.darkTrimMat);
+          skirt.position.set(0, 0.25, 0); bodyTilt.add(skirt);
+          const splitter = new THREE.Mesh(pg.coupeSplitter, this.darkTrimMat);
+          splitter.position.set(0, 0.22, -2.14); bodyTilt.add(splitter);
+          const redLip = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.025, 0.05), redAccentMat);
+          redLip.position.set(0, 0.23, -2.26); bodyTilt.add(redLip);
+          const grille = new THREE.Mesh(pg.sedanGrille, this.darkTrimMat);
+          grille.position.set(0, 0.48, -2.09); bodyTilt.add(grille);
+
+          // High black GT rear spoiler wing + twin endplates
+          const wingBlade = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.055, 0.26), this.darkTrimMat);
+          wingBlade.position.set(0, 1.12, 1.94); wingBlade.rotation.x = 0.08; bodyTilt.add(wingBlade);
+          const endPlateGeo = new THREE.BoxGeometry(0.04, 0.22, 0.32);
+          [-0.94, 0.94].forEach(ex => {
+            const ep = new THREE.Mesh(endPlateGeo, this.darkTrimMat);
+            ep.position.set(ex, 1.11, 1.94); bodyTilt.add(ep);
+          });
+          [-0.56, 0.56].forEach(sx => {
+            const st = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.30, 0.14), this.darkTrimMat);
+            st.position.set(sx, 0.96, 1.92); bodyTilt.add(st);
+          });
+
+          // Rear diffuser & dual large chrome exhaust pipes + subtle sport side accent
+          const diffuser = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.16, 0.14), this.darkTrimMat);
+          diffuser.position.set(0, 0.27, 2.08); bodyTilt.add(diffuser);
+          [-0.54, 0.54].forEach(ex => {
+            const pipe = new THREE.Mesh(this.exhaustGeo, this.chromeMat);
+            pipe.scale.set(1.25, 1.25, 1.2);
+            pipe.position.set(ex, 0.26, 2.14); bodyTilt.add(pipe);
+          });
+          const rearGlowStrip = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.03, 0.05), cyanAccentMat);
+          rearGlowStrip.position.set(0, 0.20, 2.09); bodyTilt.add(rearGlowStrip);
+
+          for (let s = -1; s <= 1; s += 2) {
+            const m = new THREE.Mesh(pg.sedanMirror, this.darkTrimMat);
+            m.position.set(s * 0.96, 0.88, -0.58); m.rotation.y = s * -0.18; bodyTilt.add(m);
+          }
+          [-0.64, 0.64].forEach(lx => {
+            const hl = new THREE.Mesh(pg.sedanHead, headMat);
+            hl.position.set(lx, 0.57, -2.09); bodyTilt.add(hl);
+            const tl = new THREE.Mesh(pg.sedanTail, tailMat);
+            tl.position.set(lx, 0.68, 2.09); bodyTilt.add(tl);
+            const halo = new THREE.Sprite(headHaloMat);
+            halo.position.set(lx, 0.57, -2.20); halo.scale.set(2.0, 2.0, 1);
+            bodyTilt.add(halo); headHalos.push(halo);
+          });
+          const slR = new THREE.Mesh(pg.sedanSig, sigLeftMat); slR.position.set(-0.86, 0.68, 2.10); bodyTilt.add(slR);
+          const srR = new THREE.Mesh(pg.sedanSig, sigRightMat); srR.position.set(0.86, 0.68, 2.10); bodyTilt.add(srR);
+          const slF = new THREE.Mesh(pg.sedanSig, sigLeftMat); slF.position.set(-0.86, 0.57, -2.09); bodyTilt.add(slF);
+          const srF = new THREE.Mesh(pg.sedanSig, sigRightMat); srF.position.set(0.86, 0.57, -2.09); bodyTilt.add(srF);
+
+          const fp = new THREE.Mesh(this.plateGeo, plateMat); fp.rotation.y = Math.PI; fp.position.set(0, 0.35, -2.14); bodyTilt.add(fp);
+          const rp = new THREE.Mesh(this.plateGeo, plateMat); rp.position.set(0, 0.47, 2.14); bodyTilt.add(rp);
+
+          [[-0.95, -1.32], [0.95, -1.32], [-0.95, 1.32], [0.95, 1.32]].forEach(([wx, wz]) => {
+            const w = new THREE.Mesh(this.coupeWheelGeo, this.wheelMats);
+            w.position.set(wx, 0.33, wz); root.add(w); wheels.push(w);
+          });
+        }
+
+        root.visible = false;
+        this.scene.add(root);
+        this.rivalMeshes.push(root);
+        this.rivalPool.push({
+          id: sp.id,
+          name: sp.name,
+          plate: sp.plate,
+          halfW: sp.halfW,
+          halfL: sp.halfL,
+          mesh: root,
+          bodyTilt,
+          wheels,
+          tailMat,
+          headMat,
+          sigLeftMat,
+          sigRightMat,
+          headHaloMat,
+          headHalos
+        });
+      }
+
+      this.duel = {
+        active: false,
+        state: 'idle', // 'idle' | 'approach' | 'challenge' | 'racing' | 'outro_win' | 'outro_lose'
+        rivalIdx: 0,
+        nextCycleIdx: 0,
+        activeRival: null,
+        laneIdx: 3,
+        targetLaneIdx: 3,
+        x: CFG.LANES[3],
+        z: 26,
+        prevZ: 26,
+        speed: 140,
+        playerDist: 0,
+        rivalDist: 0,
+        targetDist: 2500,
+        stateTimer: 0,
+        lcCooldown: 0,
+        lcDir: 0,
+        braking: false,
+        wheelRot: 0
+      };
+    }
+
+    startRivalDuel(playerX, playerSpeedKmh, preferredIdx = -1) {
+      if (!this.duel || this.duel.active || !this.rivalPool || !this.rivalPool.length) return false;
+      const d = this.duel;
+      const idx = (preferredIdx >= 0 && preferredIdx < this.rivalPool.length)
+        ? preferredIdx
+        : (d.nextCycleIdx % this.rivalPool.length);
+      d.nextCycleIdx = (idx + 1) % this.rivalPool.length;
+      d.rivalIdx = idx;
+      const r = this.rivalPool[idx];
+      d.activeRival = r;
+
+      // Pick the adjacent open forward lane so the rival pulls alongside cleanly without colliding
+      const playerInRight = playerX > (CFG.LANES[2] + CFG.LANES[3]) * 0.5;
+      const startLane = playerInRight ? 2 : 3;
+      d.laneIdx = startLane;
+      d.targetLaneIdx = startLane;
+      d.x = CFG.LANES[startLane];
+      d.z = 24;
+      d.prevZ = 24;
+      d.speed = Math.max(135, (playerSpeedKmh || 100) + 46);
+      d.playerDist = 0;
+      d.rivalDist = 0;
+      d.targetDist = 2500;
+      d.stateTimer = 0;
+      d.lcCooldown = 0.8;
+      d.lcDir = 0;
+      d.braking = false;
+      d.state = 'approach';
+      d.active = true;
+
+      r.mesh.position.set(d.x, 0, d.z);
+      r.bodyTilt.rotation.set(0, 0, 0);
+      r.mesh.visible = true;
+      return true;
+    }
+
+    stopRivalDuel() {
+      if (!this.duel) return;
+      if (this.duel.activeRival) {
+        this.duel.activeRival.mesh.visible = false;
+        this.duel.activeRival.bodyTilt.rotation.set(0, 0, 0);
+      }
+      this.duel.active = false;
+      this.duel.state = 'idle';
+      this.duel.activeRival = null;
+      this.duel.playerDist = 0;
+      this.duel.rivalDist = 0;
+      this.duel.stateTimer = 0;
+    }
+
+    getDuelState() {
+      const d = this.duel;
+      const b = this._duelStateBuf;
+      if (!d || !d.active || !d.activeRival) {
+        b.active = false;
+        b.phase = 'idle';
+        b.rivalId = '';
+        b.rivalName = '';
+        b.rivalPlate = '';
+        b.playerRatio = 0;
+        b.rivalRatio = 0;
+        b.remainingKm = 2.5;
+        b.leadMeters = 0;
+        b.rivalX = 0;
+        b.rivalZ = 99;
+        return b;
+      }
+      const tgt = Math.max(1, d.targetDist);
+      b.active = true;
+      b.phase = d.state;
+      b.rivalId = d.activeRival.id;
+      b.rivalName = d.activeRival.name;
+      b.rivalPlate = d.activeRival.plate;
+      b.playerRatio = M.clamp(d.playerDist / tgt, 0, 1);
+      b.rivalRatio = M.clamp(d.rivalDist / tgt, 0, 1);
+      b.remainingKm = Math.max(0, (tgt - Math.max(d.playerDist, d.rivalDist)) / 1000);
+      b.leadMeters = d.playerDist - d.rivalDist;
+      b.rivalX = d.x;
+      b.rivalZ = d.z;
+      return b;
+    }
+
+    // Zero-GC clearance check so the rival ALWAYS weaves realistically around traffic (NEVER clips/ghosts!)
+    _isRivalLaneClear(targetLane, rivalZ, rivalHalfL, playerX) {
+      const targetX = CFG.LANES[targetLane];
+      // Do not side-swipe directly into the player's Egea!
+      if (Math.abs(rivalZ) < 6.8 && Math.abs(playerX - targetX) < 2.65) return false;
+
+      for (let i = 0; i < this.pool.length; i++) {
+        const o = this.pool[i];
+        if (!o.active || o.oncoming) continue;
+        if (Math.abs(o.x - targetX) > 1.75 && o.laneIdx !== targetLane && o.targetLaneIdx !== targetLane) continue;
+        const dz = o.z - rivalZ; // negative = ahead, positive = behind
+        const sumL = rivalHalfL + o.type.halfL;
+        if (dz > -(sumL + 22) && dz < (sumL + 15)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    updateRivalDuel(dt, nowSec, car, playerTopKmh, isPlaying) {
+      const res = this._duelResBuf;
+      res.challengeStarted = false;
+      res.raceStarted = false;
+      res.won = false;
+      res.lost = false;
+      res.rivalName = '';
+      res.rivalId = '';
+
+      const d = this.duel;
+      if (!d || !d.active || !d.activeRival) return res;
+      const r = d.activeRival;
+      res.rivalName = r.name;
+      res.rivalId = r.id;
+
+      if (!isPlaying) return res;
+
+      d.prevZ = d.z;
+      d.stateTimer += dt;
+      if (d.lcCooldown > 0) d.lcCooldown = Math.max(0, d.lcCooldown - dt);
+
+      const pSpd = Math.max(0, car.speed);
+      const topKmh = Math.max(185, playerTopKmh || 225);
+      const blinkOn = Math.floor(nowSec * 8) % 2 === 0;
+      let hazardsOn = false;
+      let flashBeams = false;
+      d.braking = false;
+
+      // Helper: find closest forward traffic vehicle directly ahead in rival's current lane
+      const findAheadInLane = (checkX, checkZ) => {
+        let bestDist = 999;
+        let bestCar = null;
+        for (let i = 0; i < this.pool.length; i++) {
+          const o = this.pool[i];
+          if (!o.active || o.oncoming) continue;
+          if (Math.abs(o.x - checkX) > 1.55) continue;
+          const gap = (checkZ - o.z) - (r.halfL + o.type.halfL);
+          if (gap > -1.5 && gap < bestDist) {
+            bestDist = gap;
+            bestCar = o;
+          }
+        }
+        return { car: bestCar, dist: bestDist };
+      };
+
+      if (d.state === 'approach') {
+        // Rapidly close from behind into the adjacent open forward lane to pull right alongside player's hood
+        const playerInRight = car.x > (CFG.LANES[2] + CFG.LANES[3]) * 0.5;
+        const idealLane = playerInRight ? 2 : 3;
+        if (d.targetLaneIdx !== idealLane && d.z > 6) {
+          d.targetLaneIdx = idealLane;
+        }
+        const targetSpeed = Math.max(pSpd + 48, 130);
+        d.speed = M.expDamp(d.speed, targetSpeed, 5.5, dt);
+        d.z += ((pSpd - d.speed) / 3.6) * dt;
+        flashBeams = blinkOn;
+
+        if (d.z <= -2.2 || d.stateTimer > 4.2) {
+          d.z = M.clamp(d.z, -4.5, -1.5);
+          d.state = 'challenge';
+          d.stateTimer = 0;
+          res.challengeStarted = true;
+        }
+      } else if (d.state === 'challenge') {
+        // Hold alongside player's front fender for 1.65s flashing hazards (dörtlü) & headlights!
+        hazardsOn = true;
+        flashBeams = Math.floor(nowSec * 12) % 2 === 0;
+        const desiredZ = -2.8;
+        const zErr = desiredZ - d.z; // negative if we need to go more forward
+        const paceSpeed = Math.max(60, pSpd - zErr * 16);
+        d.speed = M.expDamp(d.speed, paceSpeed, 7.5, dt);
+        d.z = M.expDamp(d.z, desiredZ, 4.5, dt);
+
+        // Still respect any traffic ahead during challenge!
+        const ahead = findAheadInLane(d.x, d.z);
+        if (ahead.car && ahead.dist < 22) {
+          const alt = d.targetLaneIdx === 2 ? 3 : 2;
+          if (this._isRivalLaneClear(alt, d.z, r.halfL, car.x)) {
+            d.targetLaneIdx = alt;
+          } else {
+            d.speed = Math.min(d.speed, ahead.car.speed - 2);
+            d.braking = true;
+          }
+        }
+
+        if (d.stateTimer >= 1.65) {
+          d.state = 'racing';
+          d.stateTimer = 0;
+          d.playerDist = 0;
+          d.rivalDist = Math.max(0, -d.z);
+          res.raceStarted = true;
+        }
+      } else if (d.state === 'racing') {
+        // Smart Stage-scaled rubber-banding: thrilling & competitive, always beatable with skill + Nitro!
+        const leadMeters = d.playerDist - d.rivalDist;
+        let desiredSpeed = M.clamp(topKmh * 0.87, 148, 292);
+        if (leadMeters > 48) {
+          desiredSpeed = M.clamp(topKmh * 0.945, 165, 308);
+        } else if (leadMeters > 20) {
+          desiredSpeed = M.clamp(topKmh * 0.905, 156, 298);
+        } else if (leadMeters < -42) {
+          desiredSpeed = M.clamp(topKmh * 0.77, 132, 260);
+        } else if (leadMeters < -18) {
+          desiredSpeed = M.clamp(topKmh * 0.82, 140, 275);
+        }
+
+        // Authentic Traffic Avoidance AI: check forward lane, switch smoothly when open, brake when boxed in!
+        const ahead = findAheadInLane(d.x, d.z);
+        if (ahead.car && ahead.dist < 46) {
+          const altLane = d.targetLaneIdx === 2 ? 3 : 2;
+          if (d.lcCooldown <= 0 && this._isRivalLaneClear(altLane, d.z, r.halfL, car.x)) {
+            d.targetLaneIdx = altLane;
+            d.lcCooldown = 1.05;
+          } else if (ahead.dist < 26) {
+            const safeSpd = Math.max(36, ahead.car.speed - (ahead.dist < 11 ? 10 : 3));
+            if (desiredSpeed > safeSpd) {
+              desiredSpeed = safeSpd;
+              d.braking = true;
+            }
+          }
+        }
+
+        d.speed = M.expDamp(d.speed, desiredSpeed, d.braking ? 9.5 : 3.2, dt);
+
+        // Advance both racers along the 2,500 m rolling highway duel
+        d.playerDist += (pSpd / 3.6) * dt;
+        d.rivalDist += (d.speed / 3.6) * dt;
+        d.z = M.clamp(d.playerDist - d.rivalDist, -185, 58);
+
+        // Hard anti-clipping safety against forward traffic so rival NEVER ghosts through any traffic car
+        for (let i = 0; i < this.pool.length; i++) {
+          const o = this.pool[i];
+          if (!o.active || o.oncoming) continue;
+          if (Math.abs(o.x - d.x) < (r.halfW + o.type.halfW + 0.25)) {
+            const minSep = r.halfL + o.type.halfL + 2.8;
+            const dz = d.z - o.z;
+            if (dz > -minSep && dz < minSep) {
+              if (dz >= 0) {
+                d.z = o.z + minSep;
+                d.rivalDist = d.playerDist - d.z;
+                if (d.speed > o.speed) d.speed = o.speed;
+                d.braking = true;
+              } else {
+                d.z = o.z - minSep;
+                d.rivalDist = d.playerDist - d.z;
+              }
+            }
+          }
+        }
+
+        // Check 2.5 KM finish line!
+        if (d.playerDist >= d.targetDist || d.rivalDist >= d.targetDist) {
+          if (d.playerDist >= d.rivalDist) {
+            d.state = 'outro_win';
+            d.stateTimer = 0;
+            res.won = true;
+          } else {
+            d.state = 'outro_lose';
+            d.stateTimer = 0;
+            res.lost = true;
+          }
+        }
+      } else if (d.state === 'outro_win') {
+        // Player won! Rival eases off the gas and drops cleanly behind back into the pool
+        d.braking = true;
+        d.speed = M.expDamp(d.speed, Math.max(60, pSpd * 0.62), 3.0, dt);
+        d.z += ((pSpd - d.speed) / 3.6) * dt;
+        if (d.z > 46 || d.stateTimer > 3.2) {
+          this.stopRivalDuel();
+          return res;
+        }
+      } else if (d.state === 'outro_lose') {
+        // Rival won! Flashes hazards (dörtlü), surges cleanly ahead, game continues without ending!
+        hazardsOn = true;
+        const ahead = findAheadInLane(d.x, d.z);
+        if (ahead.car && ahead.dist < 38) {
+          const altLane = d.targetLaneIdx === 2 ? 3 : 2;
+          if (d.lcCooldown <= 0 && this._isRivalLaneClear(altLane, d.z, r.halfL, car.x)) {
+            d.targetLaneIdx = altLane;
+            d.lcCooldown = 0.9;
+          }
+        }
+        d.speed = M.expDamp(d.speed, Math.max(pSpd + 45, topKmh * 0.96), 4.0, dt);
+        d.z += ((pSpd - d.speed) / 3.6) * dt;
+        if (d.z < -215 || d.stateTimer > 3.2) {
+          this.stopRivalDuel();
+          return res;
+        }
+      }
+
+      // Smooth lateral lane-change glide + subtle suspension roll
+      const targetX = CFG.LANES[d.targetLaneIdx];
+      const diffX = targetX - d.x;
+      if (Math.abs(diffX) > 0.04) {
+        d.lcDir = Math.sign(diffX);
+        const step = d.lcDir * Math.min(Math.abs(diffX), 4.3 * dt);
+        d.x += step;
+        r.bodyTilt.rotation.z = M.expDamp(r.bodyTilt.rotation.z, -d.lcDir * 0.075, 10, dt);
+      } else {
+        d.x = targetX;
+        d.laneIdx = d.targetLaneIdx;
+        d.lcDir = 0;
+        r.bodyTilt.rotation.z = M.expDamp(r.bodyTilt.rotation.z, 0, 10, dt);
+      }
+
+      // Gentle player-vs-rival side bumper cushion so the two cars never visually intersect during door-to-door racing
+      const zOverlap = Math.abs(d.z) < (CFG.PLAYER_HALF_L + r.halfL - 0.15);
+      const minSideX = CFG.PLAYER_HALF_W + r.halfW + 0.18;
+      if (zOverlap && Math.abs(d.x - car.x) < minSideX) {
+        const pushDir = d.x >= car.x ? 1 : -1;
+        d.x = M.clamp(car.x + pushDir * minSideX, CFG.LANES[2] - 0.35, CFG.LANES[3] + 0.35);
+      }
+
+      // Visual sync: wheels, lights, hazards, high-beam challenge flash
+      r.mesh.position.set(d.x, 0, d.z);
+      d.wheelRot -= (Math.max(25, d.speed) / 3.6) * dt / 0.33;
+      for (let w = 0; w < r.wheels.length; w++) r.wheels[w].rotation.x = d.wheelRot;
+
+      r.tailMat.color.setHex(d.braking ? 0xff2222 : 0xb91c1c);
+      r.headMat.color.setHex(flashBeams ? 0xffffff : 0xe2f2ff);
+      r.headHaloMat.opacity = flashBeams ? 0.96 : 0.62;
+      const sigL = (hazardsOn && blinkOn) || (d.lcDir < 0 && blinkOn);
+      const sigR = (hazardsOn && blinkOn) || (d.lcDir > 0 && blinkOn);
+      r.sigLeftMat.color.setHex(sigL ? 0xffa500 : 0x451a03);
+      r.sigRightMat.color.setHex(sigR ? 0xffa500 : 0x451a03);
 
       return res;
     }
@@ -599,7 +1446,86 @@
         }
       };
 
-      if (typeDef.id === 'truck') {
+      if (typeDef.id === 'long_tir') {
+        // 1M+ Uzun Şehirlerarası TIR (12.0m = 2.75x sedan length, tractor + 9.45m long trailer + glowing night contours!)
+        bodyTilt.add(new THREE.Mesh(this.geos.longTirCab, bodyMat));
+        bodyTilt.add(new THREE.Mesh(this.geos.longTirFairing, bodyMat));
+
+        const cabGlass = new THREE.Mesh(pg.truckCabGlass, this.glassMat);
+        cabGlass.position.set(0, 2.14, -5.82); cabGlass.rotation.x = 0.15; bodyTilt.add(cabGlass);
+        const cabSideGlass = new THREE.Mesh(pg.truckCabSideGlass, this.glassMat);
+        cabSideGlass.position.set(0, 2.12, -4.96); bodyTilt.add(cabSideGlass);
+        const sunVisor = new THREE.Mesh(pg.truckVisor, this.darkTrimMat);
+        sunVisor.position.set(0, 2.62, -5.90); sunVisor.rotation.x = 0.25; bodyTilt.add(sunVisor);
+        const grille = new THREE.Mesh(pg.truckGrille, this.darkTrimMat);
+        grille.position.set(0, 1.15, -5.91); bodyTilt.add(grille);
+        [0.95, 1.15, 1.35].forEach(gy => {
+          const bar = new THREE.Mesh(pg.truckGBar, this.chromeMat);
+          bar.position.set(0, gy, -5.92); bodyTilt.add(bar);
+        });
+        [-1.26, 1.26].forEach(mx => {
+          const mGlass = new THREE.Mesh(pg.truckMirror, this.darkTrimMat);
+          mGlass.position.set(mx, 2.10, -5.70); bodyTilt.add(mGlass);
+        });
+
+        // 9.45m long intercity cargo trailer
+        const trailer = new THREE.Mesh(pg.longTirTrailer, this.cargoMat);
+        trailer.position.set(0, 2.18, 1.18); bodyTilt.add(trailer);
+        [0.74, 3.64].forEach(ry => {
+          const rail = new THREE.Mesh(pg.longTirRail, this.chromeMat);
+          rail.position.set(0, ry, 1.18); bodyTilt.add(rail);
+        });
+        // Bright amber side-marker lights along full 9.45m trailer for instant night-highway length readability!
+        [-1.16, 1.16].forEach(ux => {
+          const guard = new THREE.Mesh(pg.longTirGuard, this.chromeMat);
+          guard.position.set(ux, 0.48, -0.35); bodyTilt.add(guard);
+          [-3.0, -1.2, 0.6, 2.4, 4.2, 5.45].forEach(mz => {
+            const mk = new THREE.Mesh(pg.truckMarker, this.amberMarkerMat);
+            mk.position.set(ux * 1.04, 0.80, mz); bodyTilt.add(mk);
+          });
+        });
+
+        // Rear door + glowing red night contour frame (high-visibility intercity TIR signature!)
+        const rearDoor = new THREE.Mesh(pg.truckRearDoor, this.truckRearMat);
+        rearDoor.position.set(0, 2.18, 5.91); bodyTilt.add(rearDoor);
+        [-1.16, 1.16].forEach(cx => {
+          const cv = new THREE.Mesh(pg.longTirContourV, this.redContourMat);
+          cv.position.set(cx, 2.18, 5.93); bodyTilt.add(cv);
+        });
+        [3.62, 0.78].forEach(cy => {
+          const ch = new THREE.Mesh(pg.longTirContourH, this.redContourMat);
+          ch.position.set(0, cy, 5.93); bodyTilt.add(ch);
+        });
+
+        const chassisBeam = new THREE.Mesh(pg.longTirChassis, this.darkTrimMat);
+        chassisBeam.position.set(0, 0.56, 0.02); bodyTilt.add(chassisBeam);
+
+        // 5 heavy axles (10 rotating wheels: 2 tractor + 3 rear trailer axles)
+        [[-1.14, -4.65], [1.14, -4.65], [-1.14, -3.10], [1.14, -3.10],
+         [-1.14, 2.35], [1.14, 2.35], [-1.14, 3.65], [1.14, 3.65], [-1.14, 4.95], [1.14, 4.95]].forEach(([wx, wz]) => {
+          const w = new THREE.Mesh(this.truckWheelGeo, this.wheelMats);
+          w.position.set(wx, 0.46, wz); root.add(w); wheels.push(w);
+          const arch = new THREE.Mesh(this.truckArchGeo, this.darkTrimMat);
+          arch.position.set(Math.sign(wx) * 1.16, 0.48, wz); bodyTilt.add(arch);
+        });
+
+        const rp = new THREE.Mesh(this.plateGeo, plateMat);
+        rp.position.set(0, 0.56, 5.93); bodyTilt.add(rp);
+        const fp = new THREE.Mesh(this.plateGeo, plateMat);
+        fp.rotation.y = Math.PI; fp.position.set(0, 0.56, -5.96); bodyTilt.add(fp);
+
+        [-0.88, 0.88].forEach(lx => {
+          const tl = new THREE.Mesh(pg.truckTail, tailMat);
+          tl.position.set(lx, 0.62, 5.92); bodyTilt.add(tl);
+          const hlm = new THREE.Mesh(pg.truckHead, this.headMat);
+          hlm.position.set(lx, 0.80, -5.93); bodyTilt.add(hlm);
+          headMeshes.push(hlm);
+        });
+        const slR = new THREE.Mesh(pg.truckSig, sigLeftMat); slR.position.set(-1.10, 0.62, 5.92); bodyTilt.add(slR);
+        const srR = new THREE.Mesh(pg.truckSig, sigRightMat); srR.position.set(1.10, 0.62, 5.92); bodyTilt.add(srR);
+        const slF = new THREE.Mesh(pg.truckSig, sigLeftMat); slF.position.set(-1.10, 0.80, -5.93); bodyTilt.add(slF);
+        const srF = new THREE.Mesh(pg.truckSig, sigRightMat); srF.position.set(1.10, 0.80, -5.93); bodyTilt.add(srF);
+      } else if (typeDef.id === 'truck') {
         bodyTilt.add(new THREE.Mesh(this.geos.truckCab, bodyMat));
         bodyTilt.add(new THREE.Mesh(this.geos.truckFairing, bodyMat));
 
@@ -934,6 +1860,60 @@
         srF.position.set(0.84, headY, -halfLen - 0.01); bodyTilt.add(srF);
       }
 
+      let undercoverLights = null;
+      if (typeDef.id === 'undercover') {
+        // Dark limo-tinted stealth sedan + subtle roof whip antenna + concealed grille & rear-window strobes!
+        bodyMat.metalness = 0.78;
+        bodyMat.roughness = 0.18;
+        bodyTilt.children.forEach(ch => {
+          if (ch.material === this.glassMat) ch.material = this.undercoverGlassMat;
+        });
+
+        // Subtle roof whip antenna (visual tell for eagle-eyed E-90 drivers!)
+        const antenna = new THREE.Mesh(pg.undercoverAntenna, this.darkTrimMat);
+        antenna.position.set(0, 1.61, 0.56);
+        antenna.rotation.x = -0.18;
+        bodyTilt.add(antenna);
+
+        // Concealed Red & Blue Strobe Group (hidden until player blows past at >= 150 km/h or near-misses!)
+        const strobeGroup = new THREE.Group();
+        strobeGroup.visible = false;
+        const ucRedMat = new THREE.MeshBasicMaterial({ color: 0xff1e1e, toneMapped: false });
+        const ucBlueMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, toneMapped: false });
+        const ucRedHaloMat = new THREE.SpriteMaterial({
+          map: this.tf.getLampHaloTexture(), color: 0xff2222, transparent: true, opacity: 0.92,
+          blending: THREE.AdditiveBlending, depthWrite: false
+        });
+        const ucBlueHaloMat = new THREE.SpriteMaterial({
+          map: this.tf.getLampHaloTexture(), color: 0x38bdf8, transparent: true, opacity: 0.92,
+          blending: THREE.AdditiveBlending, depthWrite: false
+        });
+
+        // Front grille hidden strobes
+        const fgRed = new THREE.Mesh(pg.undercoverStrobe, ucRedMat);
+        fgRed.position.set(-0.28, 0.57, -2.18); strobeGroup.add(fgRed);
+        const fgBlue = new THREE.Mesh(pg.undercoverStrobe, ucBlueMat);
+        fgBlue.position.set(0.28, 0.57, -2.18); strobeGroup.add(fgBlue);
+
+        // Rear-window deck hidden strobes (immediately visible in mirrors / as you fly past!)
+        const rwRed = new THREE.Mesh(pg.undercoverStrobe, ucRedMat);
+        rwRed.position.set(-0.34, 1.08, 1.18); strobeGroup.add(rwRed);
+        const rwBlue = new THREE.Mesh(pg.undercoverStrobe, ucBlueMat);
+        rwBlue.position.set(0.34, 1.08, 1.18); strobeGroup.add(rwBlue);
+
+        const rHalo = new THREE.Sprite(ucRedHaloMat);
+        rHalo.position.set(-0.36, 1.16, 1.18); rHalo.scale.set(2.3, 2.3, 1); strobeGroup.add(rHalo);
+        const bHalo = new THREE.Sprite(ucBlueHaloMat);
+        bHalo.position.set(0.36, 1.16, 1.18); bHalo.scale.set(2.3, 2.3, 1); strobeGroup.add(bHalo);
+        const rHaloF = new THREE.Sprite(ucRedHaloMat);
+        rHaloF.position.set(-0.30, 0.60, -2.26); rHaloF.scale.set(2.0, 2.0, 1); strobeGroup.add(rHaloF);
+        const bHaloF = new THREE.Sprite(ucBlueHaloMat);
+        bHaloF.position.set(0.30, 0.60, -2.26); bHaloF.scale.set(2.0, 2.0, 1); strobeGroup.add(bHaloF);
+
+        bodyTilt.add(strobeGroup);
+        undercoverLights = { group: strobeGroup, redMat: ucRedMat, blueMat: ucBlueMat, redHaloMat: ucRedHaloMat, blueHaloMat: ucBlueHaloMat };
+      }
+
       const headHalos = [];
       [-hw * 0.68, hw * 0.68].forEach(hx => {
         const sp = new THREE.Sprite(this.headHaloMat);
@@ -943,7 +1923,7 @@
         headHalos.push(sp);
       });
 
-      return { root, bodyTilt, bodyMat, shadowMesh, tailMat, sigLeftMat, sigRightMat, wheels, headHalos, headMeshes };
+      return { root, bodyTilt, bodyMat, shadowMesh, tailMat, sigLeftMat, sigRightMat, wheels, headHalos, headMeshes, undercoverLights };
     }
 
     _buildPool() {
@@ -968,6 +1948,8 @@
           wheels: parts.wheels,
           headHalos: parts.headHalos,
           headMeshes: parts.headMeshes,
+          undercoverLights: parts.undercoverLights || null,
+          undercoverTriggered: false,
           laneIdx: 2,
           targetLaneIdx: 2,
           x: CFG.LANES[2],
@@ -1013,12 +1995,46 @@
           }
         }
       }
-      // Fallback to any inactive slot matching general lane eligibility (never TIR/minibus in left lane)
+      // Fallback to any inactive regular slot (NEVER accidentally pull 1M+ 'undercover' or 'long_tir' unless explicitly requested!)
       for (let k = 0; k < this.POOL_SIZE; k++) {
         const tc = this.pool[(start + k) % this.POOL_SIZE];
-        if (!tc.active) return tc;
+        if (!tc.active && tc.type.id !== 'undercover' && tc.type.id !== 'long_tir') return tc;
       }
       return null;
+    }
+
+    setEndgamePhase(phase) {
+      this.endgamePhase = Math.max(0, Math.floor(Number(phase) || 0));
+    }
+
+    // Developer / verification helper: spawns a pooled 1M+ Undercover Police and/or 12m Long TIR cleanly ahead
+    spawnTestThreat(kind, car) {
+      const pSpd = Math.max(85, (car && car.speed) || 120);
+      const out = { undercover: false, longTir: false };
+      if (kind === 'undercover' || kind === 'both') {
+        const uc = this._activateVehicle(3, LANE_TYPES_UNDERCOVER_ONLY, -54, 8, pSpd, {
+          speedMin: 76, speedMax: 84, tag: 'undercover_test', fixedZ: true
+        }) || this._activateVehicle(3, LANE_TYPES_UNDERCOVER_ONLY, -82, 8, pSpd, {
+          speedMin: 76, speedMax: 84, tag: 'undercover_test'
+        });
+        if (uc) {
+          this.director.undercoverSpawns++;
+          out.undercover = true;
+        }
+      }
+      if (kind === 'long_tir' || kind === 'both') {
+        const zTir = kind === 'both' ? -128 : -88;
+        const tir = this._activateVehicle(3, LANE_TYPES_LONG_TIR_ONLY, zTir, 8, pSpd, {
+          speedMin: 44, speedMax: 50, tag: 'long_tir_test', fixedZ: true
+        }) || this._activateVehicle(3, LANE_TYPES_LONG_TIR_ONLY, zTir - 44, 8, pSpd, {
+          speedMin: 44, speedMax: 50, tag: 'long_tir_test'
+        });
+        if (tir) {
+          this.director.longTirSpawns++;
+          out.longTir = true;
+        }
+      }
+      return out;
     }
 
     // Cleanly return a vehicle to the passive Object Pool (NEVER remove/dispose!)
@@ -1027,6 +2043,8 @@
       tc.mesh.visible = false;
       tc.nearMissed = false;
       tc.braking = false;
+      tc.undercoverTriggered = false;
+      if (tc.undercoverLights) tc.undercoverLights.group.visible = false;
       tc.lcState = 'none';
       tc.lcDir = 0;
       tc.lcTimer = 0;
@@ -1152,9 +2170,10 @@
         const dz = Math.abs(o.z - zPos);
         const sumHalfL = halfL + o.type.halfL;
 
-        // 1. Same-lane front/back minimum safety spacing
+        // 1. Same-lane front/back minimum safety spacing (honors full 12m long_tir length!)
         if (o.laneIdx === laneIdx || o.targetLaneIdx === laneIdx) {
-          const truckExtra = (halfL > 3.2 || o.type.halfL > 3.2) ? 6 : 0;
+          const isBigTir = halfL >= 5.0 || o.type.halfL >= 5.0;
+          const truckExtra = isBigTir ? 10 : ((halfL > 3.2 || o.type.halfL > 3.2) ? 6 : 0);
           const minSameGap = sumHalfL + (isForward ? 15 : oncSameGap) + truckExtra;
           if (dz < minSameGap) return false;
 
@@ -1167,11 +2186,18 @@
           }
         }
 
+        // 1b. Strict Anti-Double-TIR Invariant: NEVER spawn two giant TIRs/trucks side-by-side or crowding opposite lanes!
+        if (halfL >= 5.0 && o.type.halfL >= 3.8 && dz < sumHalfL + 42) {
+          this.director.wallPrevented++;
+          return false;
+        }
+
         // 2. Adjacent same-direction corridor protection ("İmkansız Duvar" + "Hareketli Duvar" engelleme!)
         // Note: intentionally bypassed for paired anti-camping oncoming roadblocks on Lanes 0+1!
         if (o.laneIdx === adjLane || o.targetLaneIdx === adjLane) {
           if (!isRoadblock) {
-            const win = isForward ? forwardCorridorWin : oncAdjGap;
+            const longTirPad = (halfL >= 5.0 || o.type.halfL >= 5.0) ? 6 : 0;
+            const win = (isForward ? forwardCorridorWin : oncAdjGap) + longTirPad;
             if (dz < sumHalfL + win) {
               this.director.wallPrevented++;
               return false;
@@ -1343,8 +2369,8 @@
       const tc = this._acquireFromPool(preferredTypes);
       if (!tc) return null;
 
-      // Guard lane hierarchy strictly: never place slow TIR/minibus in left fast lane (Lane 2)
-      if (laneIdx === 2 && (tc.type.id === 'truck' || tc.type.id === 'minibus')) {
+      // Guard lane hierarchy strictly: never place slow TIR/long_tir/minibus in left fast lane (Lane 2)
+      if (laneIdx === 2 && (tc.type.id === 'truck' || tc.type.id === 'long_tir' || tc.type.id === 'minibus')) {
         return null;
       }
 
@@ -1504,6 +2530,25 @@
         return;
       }
 
+      // Priority 1b (1M+ E-90 Endgame): Periodic 12m Long Intercity TIR in right outer lane (Lane 3) with open left lane!
+      if (this.endgamePhase >= 1 && d.rightLaneReserveM <= 0 && d.distSinceLongTir >= 265) {
+        d.distSinceLongTir = 0;
+        d.lastPatternName = 'e90_long_tir';
+        this._pushPatternStep(3, LANE_TYPES_LONG_TIR_ONLY, 0, 40, 50, false, 'long_tir');
+        this._patternBreathAfter = 0.75;
+        return;
+      }
+
+      // Priority 1c (1M+ E-90 Endgame): Periodic Stealth Undercover Police Sedan in forward lanes (when not already chased!)
+      if (this.endgamePhase >= 1 && !policeActive && pSpd >= 95 && d.distSinceUndercover >= 320) {
+        d.distSinceUndercover = 0;
+        d.lastPatternName = 'e90_undercover';
+        const ucLane = (d.rightLaneReserveM > 0 || Math.random() < 0.45) ? 2 : 3;
+        this._pushPatternStep(ucLane, LANE_TYPES_UNDERCOVER_ONLY, 0, 74, 90, false, 'undercover');
+        this._patternBreathAfter = 0.65;
+        return;
+      }
+
       // Priority 1: Periodic Selektör (High-Beam) Cruiser opportunity in Lane 2 with open Lane 3!
       if (!policeActive && pSpd >= 90 && d.distSinceHighBeam >= (195 - lvl * 5)) {
         d.distSinceHighBeam = 0;
@@ -1645,6 +2690,10 @@
       const oncDeltaM = ((Math.max(25, pSpd) + 56) / 3.6) * dt;
 
       d.distSinceHighBeam += playerMoveM;
+      if (this.endgamePhase >= 1) {
+        d.distSinceUndercover += playerMoveM;
+        d.distSinceLongTir += playerMoveM;
+      }
       if (d.rightLaneReserveM > 0) d.rightLaneReserveM = Math.max(0, d.rightLaneReserveM - fwdDeltaM);
       if (d.campingForwardReturnReserveM > 0) d.campingForwardReturnReserveM = Math.max(0, d.campingForwardReturnReserveM - fwdDeltaM);
 
@@ -1660,7 +2709,7 @@
           const step = this._patternSlots[this._patternHead];
           if (d.forwardMeterAccum >= step.waitMeters) {
             if (activeForward < maxForward) {
-              this._activateVehicle(
+              const spawnedFwd = this._activateVehicle(
                 step.lane,
                 step.types,
                 fogZ - Math.random() * 12,
@@ -1668,6 +2717,10 @@
                 pSpd,
                 { speedMin: step.speedMin, speedMax: step.speedMax, isYield: step.isYield, tag: step.tag }
               );
+              if (spawnedFwd) {
+                if (spawnedFwd.type.id === 'undercover') d.undercoverSpawns++;
+                else if (spawnedFwd.type.id === 'long_tir') d.longTirSpawns++;
+              }
               d.forwardMeterAccum = 0;
               this._patternHead = (this._patternHead + 1) % this._patternSlots.length;
               this._patternCount--;
@@ -1758,10 +2811,15 @@
           // Normal baseline: balanced mix across Lane 0 (52%) & Lane 1 (48%) so neither lane is endlessly empty
           oncLane = Math.random() < (0.46 + (lvl - 1) * 0.01) ? 1 : 0;
         }
-        const oncTypes = oncLane === 1 ? LANE_TYPES_ONC_INNER : LANE_TYPES_ONC_OUTER;
+        const oncTypes = oncLane === 1
+          ? LANE_TYPES_ONC_INNER
+          : ((this.endgamePhase >= 1 && campPressure <= 0.05 && Math.random() < 0.28) ? LANE_TYPES_ONC_OUTER_E90 : LANE_TYPES_ONC_OUTER);
         const oncSpawnZ = this._getOncomingSpawnZ(pSpd) - Math.random() * 18;
         const spawned = this._activateVehicle(oncLane, oncTypes, oncSpawnZ, lvl, pSpd, { tag: targetedCamp ? 'camp_target' : 'oncoming' });
-        if (spawned && targetedCamp) d.campingTargetedSpawns++;
+        if (spawned) {
+          if (targetedCamp) d.campingTargetedSpawns++;
+          if (spawned.type.id === 'long_tir') d.longTirSpawns++;
+        }
         d.oncomingMeterAccum = 0;
         d.nextOncomingTriggerM = spawned
           ? (baseOnc + speedGapBonus) * campIntervalScale * (0.84 + Math.random() * 0.32)
@@ -1771,7 +2829,8 @@
 
     // ==================== 5. RESET & INITIAL BOULEVARD POPULATION ====================
     reset(difficultyLevel = 1) {
-      this.stopPoliceChase();
+      this.stopPoliceChase(true);
+      this.stopRivalDuel();
       if (this.police) this.police.cooldown = 6;
 
       for (let i = 0; i < this.pool.length; i++) {
@@ -1809,6 +2868,11 @@
       d.movingWallPrevented = 0;
       d.clipCorrections = 0;
       d.highBeamScenarios = 0;
+      d.distSinceUndercover = 190;
+      d.distSinceLongTir = 160;
+      d.undercoverSpawns = 0;
+      d.undercoverTriggers = 0;
+      d.longTirSpawns = 0;
       this._highBeamActionCooldown = 0;
 
       // Seed a lively boulevard opening (10 staggered forward + 3 well-spaced oncoming)
@@ -1829,8 +2893,8 @@
 
     // ==================== 6. SAFE LANE-CHANGE VALIDATOR ====================
     _canShiftToLane(tc, targetLane, playerX, playerSpeedKmh, isHighBeamYield) {
-      // Respect strict lane hierarchy: never shift a truck/minibus into fast left lane (Lane 2)
-      if (targetLane === 2 && (tc.type.id === 'truck' || tc.type.id === 'minibus')) return false;
+      // Respect strict lane hierarchy: never shift a truck/long_tir/minibus into fast left lane (Lane 2)
+      if (targetLane === 2 && (tc.type.id === 'truck' || tc.type.id === 'long_tir' || tc.type.id === 'minibus')) return false;
 
       const targetX = CFG.LANES[targetLane];
       // Never cut directly onto the player's side!
@@ -1878,6 +2942,7 @@
       const events = this._events;
       events.collision = null;
       events.nearMisses.length = 0;
+      events.undercoverTriggered = null;
       let nmCount = 0;
 
       if (this._highBeamActionCooldown > 0) {
@@ -2101,9 +3166,19 @@
         const tc = this.pool[i];
         if (!tc.active) continue;
 
-        // Wheel spin
-        tc.wheelRot -= (Math.abs(tc.speed) / 3.6) * dt / (tc.type.id === 'truck' ? 0.46 : 0.34);
+        // Wheel spin (trucks & 12m long intercity TIRs share 0.46m wheel radius)
+        const isHeavyWheel = tc.type.id === 'truck' || tc.type.id === 'long_tir';
+        tc.wheelRot -= (Math.abs(tc.speed) / 3.6) * dt / (isHeavyWheel ? 0.46 : 0.34);
         for (let w = 0; w < tc.wheels.length; w++) tc.wheels[w].rotation.x = tc.wheelRot;
+
+        // Animate triggered Undercover Police concealed red/blue grille & rear-window strobes!
+        if (tc.undercoverTriggered && tc.undercoverLights) {
+          const ucRedOn = Math.floor(nowSec * 12) % 2 === 0;
+          tc.undercoverLights.redMat.color.setHex(ucRedOn ? 0xff1e1e : 0x3b0707);
+          tc.undercoverLights.blueMat.color.setHex(ucRedOn ? 0x0c1e4a : 0x38bdf8);
+          tc.undercoverLights.redHaloMat.opacity = ucRedOn ? 0.94 : 0.08;
+          tc.undercoverLights.blueHaloMat.opacity = ucRedOn ? 0.08 : 0.94;
+        }
 
         // Dynamic Brake Lights, Hazard Lights & Blinking Turn Signals
         tc.tailMat.color.setHex((tc.braking || tc.brakeFlashTimer > 0 || tc.hazardTimer > 0.6) ? 0xff2222 : 0x991b1b);
@@ -2157,11 +3232,31 @@
                   nm.gapX = Math.max(0, edgeGap);
                   nm.isUltra = edgeGap <= CFG.ULTRA_MISS_MAX_GAP;
                   nm.isOncoming = tc.oncoming;
-                  nm.isTruck = tc.type.id === 'truck';
+                  nm.isTruck = tc.type.id === 'truck' || tc.type.id === 'long_tir';
                   nm.side = tc.x < car.x ? -1 : 1;
                   nm.label = tc.type.label;
                   events.nearMisses.push(nm);
                 }
+              }
+            }
+          }
+
+          // 1M+ Undercover Police Detection: triggers concealed strobes + Police Chase on >=150 km/h pass OR close near-miss!
+          if (tc.type.id === 'undercover' && !tc.undercoverTriggered && !tc.oncoming) {
+            const passedOrBeside = (tc.prevZ < 0 && tc.z >= 0) || (Math.abs(tc.z) < 4.5 && dx < 4.6);
+            if (passedOrBeside) {
+              const edgeGap = dx - (pHalfW + tc.type.halfW);
+              const highSpeedPass = car.speed >= 150 && dx < 5.2;
+              const closePass = edgeGap <= CFG.NEAR_MISS_MAX_GAP + 0.35 && car.speed >= 105;
+              if (highSpeedPass || closePass) {
+                tc.undercoverTriggered = true;
+                if (tc.undercoverLights) tc.undercoverLights.group.visible = true;
+                this.director.undercoverTriggers++;
+                const ucBuf = this._undercoverBuf;
+                ucBuf.tc = tc;
+                ucBuf.speedKmh = Math.round(car.speed);
+                ucBuf.isNearMiss = closePass;
+                events.undercoverTriggered = ucBuf;
               }
             }
           }
@@ -2284,19 +3379,29 @@
       let activeCount = 0;
       let activeForward = 0;
       let activeOncoming = 0;
+      let activeUndercover = 0;
+      let activeLongTir = 0;
       for (let i = 0; i < this.pool.length; i++) {
         if (this.pool[i].active) {
           activeCount++;
           if (this.pool[i].oncoming) activeOncoming++;
           else activeForward++;
+          if (this.pool[i].type.id === 'undercover') activeUndercover++;
+          else if (this.pool[i].type.id === 'long_tir') activeLongTir++;
         }
       }
       return {
         poolSize: this.POOL_SIZE,
         createdMeshesCount: this.createdMeshesCount,
+        endgamePhase: this.endgamePhase,
         activeCount,
         activeForward,
         activeOncoming,
+        activeUndercover,
+        activeLongTir,
+        undercoverSpawns: this.director.undercoverSpawns,
+        undercoverTriggers: this.director.undercoverTriggers,
+        longTirSpawns: this.director.longTirSpawns,
         lastPattern: this.director.lastPatternName,
         totalSpawns: this.director.totalSpawns,
         forwardSpawns: this.director.forwardSpawns,

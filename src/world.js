@@ -17,6 +17,38 @@
       this.lampHalos = [];
       this.sidewalkNpcs = [];
       this.clouds = [];
+      this.cityRoadEdges = [];
+      this.highwayPoleChunks = [];
+      this.highwayGantries = [];
+
+      // 1M+ Aksaray Exit / E-90 Night Rain & Hasan Dağı Transition State (Zero-GC!)
+      this.highwayTarget = false;
+      this.highwayActive = false;
+      this.highwayMix = 0; // 0 = Aksaray City Center, 1 = E-90 / Tuz Gölü Night Highway
+      this.highwayRainActive = false;
+      this._hwSwappedEnv = false;
+      this._hwScrollOffset = 0;
+      this._cFromBg = new THREE.Color(0x6fb7e8);
+      this._cFromFog = new THREE.Color(0xd2e5f3);
+      this._cFromHemi = new THREE.Color(0xbbe1ff);
+      this._cFromHemiG = new THREE.Color(0x4b423a);
+      this._cFromSun = new THREE.Color(0xfff1d4);
+      this._cFromCloud = new THREE.Color(0xfffaf2);
+      this._cE90Bg = new THREE.Color(0x030816);
+      this._cE90Fog = new THREE.Color(0x0a1428);
+      this._cE90Hemi = new THREE.Color(0x3a5485);
+      this._cE90HemiG = new THREE.Color(0x090f1d);
+      this._cE90Sun = new THREE.Color(0x9ec5ff);
+      this._cE90Cloud = new THREE.Color(0x162238);
+      this._fromFogDens = 0.0041;
+      this._fromHemiInt = 0.88;
+      this._fromSunInt = 1.28;
+      this._fromRoadRough = 0.86;
+      this._fromRoadEnv = 0.18;
+      this._fromCloudOp = 0.92;
+      this._lastEnvMaps = null;
+      this._lastPlayerCar = null;
+      this._lastTraffic = null;
 
       // Cinematic Low-Poly Lighting: Sky/Warm-Ground Bounce + Warm Angled Sunlight
       this.hemiLight = new THREE.HemisphereLight(0xbbe1ff, 0x4b423a, 0.88);
@@ -40,6 +72,8 @@
       this._buildEdsGantries();
       this._buildCityChunks();
       this._buildSkyline();
+      this._buildHasanDagi();
+      this._buildHighwayEnvironment();
       this._buildWeatherParticles();
     }
 
@@ -128,7 +162,7 @@
         fog: false,
         depthWrite: false
       });
-      this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(370, 24, 14), this.skyDomeMat);
+      this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(560, 24, 14), this.skyDomeMat);
       this.skyDome.renderOrder = -1;
       this.scene.add(this.skyDome);
 
@@ -201,6 +235,7 @@
         const curb = new THREE.Mesh(curbGeo, curbMat);
         curb.position.set(x, 0.11, -185);
         this.scene.add(curb);
+        this.cityRoadEdges.push(curb);
       });
 
       const swMat = new THREE.MeshStandardMaterial({ map: this.sidewalkTex, roughness: 0.88, envMapIntensity: 0.2 });
@@ -209,6 +244,7 @@
         const sw = new THREE.Mesh(swGeo, swMat);
         sw.position.set(x, 0.09, -185);
         this.scene.add(sw);
+        this.cityRoadEdges.push(sw);
       });
 
       // Crosswalks
@@ -974,7 +1010,332 @@
           skylineGroup.add(b);
         }
       }
+      this.skylineGroup = skylineGroup;
       this.scene.add(skylineGroup);
+    }
+
+    // ==================== 1M+ ICONIC TWIN-PEAK HASAN DAĞI SILHOUETTE (BÜYÜK + KÜÇÜK HASAN DAĞI) ====================
+    _buildHasanDagi() {
+      const grp = new THREE.Group();
+      grp.position.set(0, 0, -455);
+      grp.visible = false;
+
+      // Sculpted low-poly volcanic stratovolcano matching the iconic twin-peak reference photo:
+      // Left: Küçük Hasan Dağı (~76m) + curved saddle -> Center-Right: Büyük Hasan Dağı (~116m) with twin-crest summit!
+      const W = 540, D = 210, segX = 68, segZ = 24;
+      const geo = new THREE.PlaneGeometry(W, D, segX, segZ);
+      geo.rotateX(-Math.PI / 2);
+
+      const pos = geo.attributes.position;
+      const colors = new Float32Array(pos.count * 3);
+      const cFog = new THREE.Color(0x0a1428);
+      const cBase = new THREE.Color(0x132038);
+      const cMid = new THREE.Color(0x203252);
+      const cRidge = new THREE.Color(0x3a527a);
+      const cSnow = new THREE.Color(0x9ab9df);
+      const cMoonPeak = new THREE.Color(0xcce0f8);
+      const tmp = new THREE.Color();
+
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const z = pos.getZ(i);
+
+        // 1. Büyük Hasan Dağı (authentic wide-shouldered stratovolcano with iconic twin-crest crater crown!)
+        const bx = (x - 24) / 138;
+        const bz = (z + 4) / 86;
+        const bd = Math.sqrt(bx * bx + bz * bz);
+        let hMain = 96 * Math.exp(-Math.pow(bd, 1.38) * 1.42);
+
+        // Twin-crest summit detail matching reference photo (left shoulder crown & sharper slightly taller right tooth)
+        const dxL = (x - 4) / 28, dzL = (z + 2) / 22;
+        const dxR = (x - 38) / 24, dzR = (z + 4) / 20;
+        hMain += 15 * Math.exp(-(dxL * dxL + dzL * dzL));
+        hMain += 20 * Math.exp(-(dxR * dxR + dzR * dzR));
+        // Volcanic crater dip between the two summit crests
+        const dxC = (x - 20) / 14, dzC = (z + 3) / 14;
+        hMain -= 11.5 * Math.exp(-(dxC * dxC + dzC * dzC));
+
+        // 2. Küçük Hasan Dağı (distinct left peak ~68% height + sweeping concave saddle!)
+        const kx = (x + 124) / 86;
+        const kz = (z - 10) / 68;
+        const kd = Math.sqrt(kx * kx + kz * kz);
+        const hSmall = 68 * Math.exp(-Math.pow(kd, 1.46) * 1.48);
+
+        // 3. Sweeping wide Anatolian flanks & terraced front foothills
+        const sx = (x - 135) / 145;
+        const sz = (z - 16) / 76;
+        const hFlankR = 38 * Math.exp(-(sx * sx + sz * sz) * 1.35);
+        const lx = (x + 205) / 108;
+        const lz = (z - 14) / 70;
+        const hFlankL = 32 * Math.exp(-(lx * lx + lz * lz) * 1.35);
+        const terrace = 14 * Math.exp(-Math.pow((z - 46) / 38, 2)) * Math.exp(-Math.pow((x + 12) / 215, 2));
+
+        let h = Math.max(hMain, hSmall) + hFlankR * 0.44 + hFlankL * 0.42 + terrace * 0.55;
+
+        // Radial volcanic erosion gullies & sharp low-poly ridge facets
+        const angMain = Math.atan2(z + 4, x - 24);
+        const angSmall = Math.atan2(z - 10, x + 124);
+        const gully = (Math.sin(angMain * 11 + bd * 4.5) * 0.55 + Math.cos(angMain * 7 - bd * 3.0) * 0.45) * Math.min(1, bd * 1.4);
+        const gullyS = Math.sin(angSmall * 8 + kd * 3.8) * Math.min(1, kd * 1.5);
+        h += (gully * 5.0 + gullyS * 2.4) * Math.min(1, h / 26);
+
+        // Taper smoothly to 0 along the outer perimeter edges so base melts cleanly into steppe horizon
+        const edgeX = Math.max(0, 1 - Math.pow(Math.abs(x) / (W * 0.48), 4));
+        const edgeZ = Math.max(0, 1 - Math.pow(Math.abs(z) / (D * 0.47), 3.2));
+        h = Math.max(0, h * edgeX * edgeZ);
+        pos.setY(i, h);
+
+        // Height- & moonlight-shaded vertex colors (rich dark volcanic rock below, crisp moonlit snow on upper ridges!)
+        const hn = Math.min(1, h / 108);
+        const moonSide = Math.max(0, Math.min(1, 0.52 - (x - 10) / 260));
+        if (hn < 0.16) {
+          tmp.copy(cFog).lerp(cBase, hn / 0.16);
+        } else if (hn < 0.54) {
+          tmp.copy(cBase).lerp(cMid, (hn - 0.16) / 0.38);
+        } else if (hn < 0.76) {
+          tmp.copy(cMid).lerp(cRidge, (hn - 0.54) / 0.22);
+        } else {
+          const snowMix = Math.min(1, (hn - 0.76) / 0.22 + (gully > 0.18 ? 0.16 : 0) + moonSide * 0.12);
+          tmp.copy(cRidge).lerp(cSnow, snowMix);
+          if (hn > 0.88) tmp.lerp(cMoonPeak, (hn - 0.88) / 0.12 * 0.55);
+        }
+        if (hn > 0.32) {
+          tmp.lerp(cMoonPeak, moonSide * hn * 0.10);
+        }
+        colors[i * 3] = tmp.r;
+        colors[i * 3 + 1] = tmp.g;
+        colors[i * 3 + 2] = tmp.b;
+      }
+
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+
+      // fog: false so the towering twin-peak silhouette stays crisp against the moonlit night sky while base vertex colors match fog!
+      this.hasanDagiMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        flatShading: true,
+        roughness: 0.92,
+        metalness: 0.04,
+        fog: false,
+        emissive: new THREE.Color(0x0c172c),
+        emissiveIntensity: 0.55
+      });
+      const mountainMesh = new THREE.Mesh(geo, this.hasanDagiMat);
+      grp.add(mountainMesh);
+
+      // Soft translucent mist veil hugging ONLY the lower foothills (leaves the majestic summit 100% crisp!)
+      const mistCanvas = document.createElement('canvas');
+      mistCanvas.width = 64; mistCanvas.height = 128;
+      const mg = mistCanvas.getContext('2d');
+      const mGrd = mg.createLinearGradient(0, 0, 0, 128);
+      mGrd.addColorStop(0.0, 'rgba(10, 20, 40, 0)');
+      mGrd.addColorStop(0.45, 'rgba(10, 20, 40, 0.35)');
+      mGrd.addColorStop(0.80, 'rgba(10, 20, 40, 0.82)');
+      mGrd.addColorStop(1.0, 'rgba(10, 20, 40, 0.96)');
+      mg.fillStyle = mGrd;
+      mg.fillRect(0, 0, 64, 128);
+      const mistTex = new THREE.CanvasTexture(mistCanvas);
+      const mistRibbon = new THREE.Mesh(
+        new THREE.PlaneGeometry(560, 34),
+        new THREE.MeshBasicMaterial({ map: mistTex, transparent: true, depthWrite: false, fog: false })
+      );
+      mistRibbon.position.set(0, 13, 86);
+      grp.add(mistRibbon);
+
+      // Subtle warm glowing village / Aksaray foothill lights nestled along the mountain base
+      const vCount = 46;
+      const vPos = new Float32Array(vCount * 3);
+      for (let i = 0; i < vCount; i++) {
+        // Cluster slightly into natural Central Anatolian village pockets along the base
+        const cluster = (i % 4) * 95 - 145;
+        vPos[i * 3] = cluster + ((i * 37) % 58) - 29;
+        vPos[i * 3 + 1] = 2.6 + ((i * 19) % 10);
+        vPos[i * 3 + 2] = 74 + ((i * 13) % 16);
+      }
+      const vGeo = new THREE.BufferGeometry();
+      vGeo.setAttribute('position', new THREE.BufferAttribute(vPos, 3));
+      const vLights = new THREE.Points(
+        vGeo,
+        new THREE.PointsMaterial({ color: 0xfde68a, size: 2.3, sizeAttenuation: true, transparent: true, opacity: 0.82, fog: false })
+      );
+      grp.add(vLights);
+
+      this.hasanDagiGroup = grp;
+      this.scene.add(grp);
+    }
+
+    // ==================== 1M+ E-90 / TUZ GÖLÜ HIGHWAY ENVIRONMENT POOL (ZERO EXTRA POINTLIGHTS!) ====================
+    _buildHighwayEnvironment() {
+      const tf = this.texFactory;
+      const hw = new THREE.Group();
+      hw.visible = false;
+
+      // 1. Vast flat Tuz Gölü / Central Anatolian moonlit steppe plains flanking both sides of E-90
+      this.steppeTex = tf.getSteppeGroundTexture();
+      const steppeMat = new THREE.MeshStandardMaterial({
+        map: this.steppeTex,
+        roughness: 0.84,
+        metalness: 0.08,
+        envMapIntensity: 0.25
+      });
+      const steppeGeo = new THREE.PlaneGeometry(260, 480);
+      [-138.4, 138.4].forEach(sx => {
+        const plain = new THREE.Mesh(steppeGeo, steppeMat);
+        plain.rotation.x = -Math.PI / 2;
+        plain.position.set(sx, -0.02, -195);
+        hw.add(plain);
+      });
+
+      // Gravel highway shoulders directly outside the asphalt lanes
+      const shoulderMat = new THREE.MeshStandardMaterial({ color: 0x1e2636, roughness: 0.90, metalness: 0.04 });
+      const shoulderGeo = new THREE.PlaneGeometry(2.6, 450);
+      [-9.3, 9.3].forEach(sx => {
+        const sh = new THREE.Mesh(shoulderGeo, shoulderMat);
+        sh.rotation.x = -Math.PI / 2;
+        sh.position.set(sx, 0.006, -185);
+        hw.add(sh);
+      });
+
+      // 2. Continuous brushed metallic E-90 W-beam guardrails on both shoulders
+      const railMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.78, roughness: 0.32, envMapIntensity: 0.75 });
+      const railBeamGeo = new THREE.BoxGeometry(0.14, 0.26, 450);
+      [-8.35, 8.35].forEach(rx => {
+        const beam = new THREE.Mesh(railBeamGeo, railMat);
+        beam.position.set(rx, 0.66, -185);
+        hw.add(beam);
+      });
+
+      // 3. InstancedMesh guardrail posts + red/white reflective roadside cat's-eyes (only 3 draw calls total!)
+      const postCount = 112; // 56 per side, every 8m over 448m
+      const postGeo = new THREE.BoxGeometry(0.10, 0.76, 0.10);
+      const postMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65, roughness: 0.45 });
+      const postInst = new THREE.InstancedMesh(postGeo, postMat, postCount);
+
+      const eyeGeo = new THREE.BoxGeometry(0.08, 0.14, 0.16);
+      const redEyeMat = new THREE.MeshBasicMaterial({ color: 0xff2b2b, toneMapped: false });
+      const whiteEyeMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, toneMapped: false });
+      const redEyeInst = new THREE.InstancedMesh(eyeGeo, redEyeMat, postCount / 2);
+      const whiteEyeInst = new THREE.InstancedMesh(eyeGeo, whiteEyeMat, postCount / 2);
+
+      const dummy = new THREE.Object3D();
+      let idxP = 0, idxR = 0, idxW = 0;
+      for (let k = 0; k < postCount / 2; k++) {
+        const pz = 24 - k * 8;
+        // Left shoulder (oncoming side -> crisp white reflectors)
+        dummy.position.set(-8.46, 0.38, pz);
+        dummy.updateMatrix();
+        postInst.setMatrixAt(idxP++, dummy.matrix);
+        dummy.position.set(-8.26, 0.70, pz);
+        dummy.updateMatrix();
+        whiteEyeInst.setMatrixAt(idxW++, dummy.matrix);
+
+        // Right shoulder (forward side -> bright red reflectors)
+        dummy.position.set(8.46, 0.38, pz);
+        dummy.updateMatrix();
+        postInst.setMatrixAt(idxP++, dummy.matrix);
+        dummy.position.set(8.26, 0.70, pz);
+        dummy.updateMatrix();
+        redEyeInst.setMatrixAt(idxR++, dummy.matrix);
+      }
+      postInst.instanceMatrix.needsUpdate = true;
+      redEyeInst.instanceMatrix.needsUpdate = true;
+      whiteEyeInst.instanceMatrix.needsUpdate = true;
+
+      this.hwReflectorGroup = new THREE.Group();
+      this.hwReflectorGroup.add(postInst, redEyeInst, whiteEyeInst);
+      hw.add(this.hwReflectorGroup);
+
+      // 4. Tall Highway Lighting Poles (emissive heads + static wet-shoulder glow decals — ZERO extra PointLights!)
+      const hwPoleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.78, roughness: 0.32 });
+      const hwBulbMat = new THREE.MeshBasicMaterial({ color: 0xffedd5, toneMapped: false });
+      const hwHaloMat = new THREE.SpriteMaterial({
+        map: tf.getLampHaloTexture(), color: 0xfde68a, transparent: true, opacity: 0.72,
+        blending: THREE.AdditiveBlending, depthWrite: false
+      });
+      const hwGroundGlowMat = new THREE.MeshBasicMaterial({
+        map: tf.getLampHaloTexture(), color: 0xfef3c7, transparent: true, opacity: 0.22,
+        blending: THREE.AdditiveBlending, depthWrite: false
+      });
+
+      const tallPoleGeo = new THREE.CylinderGeometry(0.08, 0.14, 9.6, 6);
+      const tallArmGeo = new THREE.BoxGeometry(2.4, 0.12, 0.14);
+      const tallHeadGeo = new THREE.BoxGeometry(0.85, 0.14, 0.34);
+      const tallLensGeo = new THREE.PlaneGeometry(0.72, 0.24);
+      const groundGlowGeo = new THREE.PlaneGeometry(10.5, 11.5);
+
+      for (let i = 0; i < 14; i++) {
+        const pGrp = new THREE.Group();
+        pGrp.position.z = 16 - i * 32;
+        [-1, 1].forEach(side => {
+          const px = side * 9.35;
+          const pole = new THREE.Mesh(tallPoleGeo, hwPoleMat);
+          pole.position.set(px, 4.8, 0);
+          pGrp.add(pole);
+
+          const arm = new THREE.Mesh(tallArmGeo, hwPoleMat);
+          arm.position.set(px - side * 1.15, 9.45, 0);
+          arm.rotation.z = -side * 0.12;
+          pGrp.add(arm);
+
+          const head = new THREE.Mesh(tallHeadGeo, hwPoleMat);
+          head.position.set(px - side * 2.25, 9.58, 0);
+          pGrp.add(head);
+
+          const lens = new THREE.Mesh(tallLensGeo, hwBulbMat);
+          lens.rotation.x = Math.PI / 2;
+          lens.position.set(px - side * 2.25, 9.49, 0);
+          pGrp.add(lens);
+
+          const halo = new THREE.Sprite(hwHaloMat);
+          halo.position.set(px - side * 2.25, 9.25, 0);
+          halo.scale.set(6.2, 6.2, 1);
+          pGrp.add(halo);
+
+          // Static zero-cost wet shoulder light pool on asphalt
+          const gPool = new THREE.Mesh(groundGlowGeo, hwGroundGlowMat);
+          gPool.rotation.x = -Math.PI / 2;
+          gPool.position.set(side * 6.4, 0.018, 0);
+          pGrp.add(gPool);
+        });
+        hw.add(pGrp);
+        this.highwayPoleChunks.push(pGrp);
+      }
+
+      // 5. 4 Periodic Overhead Turkish Highway Directional Gantries (cached procedural signs!)
+      const gantryKinds = ['konya_ankara', 'hasan_dagi', 'tuz_golu', 'e90'];
+      const gPillarGeo = new THREE.BoxGeometry(0.42, 7.6, 0.42);
+      const gBeamGeo = new THREE.BoxGeometry(19.6, 0.42, 0.42);
+      const gSubBeamGeo = new THREE.BoxGeometry(19.6, 0.16, 0.16);
+      const gBackMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72, metalness: 0.3 });
+
+      for (let i = 0; i < gantryKinds.length; i++) {
+        const gg = new THREE.Group();
+        [-9.5, 9.5].forEach(gx => {
+          const pil = new THREE.Mesh(gPillarGeo, hwPoleMat);
+          pil.position.set(gx, 3.8, 0);
+          gg.add(pil);
+        });
+        const topBeam = new THREE.Mesh(gBeamGeo, hwPoleMat);
+        topBeam.position.set(0, 7.35, 0);
+        gg.add(topBeam);
+        const lowBeam = new THREE.Mesh(gSubBeamGeo, hwPoleMat);
+        lowBeam.position.set(0, 6.25, 0);
+        gg.add(lowBeam);
+
+        const signMat = new THREE.MeshBasicMaterial({ map: tf.getHighwayGantryTexture(gantryKinds[i]) });
+        const board = new THREE.Mesh(new THREE.BoxGeometry(10.6, 2.55, 0.16), [
+          gBackMat, gBackMat, gBackMat, gBackMat, signMat, gBackMat
+        ]);
+        board.position.set(0, 6.75, 0.28);
+        gg.add(board);
+
+        gg.position.z = -95 - i * 112;
+        hw.add(gg);
+        this.highwayGantries.push(gg);
+      }
+
+      this.highwayGroup = hw;
+      this.scene.add(hw);
     }
 
     _buildWeatherParticles() {
@@ -1005,18 +1366,134 @@
         rainPos[i * 6 + 3] = rx - 0.08; rainPos[i * 6 + 4] = ry - 0.95; rainPos[i * 6 + 5] = rz;
       }
       this.rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
-      this.rainLines = new THREE.LineSegments(
-        this.rainGeo,
-        new THREE.LineBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.55 })
-      );
+      this.rainMat = new THREE.LineBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.55 });
+      this.rainLines = new THREE.LineSegments(this.rainGeo, this.rainMat);
       this.rainLines.visible = false;
       this.scene.add(this.rainLines);
     }
 
+    // Trigger smooth 3.5s City -> E-90 / Tuz Gölü Night Rain + Hasan Dağı transition (or instant reset for new runs/tests)
+    setHighwayPhase(active, instant = false, playerCar = null, envMaps = null, traffic = null) {
+      if (playerCar) this._lastPlayerCar = playerCar;
+      if (envMaps) this._lastEnvMaps = envMaps;
+      if (traffic) this._lastTraffic = traffic;
+
+      const want = !!active;
+      if (want && !this.highwayTarget) {
+        // Snapshot current atmosphere so the 3.5s lerp blends smoothly without any jarring jump!
+        this._cFromBg.copy(this.scene.background);
+        this._cFromFog.copy(this.scene.fog.color);
+        this._fromFogDens = this.scene.fog.density;
+        this._cFromHemi.copy(this.hemiLight.color);
+        this._cFromHemiG.copy(this.hemiLight.groundColor);
+        this._fromHemiInt = this.hemiLight.intensity;
+        this._cFromSun.copy(this.sunLight.color);
+        this._fromSunInt = this.sunLight.intensity;
+        this._fromRoadRough = this.roadMat.roughness;
+        this._fromRoadEnv = this.roadMat.envMapIntensity;
+        this._cFromCloud.copy(this.cloudMat.color);
+        this._fromCloudOp = this.cloudMat.opacity;
+      }
+
+      this.highwayTarget = want;
+      if (instant) {
+        this.highwayMix = want ? 1.0 : 0.0;
+        this._applyHighwayMix(this.highwayMix);
+        if (!want) {
+          this.highwayActive = false;
+          this.highwayRainActive = false;
+          this._hwSwappedEnv = false;
+          this.setWeather(this.weatherMode, this._lastPlayerCar, this._lastEnvMaps);
+          if (this._lastTraffic) this._lastTraffic.setWeather(this.weatherMode);
+        }
+      }
+    }
+
+    _applyHighwayMix(mix) {
+      const m = Math.max(0, Math.min(1, mix));
+      const inHighway = m >= 0.42;
+      this.highwayActive = m > 0.05;
+      this.highwayRainActive = m >= 0.35;
+
+      // Toggle city vs E-90 highway pools cleanly once past midpoint (zero overlap!)
+      if (this.highwayGroup) this.highwayGroup.visible = inHighway;
+      if (this.hasanDagiGroup) {
+        this.hasanDagiGroup.visible = m > 0.12;
+        // Majestic slow rise from horizon mist as we exit Aksaray!
+        const riseT = Math.min(1, Math.max(0, (m - 0.12) / 0.88));
+        this.hasanDagiGroup.position.y = (1 - riseT) * -28;
+      }
+      if (this.skylineGroup) this.skylineGroup.visible = !inHighway;
+      for (let i = 0; i < this.cityRoadEdges.length; i++) this.cityRoadEdges[i].visible = !inHighway;
+      for (let i = 0; i < this.crosswalks.length; i++) this.crosswalks[i].visible = !inHighway;
+      for (let i = 0; i < this.cityChunks.length; i++) this.cityChunks[i].visible = !inHighway;
+
+      if (m <= 0.001) return;
+
+      // Smoothly interpolate sky, fog, moonlit lighting & wet asphalt specular reflections (Zero-GC!)
+      this.scene.background.copy(this._cFromBg).lerp(this._cE90Bg, m);
+      this.scene.fog.color.copy(this._cFromFog).lerp(this._cE90Fog, m);
+      this.scene.fog.density = this._fromFogDens + (0.0053 - this._fromFogDens) * m;
+
+      this.hemiLight.color.copy(this._cFromHemi).lerp(this._cE90Hemi, m);
+      this.hemiLight.groundColor.copy(this._cFromHemiG).lerp(this._cE90HemiG, m);
+      this.hemiLight.intensity = this._fromHemiInt + (0.42 - this._fromHemiInt) * m;
+
+      this.sunLight.color.copy(this._cFromSun).lerp(this._cE90Sun, m);
+      this.sunLight.intensity = this._fromSunInt + (0.28 - this._fromSunInt) * m;
+
+      // Wet rain-slicked E-90 asphalt sheen
+      this.roadMat.roughness = this._fromRoadRough + (0.24 - this._fromRoadRough) * m;
+      this.roadMat.envMapIntensity = this._fromRoadEnv + (0.38 - this._fromRoadEnv) * m;
+      this.cloudMat.color.copy(this._cFromCloud).lerp(this._cE90Cloud, m);
+      this.cloudMat.opacity = this._fromCloudOp * (1 - m);
+      for (let i = 0; i < this.clouds.length; i++) {
+        this.clouds[i].group.visible = (m < 0.88);
+      }
+
+      // Gentle stylized night rain lines (lighter & sleeker than heavy thunderstorm)
+      if (this.rainLines && this.rainMat) {
+        const showRain = this.highwayRainActive || this.weatherMode === 'storm';
+        this.rainLines.visible = showRain;
+        if (this.highwayRainActive && this.weatherMode !== 'storm') {
+          this.rainMat.opacity = 0.34 * Math.min(1, (m - 0.30) / 0.50);
+        }
+      }
+
+      if (inHighway && !this._hwSwappedEnv) {
+        this._hwSwappedEnv = true;
+        if (this.skyDomeMat) {
+          this.skyDomeMat.map = this.texFactory.getSkyDomeTexture('e90_night');
+          this.skyDomeMat.needsUpdate = true;
+        }
+        if (this._lastEnvMaps && this._lastEnvMaps.night) {
+          this.scene.environment = this._lastEnvMaps.night;
+        }
+        if (this._lastPlayerCar) {
+          // Boost cockpit dash/LED/screen contrast + headlight road spread in E-90 night!
+          this._lastPlayerCar.setLighting(0.76, 0.22);
+        }
+        if (this._lastTraffic) {
+          this._lastTraffic.setWeather('night');
+        }
+      }
+    }
+
     setWeather(mode, playerCar, envMaps) {
       this.weatherMode = mode;
+      if (playerCar) this._lastPlayerCar = playerCar;
+      if (envMaps) this._lastEnvMaps = envMaps;
+      if (this.highwayMix >= 0.42) {
+        // Keep E-90 night rain & Hasan Dağı atmosphere active while in 1M+ Highway phase
+        this.snowPoints.visible = false;
+        this.rainLines.visible = true;
+        if (this.rainMat) this.rainMat.opacity = mode === 'storm' ? 0.55 : 0.34;
+        return;
+      }
+      for (let i = 0; i < this.clouds.length; i++) this.clouds[i].group.visible = true;
       this.snowPoints.visible = (mode === 'snow');
       this.rainLines.visible = (mode === 'storm');
+      if (this.rainMat) this.rainMat.opacity = 0.55;
 
       // Swap cached storefront, upper-building window textures & 360° gradient sky dome cleanly for the selected weather
       for (let v = 0; v < this.shopWinMats.length; v++) {
@@ -1112,14 +1589,35 @@
     }
 
     update(dt, nowSec, carX, moveZ, audio, isPlaying) {
-      // Keep asphalt, bump grain, sidewalk karo tiles & curbs scrolling seamlessly in sync
+      // Smooth 3.5-second City <-> E-90 Night Rain transition step
+      if (this.highwayTarget && this.highwayMix < 1.0) {
+        this.highwayMix = Math.min(1.0, this.highwayMix + dt / 3.5);
+        this._applyHighwayMix(this.highwayMix);
+      } else if (!this.highwayTarget && this.highwayMix > 0.0) {
+        this.highwayMix = Math.max(0.0, this.highwayMix - dt / 2.5);
+        this._applyHighwayMix(this.highwayMix);
+        if (this.highwayMix <= 0.001) {
+          this._hwSwappedEnv = false;
+          this.setWeather(this.weatherMode, this._lastPlayerCar, this._lastEnvMaps);
+          if (this._lastTraffic) this._lastTraffic.setWeather(this.weatherMode);
+        }
+      }
+
+      // Keep asphalt, bump grain, sidewalk karo tiles, steppe plains & curbs scrolling seamlessly in sync
       this.roadTex.offset.y += moveZ * 0.031;
       if (this.roadBumpTex) this.roadBumpTex.offset.y += moveZ * 0.062;
-      this.sidewalkTex.offset.y += moveZ * 0.062;
-      this.curbTex.offset.y += moveZ * 0.062;
+      if (this.steppeTex && this.highwayMix >= 0.42) {
+        this.steppeTex.offset.y += moveZ * 0.029;
+      } else {
+        this.sidewalkTex.offset.y += moveZ * 0.062;
+        this.curbTex.offset.y += moveZ * 0.062;
+      }
 
-      // Center 360° sky dome subtly on car lateral position & gently drift low-poly clouds
+      // Center 360° sky dome subtly on car lateral position & anchor Hasan Dağı on the distant horizon with gentle parallax!
       if (this.skyDome) this.skyDome.position.x = carX;
+      if (this.hasanDagiGroup && this.hasanDagiGroup.visible) {
+        this.hasanDagiGroup.position.x = carX * 0.85;
+      }
       for (let i = 0; i < this.clouds.length; i++) {
         const cl = this.clouds[i];
         cl.group.position.x += cl.drift * dt;
@@ -1128,18 +1626,37 @@
         if (cl.group.position.z > 75) cl.group.position.z -= 370;
       }
 
-      const totalLen = this.cityChunks.length * 24;
-      for (let i = 0; i < this.cityChunks.length; i++) {
-        const chunk = this.cityChunks[i];
-        chunk.position.z += moveZ;
-        if (chunk.position.z > 24) chunk.position.z -= totalLen;
-        if (chunk.position.z < -totalLen + 24) chunk.position.z += totalLen;
-      }
-      for (let i = 0; i < this.crosswalks.length; i++) {
-        const cw = this.crosswalks[i];
-        cw.position.z += moveZ;
-        if (cw.position.z > 20) cw.position.z -= 340;
-        if (cw.position.z < -320) cw.position.z += 340;
+      if (this.highwayMix >= 0.42) {
+        // Scroll E-90 highway reflector posts/cat's-eyes (8m period), light poles (448m loop) & overhead gantries (448m loop)
+        this._hwScrollOffset = (this._hwScrollOffset + moveZ) % 8;
+        if (this.hwReflectorGroup) this.hwReflectorGroup.position.z = this._hwScrollOffset;
+
+        for (let i = 0; i < this.highwayPoleChunks.length; i++) {
+          const pg = this.highwayPoleChunks[i];
+          pg.position.z += moveZ;
+          if (pg.position.z > 24) pg.position.z -= 448;
+          if (pg.position.z < -424) pg.position.z += 448;
+        }
+        for (let i = 0; i < this.highwayGantries.length; i++) {
+          const gg = this.highwayGantries[i];
+          gg.position.z += moveZ;
+          if (gg.position.z > 28) gg.position.z -= 448;
+          if (gg.position.z < -420) gg.position.z += 448;
+        }
+      } else {
+        const totalLen = this.cityChunks.length * 24;
+        for (let i = 0; i < this.cityChunks.length; i++) {
+          const chunk = this.cityChunks[i];
+          chunk.position.z += moveZ;
+          if (chunk.position.z > 24) chunk.position.z -= totalLen;
+          if (chunk.position.z < -totalLen + 24) chunk.position.z += totalLen;
+        }
+        for (let i = 0; i < this.crosswalks.length; i++) {
+          const cw = this.crosswalks[i];
+          cw.position.z += moveZ;
+          if (cw.position.z > 20) cw.position.z -= 340;
+          if (cw.position.z < -320) cw.position.z += 340;
+        }
       }
 
       // EDS Speed Radar Gantry: appears strictly once every 3 km (3000 m) during active play
@@ -1193,31 +1710,33 @@
         }
       }
 
-      // Animate sidewalk bikini NPCs walking & reactions (skip distant off-screen chunks to save CPU/GPU matrix updates)
-      for (let i = 0; i < this.sidewalkNpcs.length; i++) {
-        const npc = this.sidewalkNpcs[i];
-        const worldZ = npc.chunk.position.z + npc.root.position.z;
-        const inViewRange = worldZ > -108 && worldZ < 15;
-        if (!inViewRange) {
-          if (npc.reactTimer > 0) npc.reactTimer = Math.max(0, npc.reactTimer - dt);
-          npc.root.visible = false;
-          continue;
-        }
-        npc.root.visible = true;
-        npc.phase += dt * npc.walkSpeed * 4.2;
-        npc.root.position.z += npc.dir * npc.walkSpeed * dt;
-        if (npc.root.position.z > 10.5) npc.root.position.z = -10.5;
-        if (npc.root.position.z < -10.5) npc.root.position.z = 10.5;
+      // Animate sidewalk bikini NPCs only when in City Center (skip completely during E-90 highway phase!)
+      if (this.highwayMix < 0.42) {
+        for (let i = 0; i < this.sidewalkNpcs.length; i++) {
+          const npc = this.sidewalkNpcs[i];
+          const worldZ = npc.chunk.position.z + npc.root.position.z;
+          const inViewRange = worldZ > -108 && worldZ < 15;
+          if (!inViewRange) {
+            if (npc.reactTimer > 0) npc.reactTimer = Math.max(0, npc.reactTimer - dt);
+            npc.root.visible = false;
+            continue;
+          }
+          npc.root.visible = true;
+          npc.phase += dt * npc.walkSpeed * 4.2;
+          npc.root.position.z += npc.dir * npc.walkSpeed * dt;
+          if (npc.root.position.z > 10.5) npc.root.position.z = -10.5;
+          if (npc.root.position.z < -10.5) npc.root.position.z = 10.5;
 
-        const swing = Math.sin(npc.phase);
-        npc.legLPiv.rotation.x = swing * 0.45;
-        npc.legRPiv.rotation.x = -swing * 0.45;
-        npc.armLPiv.rotation.x = -swing * 0.34;
-        npc.armRPiv.rotation.x = swing * 0.34;
-        npc.root.position.y = 0.18 + Math.abs(Math.cos(npc.phase)) * 0.035;
+          const swing = Math.sin(npc.phase);
+          npc.legLPiv.rotation.x = swing * 0.45;
+          npc.legRPiv.rotation.x = -swing * 0.45;
+          npc.armLPiv.rotation.x = -swing * 0.34;
+          npc.armRPiv.rotation.x = swing * 0.34;
+          npc.root.position.y = 0.18 + Math.abs(Math.cos(npc.phase)) * 0.035;
+        }
       }
 
-      if (this.weatherMode === 'snow') {
+      if (this.weatherMode === 'snow' && !this.highwayRainActive) {
         const arr = this.snowGeo.attributes.position.array;
         for (let i = 0; i < this.SNOW_COUNT; i++) {
           arr[i * 3] += Math.sin(nowSec + i) * dt * 0.8;
@@ -1230,12 +1749,15 @@
           }
         }
         this.snowGeo.attributes.position.needsUpdate = true;
-      } else if (this.weatherMode === 'storm') {
+      } else if (this.weatherMode === 'storm' || this.highwayRainActive) {
+        const isLightE90Rain = this.highwayRainActive && this.weatherMode !== 'storm';
+        const fallSpeed = isLightE90Rain ? 18 : 24;
+        const streakLen = isLightE90Rain ? 0.72 : 0.95;
         const arr = this.rainGeo.attributes.position.array;
         for (let i = 0; i < this.RAIN_COUNT; i++) {
           const idx = i * 6;
-          arr[idx + 1] -= dt * 24;
-          arr[idx + 4] = arr[idx + 1] - 0.95;
+          arr[idx + 1] -= dt * fallSpeed;
+          arr[idx + 4] = arr[idx + 1] - streakLen;
           arr[idx + 2] += moveZ * 0.9 + dt * 10;
           arr[idx + 5] = arr[idx + 2];
           if (arr[idx + 1] < 0 || arr[idx + 2] > 6) {
@@ -1243,12 +1765,12 @@
             const ry = 14 + Math.random() * 6;
             const rz = -Math.random() * 68;
             arr[idx] = rx; arr[idx + 1] = ry; arr[idx + 2] = rz;
-            arr[idx + 3] = rx - 0.08; arr[idx + 4] = ry - 0.95; arr[idx + 5] = rz;
+            arr[idx + 3] = rx - 0.08; arr[idx + 4] = ry - streakLen; arr[idx + 5] = rz;
           }
         }
         this.rainGeo.attributes.position.needsUpdate = true;
 
-        if (isPlaying) {
+        if (isPlaying && this.weatherMode === 'storm') {
           this.lightningTimer -= dt;
           if (this.lightningTimer <= 0) {
             this.lightningTimer = 6.5 + Math.random() * 8;

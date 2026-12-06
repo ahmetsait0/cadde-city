@@ -546,11 +546,12 @@
         g.fillRect(0, 0, w, h);
       }
 
-      // 5. Storm raindrops & lightning flash (batched single path!)
-      if (weatherMode === 'storm') {
-        g.fillStyle = 'rgba(186, 230, 253, 0.36)';
+      // 5. Storm & E-90 Night Rain windshield droplets + lightning flash (batched single path!)
+      if (weatherMode === 'storm' || weatherMode === 'e90_rain') {
+        const isLightE90 = weatherMode === 'e90_rain';
+        g.fillStyle = isLightE90 ? 'rgba(186, 230, 253, 0.24)' : 'rgba(186, 230, 253, 0.36)';
         g.beginPath();
-        const dropStep = this.lowEffects ? 2 : 1;
+        const dropStep = (this.lowEffects || isLightE90) ? 2 : 1;
         for (let i = 0; i < this.windshieldDrops.length; i += dropStep) {
           const d = this.windshieldDrops[i];
           if (isPlaying) {
@@ -562,7 +563,7 @@
           g.arc(dx, dy, d.r, 0, Math.PI * 2);
         }
         g.fill();
-        if (lightningFlash > 0.1) {
+        if (!isLightE90 && lightningFlash > 0.1) {
           g.fillStyle = `rgba(241, 245, 249, ${(lightningFlash * 0.28).toFixed(3)})`;
           g.fillRect(0, 0, w, h);
         }

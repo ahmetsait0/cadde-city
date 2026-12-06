@@ -15,7 +15,9 @@
       this.shopfrontCache = new Map();
       this.trafficSignCache = new Map();
       this.menuBoardCache = new Map();
+      this.gantryCache = new Map();
       this._shadowTex = null;
+      this._steppeTex = null;
       this._contactShadowTex = null;
       this._asphaltBumpTex = null;
       this._wheelRimTex = null;
@@ -62,6 +64,16 @@
         grad.addColorStop(0.51, '#31445e');
         grad.addColorStop(0.62, '#1a2436');
         grad.addColorStop(1.00, '#0f172a');
+      } else if (weatherMode === 'e90_night') {
+        // E-90 Aksaray Exit / Hasan Dağı Moonlit Night: deep velvety indigo zenith + silvery moon-haze horizon behind mountain silhouette
+        grad.addColorStop(0.00, '#01040c');
+        grad.addColorStop(0.28, '#040b1e');
+        grad.addColorStop(0.41, '#0b1838');
+        grad.addColorStop(0.475, '#192f5c'); // Crisp moonlit rim contrast right behind Büyük & Küçük Hasan Dağı!
+        grad.addColorStop(0.508, '#213a66');
+        grad.addColorStop(0.545, '#111d36');
+        grad.addColorStop(0.66, '#070d1c');
+        grad.addColorStop(1.00, '#03060f');
       } else {
         // Night: velvety deep indigo sky + subtle warm Aksaray city glow along horizon
         grad.addColorStop(0.00, '#02040b');
@@ -85,17 +97,33 @@
         sunHalo.addColorStop(1.0, 'rgba(255, 224, 168, 0)');
         g.fillStyle = sunHalo;
         g.fillRect(sx - 60, sy - 60, 120, 120);
-      } else if (weatherMode === 'night') {
+      } else if (weatherMode === 'night' || weatherMode === 'e90_night') {
         // Crisp deterministic starfield including windshield elevation band (y=68..122)
-        for (let i = 0; i < 220; i++) {
+        const starCount = weatherMode === 'e90_night' ? 300 : 220;
+        for (let i = 0; i < starCount; i++) {
           const sx = ((i * 197 + 31) % 512);
-          const sy = (i < 110)
-            ? (76 + ((i * 37 + 11) % 45))
-            : ((i * 83 + 17) % 120);
-          const sz = (i % 6 === 0) ? 1.8 : 1.1;
-          const alpha = 0.42 + ((i * 41) % 58) / 100;
-          g.fillStyle = `rgba(232, 242, 255, ${alpha.toFixed(2)})`;
+          const sy = (i < 150)
+            ? (66 + ((i * 37 + 11) % 52))
+            : ((i * 83 + 17) % 116);
+          const sz = (i % 7 === 0) ? 1.9 : 1.1;
+          const alpha = (weatherMode === 'e90_night' ? 0.50 : 0.42) + ((i * 41) % 50) / 100;
+          g.fillStyle = `rgba(232, 244, 255, ${Math.min(1, alpha).toFixed(2)})`;
           g.fillRect(sx, sy, sz, sz);
+        }
+        if (weatherMode === 'e90_night') {
+          // Luminous silver-blue Anatolian full moon & atmospheric halo high above Küçük Hasan Dağı (front-left sky)
+          const mx = 408, my = 96;
+          const mHalo = g.createRadialGradient(mx, my, 4, mx, my, 52);
+          mHalo.addColorStop(0.0, 'rgba(241, 248, 255, 0.96)');
+          mHalo.addColorStop(0.16, 'rgba(219, 234, 254, 0.62)');
+          mHalo.addColorStop(0.45, 'rgba(147, 197, 253, 0.18)');
+          mHalo.addColorStop(1.0, 'rgba(147, 197, 253, 0)');
+          g.fillStyle = mHalo;
+          g.fillRect(mx - 54, my - 54, 108, 108);
+          g.beginPath();
+          g.arc(mx, my, 7.5, 0, Math.PI * 2);
+          g.fillStyle = '#f8fafc';
+          g.fill();
         }
       } else if (weatherMode === 'storm') {
         // Subtle brooding low-poly cloud streaks
@@ -832,6 +860,47 @@
       return this._contactShadowTex;
     }
 
+    // Cached 2M+ Police Helicopter Searchlight ground decal (0 SpotLights, 0 shadow maps!)
+    getHeliSearchlightTexture() {
+      if (this._heliSpotTex) return this._heliSpotTex;
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const g = c.getContext('2d');
+      const grd = g.createRadialGradient(128, 128, 10, 128, 128, 124);
+      grd.addColorStop(0.00, 'rgba(255, 255, 255, 0.96)');
+      grd.addColorStop(0.38, 'rgba(235, 248, 255, 0.78)');
+      grd.addColorStop(0.72, 'rgba(186, 230, 253, 0.36)');
+      grd.addColorStop(0.88, 'rgba(224, 242, 254, 0.22)');
+      grd.addColorStop(1.00, 'rgba(255, 255, 255, 0.00)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 256, 256);
+      // Subtle crisp spotlight edge ring
+      g.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+      g.lineWidth = 5;
+      g.beginPath();
+      g.arc(128, 128, 102, 0, Math.PI * 2);
+      g.stroke();
+      this._heliSpotTex = new THREE.CanvasTexture(c);
+      return this._heliSpotTex;
+    }
+
+    // Cached 2M+ Police Helicopter downward light-shaft cone texture
+    getHeliBeamTexture() {
+      if (this._heliBeamTex) return this._heliBeamTex;
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 128;
+      const g = c.getContext('2d');
+      const grd = g.createLinearGradient(0, 0, 0, 128);
+      grd.addColorStop(0.00, 'rgba(224, 242, 254, 0.04)');
+      grd.addColorStop(0.22, 'rgba(224, 242, 254, 0.30)');
+      grd.addColorStop(0.75, 'rgba(240, 249, 255, 0.55)');
+      grd.addColorStop(1.00, 'rgba(255, 255, 255, 0.00)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 64, 128);
+      this._heliBeamTex = new THREE.CanvasTexture(c);
+      return this._heliBeamTex;
+    }
+
     getWheelRimTexture(style = 'sport') {
       const key = style || 'sport';
       if (this._rimCache.has(key)) return this._rimCache.get(key);
@@ -923,6 +992,131 @@
       g.font = 'bold 22px "Segoe UI", sans-serif';
       g.fillText('AKSARAY HIZ KONTROL KORİDORU', 142, 88);
       return this.crisp(new THREE.CanvasTexture(c));
+    }
+
+    // Cached Turkish E-90 Highway Overhead Gantry Sign Textures (zero runtime allocations!)
+    getHighwayGantryTexture(kind = 'konya_ankara') {
+      if (this.gantryCache.has(kind)) return this.gantryCache.get(kind);
+      const c = document.createElement('canvas');
+      c.width = 1024; c.height = 256;
+      const g = c.getContext('2d');
+
+      const configs = {
+        konya_ankara: {
+          bg: '#0b4a9e', border: '#e2e8f0', badgeBg: '#15803d', badgeText: 'E-90',
+          line1: 'KONYA  /  ANKARA', line2: 'OTOYOL DÜZLÜĞÜ • AKSARAY ÇIKIŞI',
+          rightTag: 'HASAN DAĞI ↗', rightBg: '#78350f'
+        },
+        hasan_dagi: {
+          bg: '#6b3410', border: '#fde68a', badgeBg: '#15803d', badgeText: 'E-90',
+          line1: 'HASAN DAĞI', line2: '3268 m • VOLKANİK MİLLİ MANZARA',
+          rightTag: 'AKSARAY 68', rightBg: '#0b4a9e'
+        },
+        tuz_golu: {
+          bg: '#0c5499', border: '#e0f2fe', badgeBg: '#15803d', badgeText: 'E-90',
+          line1: 'TUZ GÖLÜ', line2: 'ŞEREFLİKOÇHİSAR • ANKARA İSTİKAMETİ',
+          rightTag: 'D-750', rightBg: '#1d4ed8'
+        },
+        e90: {
+          bg: '#146b3a', border: '#dcfce7', badgeBg: '#0f172a', badgeText: 'E-90',
+          line1: 'E-90  OTOYOLU', line2: 'ANKARA 220 km   •   KONYA 145 km',
+          rightTag: 'TUZ GÖLÜ ↗', rightBg: '#0b4a9e'
+        }
+      };
+      const cfg = configs[kind] || configs.konya_ankara;
+
+      g.fillStyle = cfg.bg;
+      g.fillRect(0, 0, 1024, 256);
+      const sheen = g.createLinearGradient(0, 0, 0, 256);
+      sheen.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
+      sheen.addColorStop(0.45, 'rgba(255, 255, 255, 0.04)');
+      sheen.addColorStop(1, 'rgba(0, 0, 0, 0.20)');
+      g.fillStyle = sheen;
+      g.fillRect(0, 0, 1024, 256);
+
+      g.strokeStyle = cfg.border;
+      g.lineWidth = 10;
+      g.strokeRect(12, 12, 1000, 232);
+
+      // Left green E-90 route shield
+      g.fillStyle = cfg.badgeBg;
+      g.fillRect(36, 36, 178, 86);
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = 5;
+      g.strokeRect(36, 36, 178, 86);
+      g.fillStyle = '#ffffff';
+      g.font = '900 50px "Segoe UI", sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(cfg.badgeText, 125, 82);
+
+      // Right destination / tourism pill
+      g.fillStyle = cfg.rightBg;
+      g.fillRect(748, 36, 238, 72);
+      g.strokeStyle = 'rgba(255,255,255,0.85)';
+      g.lineWidth = 4;
+      g.strokeRect(748, 36, 238, 72);
+      g.fillStyle = '#fef9c3';
+      g.font = '900 26px "Segoe UI", sans-serif';
+      g.fillText(cfg.rightTag, 867, 74);
+
+      // Main crisp highway headline
+      g.fillStyle = '#ffffff';
+      g.font = '900 58px "Segoe UI", sans-serif';
+      g.textAlign = 'left';
+      g.fillText(cfg.line1, 240, 82);
+
+      // Sub-caption
+      g.fillStyle = '#e2e8f0';
+      g.font = '700 24px "Segoe UI", sans-serif';
+      g.fillText(cfg.line2, 242, 146);
+
+      // Twin downward lane arrows over forward lanes (right side of gantry)
+      g.fillStyle = '#ffffff';
+      g.font = '900 54px "Segoe UI", sans-serif';
+      g.textAlign = 'center';
+      g.fillText('↓', 605, 206);
+      g.fillText('↓', 825, 206);
+
+      const tex = this.crisp(new THREE.CanvasTexture(c));
+      this.gantryCache.set(kind, tex);
+      return tex;
+    }
+
+    // Cached Moonlit Tuz Gölü Salt-Flat & Central Anatolian Steppe Texture
+    getSteppeGroundTexture() {
+      if (this._steppeTex) return this._steppeTex;
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const g = c.getContext('2d');
+      g.fillStyle = '#182235';
+      g.fillRect(0, 0, 512, 512);
+
+      for (let i = 0; i < 65; i++) {
+        const x = (i * 97 + 19) % 512;
+        const y = (i * 151 + 43) % 512;
+        const rx = 28 + (i % 5) * 18;
+        const ry = 16 + (i % 4) * 12;
+        const grd = g.createRadialGradient(x, y, 2, x, y, rx);
+        if (i % 3 === 0) {
+          grd.addColorStop(0, 'rgba(148, 178, 214, 0.22)');
+          grd.addColorStop(1, 'rgba(148, 178, 214, 0)');
+        } else {
+          grd.addColorStop(0, 'rgba(12, 18, 30, 0.34)');
+          grd.addColorStop(1, 'rgba(12, 18, 30, 0)');
+        }
+        g.fillStyle = grd;
+        g.beginPath();
+        g.ellipse(x, y, rx, ry, (i % 6) * 0.4, 0, Math.PI * 2);
+        g.fill();
+      }
+
+      const tex = this.crisp(new THREE.CanvasTexture(c));
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(8, 14);
+      this._steppeTex = tex;
+      return tex;
     }
 
     getLampHaloTexture() {

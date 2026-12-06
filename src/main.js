@@ -223,7 +223,12 @@
       nearMisses: 0,
       maxSpeed: 0,
       difficulty: 1,
-      vibeMultBonus: 0
+      vibeMultBonus: 0,
+      highwayPhase: 0, // 0 = Aksaray City, 1 = 1M+ E-90 Night Rain & Hasan Dağı, 2 = 2M+ Endgame
+      nextDuelScore: 1000000,
+      duelPending: false,
+      duelWinMultTimer: 0,
+      testMode: false
     };
 
     // Unified 5-second +0.5x independent temporary buff timers (no extra cooldown after 5s!)
@@ -239,7 +244,8 @@
       const total =
         (actionBuffs.compliment.timer > 0 ? actionBuffs.compliment.bonus : 0) +
         (actionBuffs.monster.timer > 0 ? actionBuffs.monster.bonus : 0) +
-        (actionBuffs.smoke.timer > 0 ? actionBuffs.smoke.bonus : 0);
+        (actionBuffs.smoke.timer > 0 ? actionBuffs.smoke.bonus : 0) +
+        (run.duelWinMultTimer > 0 ? 1.0 : 0);
       run.vibeMultBonus = Math.round(total * 10) / 10;
       return run.vibeMultBonus;
     }
@@ -266,6 +272,8 @@
       hitFlash: 0,
       invulnTimer: 0,
       curbSparkTimer: 0,
+      highwayRainActive: false,
+      highwayNightActive: false,
       odo: 48215.4,
       trip: 0
     };
@@ -1209,6 +1217,8 @@
     }
 
     function persistBestProgress() {
+      // Sandbox guard: window.testPhase() runs NEVER pollute cash, local high score, or Redis leaderboard!
+      if (run.testMode) return false;
       const scoreNow = Math.floor(run.score || 0);
       if (scoreNow > bankedScoreForCash) {
         const deltaCash = Math.floor((scoreNow - bankedScoreForCash) / 25);
@@ -1243,6 +1253,11 @@
       run.maxSpeed = 0;
       run.difficulty = 1;
       run.vibeMultBonus = 0;
+      run.highwayPhase = 0;
+      run.nextDuelScore = 1000000;
+      run.duelPending = false;
+      run.duelWinMultTimer = 0;
+      run.testMode = false;
       actionBuffs.compliment.timer = 0;
       actionBuffs.monster.timer = 0;
       actionBuffs.smoke.timer = 0;
@@ -1268,6 +1283,8 @@
       car.hitFlash = 0;
       car.invulnTimer = 0;
       car.curbSparkTimer = 0;
+      car.highwayRainActive = false;
+      car.highwayNightActive = false;
       car.trip = 0;
 
       shiftAnim.timer = 0;
@@ -1304,8 +1321,11 @@
       ui.clearBubbles();
       ui.setSmokePuffing(false);
       world.resetEds();
+      world.setHighwayPhase(false, true, playerCar, envMaps, traffic);
+      traffic.setEndgamePhase(0);
       traffic.reset(1);
       audio.updatePoliceSiren(false, 0, 0);
+      audio.updateHeliRotor(false, 0, false, 0);
       wrongWayState.active = false;
       wrongWayState.dist = 0;
       wrongWayState.time = 0;
@@ -1389,6 +1409,8 @@
         cash: store.get('cash'),
         wrongWay: wrongWayState,
         policeState: traffic.getPoliceState(),
+        duelState: traffic.getDuelState(),
+        duelWinTimer: run.duelWinMultTimer,
         mission: null,
         actionBuffs
       });
@@ -1459,6 +1481,8 @@
         cash: store.get('cash'),
         wrongWay: wrongWayState,
         policeState: traffic.getPoliceState(),
+        duelState: traffic.getDuelState(),
+        duelWinTimer: run.duelWinMultTimer,
         mission: null,
         actionBuffs
       });
@@ -1482,8 +1506,12 @@
       ui.setScreenState('menu', { highScore: store.get('highScore'), missions: missionState.list });
       ui.syncEconomySummary(store);
       audio.updatePoliceSiren(false, 0, 0);
+      audio.updateHeliRotor(false, 0, false, 0);
+      traffic.stopPoliceChase(true);
+      traffic.stopRivalDuel();
+      world.setHighwayPhase(false, true, playerCar, envMaps, traffic);
 
-      if (prevMode === 'freeroam' && prevScore > 0 && activeNick) {
+      if (!run.testMode && prevMode === 'freeroam' && prevScore > 0 && activeNick) {
         ui.setLeaderboardLoading('start', 'Skor güncelleniyor...');
         leaderboard.submitScore(activeNick, prevScore, 10, lbScopes.start, getActivePlate(), run.stage || 'STOK', lbModes.start).then(res => {
           ui.renderLeaderboard('start', res, activeNick);
@@ -1497,8 +1525,10 @@
       const bustedByPolice = !!(opts && opts.bustedByPolice);
       gameState = 'gameover';
       releaseCarHorn();
-      traffic.stopPoliceChase();
+      traffic.stopPoliceChase(true);
+      traffic.stopRivalDuel();
       audio.updatePoliceSiren(false, 0, 0);
+      audio.updateHeliRotor(false, 0, false, 0);
       keys.w = keys.s = keys.a = keys.d = keys.nitro = false;
       car.nitroActive = false;
 
@@ -1520,13 +1550,18 @@
           trip: car.trip
         });
 
-        ui.setLeaderboardLoading('gameover', 'Skorun tabloya kaydediliyor...');
-        ui.syncLeaderboardScope('gameover', lbScopes.gameover, lbModes.gameover);
-        leaderboard.submitScore(activeNick, finalScore, 10, lbScopes.gameover, getActivePlate(), run.stage || 'STOK', lbModes.gameover).then(res => {
-          if (gameState === 'gameover') {
-            ui.renderLeaderboard('gameover', res, activeNick, finalScore);
-          }
-        });
+        if (run.testMode) {
+          ui.syncLeaderboardScope('gameover', lbScopes.gameover, lbModes.gameover);
+          refreshGameOverLeaderboard(finalScore);
+        } else {
+          ui.setLeaderboardLoading('gameover', 'Skorun tabloya kaydediliyor...');
+          ui.syncLeaderboardScope('gameover', lbScopes.gameover, lbModes.gameover);
+          leaderboard.submitScore(activeNick, finalScore, 10, lbScopes.gameover, getActivePlate(), run.stage || 'STOK', lbModes.gameover).then(res => {
+            if (gameState === 'gameover') {
+              ui.renderLeaderboard('gameover', res, activeNick, finalScore);
+            }
+          });
+        }
       }, 480);
     }
 
@@ -1896,7 +1931,11 @@
       carSpeed: car.speed,
       carSteer: car.steer,
       keys: { ...keys },
-      minimapCollapsed: ui.minimapCollapsed
+      minimapCollapsed: ui.minimapCollapsed,
+      duel: traffic.getDuelState(),
+      duelWinTimer: run.duelWinMultTimer,
+      score: Math.floor(run.score),
+      testMode: run.testMode
     });
 
     // Apply persisted preferences, prepare 3 active street missions & load initial Top 10 Global/Local Leaderboard
@@ -1914,6 +1953,179 @@
     playerCar.drawRadioScreen(0, 0.016, tapeState, htmlAudio, audio);
     playerCar.updateCluster(0, car, weatherMode, manualMode, acState.level, tapeState);
     playerCar.updateMirror(car.x, weatherMode, traffic.pool);
+
+    // Pre-compile all shaders (including hidden 1M+ Hasan Dağı, E-90 highway pool & 3 rival duel cars) to guarantee ZERO transition stutter!
+    try {
+      const prevHwVis = world.highwayGroup ? world.highwayGroup.visible : false;
+      const prevHdVis = world.hasanDagiGroup ? world.hasanDagiGroup.visible : false;
+      const prevRainVis = world.rainLines ? world.rainLines.visible : false;
+      const prevHeliVis = traffic.heliGroup ? traffic.heliGroup.visible : false;
+      const prevRivalVis = [];
+      let sampleUc = null;
+      let sampleTir = null;
+      if (world.highwayGroup) world.highwayGroup.visible = true;
+      if (world.hasanDagiGroup) world.hasanDagiGroup.visible = true;
+      if (world.rainLines) world.rainLines.visible = true;
+      if (traffic.heliGroup) traffic.heliGroup.visible = true;
+      if (traffic.rivalMeshes) {
+        for (let i = 0; i < traffic.rivalMeshes.length; i++) {
+          prevRivalVis.push(traffic.rivalMeshes[i].visible);
+          traffic.rivalMeshes[i].visible = true;
+        }
+      }
+      for (let i = 0; i < traffic.pool.length; i++) {
+        const ptc = traffic.pool[i];
+        if (!sampleUc && ptc.type.id === 'undercover') {
+          sampleUc = ptc;
+          ptc.mesh.visible = true;
+          if (ptc.undercoverLights) ptc.undercoverLights.group.visible = true;
+        } else if (!sampleTir && ptc.type.id === 'long_tir') {
+          sampleTir = ptc;
+          ptc.mesh.visible = true;
+        }
+      }
+      renderer.compile(scene, camera);
+      if (world.highwayGroup) world.highwayGroup.visible = prevHwVis;
+      if (world.hasanDagiGroup) world.hasanDagiGroup.visible = prevHdVis;
+      if (world.rainLines) world.rainLines.visible = prevRainVis;
+      if (traffic.heliGroup) traffic.heliGroup.visible = prevHeliVis;
+      if (traffic.rivalMeshes) {
+        for (let i = 0; i < traffic.rivalMeshes.length; i++) {
+          traffic.rivalMeshes[i].visible = prevRivalVis[i];
+        }
+      }
+      if (sampleUc) {
+        sampleUc.mesh.visible = sampleUc.active;
+        if (sampleUc.undercoverLights) sampleUc.undercoverLights.group.visible = sampleUc.undercoverTriggered;
+      }
+      if (sampleTir) sampleTir.mesh.visible = sampleTir.active;
+    } catch (e) {}
+
+    // Developer / Endgame Testing Shortcut (e.g. window.testPhase(1000000) or window.testPhase(2000000))
+    // Marks session as testMode=true so global Upstash Redis leaderboard is NEVER polluted!
+    window.testPhase = function (targetScore = 1000000, instant = false) {
+      const sc = Math.max(0, Math.floor(Number(targetScore) || 0));
+      if (gameState !== 'playing') {
+        if (!store.get('nickname')) store.set('nickname', 'TestPilot68');
+        startGame();
+      }
+      run.testMode = true;
+      run.score = sc;
+      if (sc >= 1000000) {
+        run.highwayPhase = sc >= 2000000 ? 2 : 1;
+        run.nextDuelScore = Math.floor(sc / 1000000) * 1000000 + 1000000;
+        traffic.setEndgamePhase(run.highwayPhase);
+        world.setHighwayPhase(true, !!instant, playerCar, envMaps, traffic);
+        car.highwayRainActive = !!world.highwayRainActive;
+        car.highwayNightActive = world.highwayMix >= 0.42;
+        ui.showToast(
+          sc >= 2000000
+            ? '🧪 TEST FAZI (2M) • E-90 & Hasan Dağı aktif (Skor tabloya gitmez)'
+            : '🧪 TEST FAZI (1M) • E-90 GECE YAĞMURU • DİKKAT: KAYGAN ZEMİN',
+          3400
+        );
+      } else {
+        run.highwayPhase = 0;
+        run.nextDuelScore = 1000000;
+        run.duelPending = false;
+        traffic.setEndgamePhase(0);
+        traffic.stopRivalDuel();
+        world.setHighwayPhase(false, true, playerCar, envMaps, traffic);
+        car.highwayRainActive = false;
+        car.highwayNightActive = false;
+        ui.showToast('🧪 TEST FAZI (0) • Aksaray Şehir Merkezine dönüldü', 2200);
+      }
+      return {
+        score: run.score,
+        highwayPhase: run.highwayPhase,
+        testMode: run.testMode,
+        highwayMix: world.highwayMix,
+        highwayRainActive: world.highwayRainActive
+      };
+    };
+
+    // Developer / Endgame Duel Testing Shortcut: window.testDuel(0|1|2, targetDistMeters)
+    window.testDuel = function (rivalIdx = -1, targetDistM = 2500) {
+      if (gameState !== 'playing') {
+        if (!store.get('nickname')) store.set('nickname', 'TestPilot68');
+        startGame();
+      }
+      run.testMode = true;
+      traffic.stopPoliceChase();
+      traffic.stopRivalDuel();
+      if (car.speed < 110) car.speed = 135;
+      const started = traffic.startRivalDuel(car.x, car.speed, Number.isInteger(rivalIdx) ? rivalIdx : -1);
+      if (started && targetDistM > 50) {
+        traffic.duel.targetDist = Math.floor(targetDistM);
+      }
+      return traffic.getDuelState();
+    };
+
+    // Developer / Endgame 1M+ Threats Testing Shortcut: window.testThreat('both' | 'undercover' | 'long_tir')
+    window.testThreat = function (kind = 'both') {
+      if (gameState !== 'playing') {
+        if (!store.get('nickname')) store.set('nickname', 'TestPilot68');
+        startGame();
+      }
+      run.testMode = true;
+      traffic.setEndgamePhase(Math.max(1, run.highwayPhase || 1));
+      if (car.speed < 130) car.speed = 165;
+      return traffic.spawnTestThreat(kind, car);
+    };
+
+    // Developer / Endgame 2M+ Police Helicopter Searchlight Shortcut: window.testHeli()
+    window.testHeli = function () {
+      window.testPhase(2000000, true);
+      if (car.speed < 125) car.speed = 148;
+      if (traffic.police) traffic.police.cooldown = 0;
+      traffic.stopRivalDuel();
+      if (!traffic.police.active) {
+        triggerPoliceChase('🚁 2M+ POLİS HELİKOPTERİ HAVALANDI! PROJEKTÖRDEN KAÇ!');
+      }
+      if (traffic.heli) {
+        traffic.heli.x = car.x;
+        traffic.heli.z = -1.5;
+        traffic.heli.alpha = 0.85;
+      }
+      return traffic.getPoliceState();
+    };
+
+    // Optional URL shortcuts for rapid visual verification (e.g. ?testPhase=2000000&testHeli=1)
+    try {
+      const qs = new URLSearchParams(window.location.search);
+      const tpRaw = qs.get('testPhase');
+      const tdRaw = qs.get('testDuel');
+      const ttRaw = qs.get('testThreat');
+      const thRaw = qs.get('testHeli');
+      const tdDistRaw = qs.get('testDuelDist');
+      const tdDist = (tdDistRaw !== null && Number.isFinite(Number(tdDistRaw)) && Number(tdDistRaw) >= 60)
+        ? Math.floor(Number(tdDistRaw))
+        : 2500;
+      if (thRaw !== null && thRaw !== '') {
+        setTimeout(() => { window.testHeli(); }, 280);
+      } else if (tpRaw !== null && tpRaw !== '') {
+        const tpVal = Number(tpRaw);
+        if (Number.isFinite(tpVal) && tpVal > 0) {
+          setTimeout(() => {
+            window.testPhase(tpVal, tdRaw !== null || ttRaw !== null);
+            if (tdRaw !== null && tdRaw !== '') {
+              const rIdx = tdRaw === '0' || tdRaw === '1' || tdRaw === '2' ? Number(tdRaw) : 0;
+              setTimeout(() => { window.testDuel(rIdx, tdDist); }, 350);
+            }
+            if (ttRaw !== null && ttRaw !== '') {
+              const tKind = (ttRaw === 'undercover' || ttRaw === 'long_tir') ? ttRaw : 'both';
+              setTimeout(() => { window.testThreat(tKind); }, 350);
+            }
+          }, 250);
+        }
+      } else if (tdRaw !== null && tdRaw !== '') {
+        const rIdx = tdRaw === '0' || tdRaw === '1' || tdRaw === '2' ? Number(tdRaw) : 0;
+        setTimeout(() => { window.testDuel(rIdx, tdDist); }, 350);
+      } else if (ttRaw !== null && ttRaw !== '') {
+        const tKind = (ttRaw === 'undercover' || ttRaw === 'long_tir') ? ttRaw : 'both';
+        setTimeout(() => { window.testThreat(tKind); }, 350);
+      }
+    } catch (e) {}
     minimap.render(car, traffic.pool, 0);
 
     // ==================== 7. INPUT & 3D RADIO RAYCASTER ====================
@@ -2168,10 +2380,11 @@
       if (car.curbSparkTimer > 0) car.curbSparkTimer = Math.max(0, car.curbSparkTimer - dt);
       if (car.highBeamCooldown > 0) car.highBeamCooldown = Math.max(0, car.highBeamCooldown - dt);
 
-      // Independent 5-second +0.5x temporary buff timers (zero extra cooldown after expiry!)
+      // Independent 5-second +0.5x temporary buff timers + 10-second +1.0x Duel Victory multiplier!
       if (actionBuffs.compliment.timer > 0) actionBuffs.compliment.timer = Math.max(0, actionBuffs.compliment.timer - dt);
       if (actionBuffs.monster.timer > 0) actionBuffs.monster.timer = Math.max(0, actionBuffs.monster.timer - dt);
       if (actionBuffs.smoke.timer > 0) actionBuffs.smoke.timer = Math.max(0, actionBuffs.smoke.timer - dt);
+      if (run.duelWinMultTimer > 0) run.duelWinMultTimer = Math.max(0, run.duelWinMultTimer - dt);
       syncActionBuffBonus();
 
       if (drinkState.active) {
@@ -2261,7 +2474,9 @@
       const cAccMult = (activeCarDef ? activeCarDef.accelMult : 1.0) * perfUp.accelMult;
       const cNitMult = (activeCarDef ? activeCarDef.nitroMult : 1.0) * perfUp.speedMult;
       const cStrMult = (activeCarDef ? activeCarDef.steerMult : 1.0) * perfUp.steerMult;
-      const brakeDecel = (CFG.BRAKE_DECEL || 88) * perfUp.brakeMult;
+      // Wet E-90 night rain extends braking distance slightly (+18% -> 0.82x decel) for authentic wet-asphalt feel
+      const wetBrakeFactor = (weatherMode === 'storm' || car.highwayRainActive) ? 0.82 : 1.0;
+      const brakeDecel = (CFG.BRAKE_DECEL || 88) * perfUp.brakeMult * wetBrakeFactor;
       const isBraking = !!(keys.s && !keys.w && !car.nitroActive && car.speed > 1.5);
 
       if (keys.w || car.nitroActive) {
@@ -2418,6 +2633,33 @@
         const vibeMult = 1 + (run.vibeMultBonus || 0);
         run.score += moveZ * 0.85 * oncomingMult * speedBonus * nitroMult * vibeMult;
         if (run.score >= 30000) checkUnlockBadge('aksaray_krali');
+
+        // 1.000.000 & 2.000.000 Endgame Phase Triggers (smooth 3.5s City -> E-90 Night Rain + Hasan Dağı transition!)
+        if (run.score >= 1000000 && run.highwayPhase < 1) {
+          run.highwayPhase = 1;
+          traffic.setEndgamePhase(1);
+          world.setHighwayPhase(true, false, playerCar, envMaps, traffic);
+          ui.showToast('🌧️ E-90 GECE YAĞMURU • DİKKAT: KAYGAN ZEMİN', 3400);
+        }
+        if (run.score >= 2000000 && run.highwayPhase < 2) {
+          run.highwayPhase = 2;
+          traffic.setEndgamePhase(2);
+          ui.showToast('⚡ 2.000.000 PUAN! E-90 USTA FAZI AKTİF!', 2800);
+        }
+        // Queue a 2.5 KM "Cadde Kapışması" rival duel at every 1M milestone (1M, 2M, 3M, 4M...)
+        if (run.score >= run.nextDuelScore) {
+          run.duelPending = true;
+          while (run.score >= run.nextDuelScore) run.nextDuelScore += 1000000;
+        }
+      }
+      car.highwayRainActive = !!world.highwayRainActive;
+      car.highwayNightActive = world.highwayMix >= 0.42;
+
+      // Launch queued Rival Duel once police chase is clear & highway atmosphere is underway
+      if (run.duelPending && !traffic.police.active && !traffic.duel.active && world.highwayMix >= 0.35) {
+        if (traffic.startRivalDuel(car.x, car.speed)) {
+          run.duelPending = false;
+        }
       }
 
       if (run.comboTimer > 0) {
@@ -2429,6 +2671,20 @@
 
       const worldEvents = world.update(dt, nowSec, car.x, moveZ, audio, true);
       const tEvents = traffic.update(dt, nowSec, car, run.difficulty, true);
+
+      // 1M+ Undercover Police Trap Trigger (concealed strobes ignite -> siren -> immediate Police Chase!)
+      if (tEvents && tEvents.undercoverTriggered) {
+        audio.playRadarFlash();
+        audio.playHorn(440, 560, 0.20, 0.16);
+        gfState.shockTimer = 1.1;
+        speakGf('Eyvah aşkım o siyah araba sivil polismiş, çakarları yaktı! 🚨', 2500, true);
+        if (traffic.police) traffic.police.cooldown = 0;
+        if (!traffic.police.active) {
+          triggerPoliceChase('🚨 SİVİL EKİBE YAKALANDIN!');
+        } else {
+          ui.showToast('🚨 SİVİL EKİBE YAKALANDIN!', 2800);
+        }
+      }
 
       // EDS Speed Radar Detection & Police Chase Trigger
       if (worldEvents && worldEvents.edsPassed) {
@@ -2451,11 +2707,15 @@
         }
       }
 
-      // Police Chase Update (Escape reward vs Caught fine)
+      // Police Chase Update (Escape reward vs Caught fine + 2M+ Helicopter Searchlight announcement!)
       const polRes = traffic.updatePolice(dt, nowSec, car, true);
+      if (polRes.heliJustDeployed) {
+        ui.showToast('🚁 POLİS HELİKOPTERİ HAVALANDI! PROJEKTÖRDEN KAÇ!', 3200);
+        speakGf('Aşkım tepemizde polis helikopteri var! Işıktan çık hemen! 🚁😱', 2600, true);
+      }
       if (polRes.escaped) {
         run.score += 1800;
-        store.addCash(380);
+        if (!run.testMode) store.addCash(380);
         store.set('totalPoliceEscapes', (store.get('totalPoliceEscapes') || 0) + 1);
         audio.playRewardChime(false);
         fx.spawnNearMissPopup('+1800', '🚨 POLİS ATLATILDI! • +380 ₺', 0, true);
@@ -2464,8 +2724,40 @@
         advanceMission('police_escape', 1);
         checkUnlockBadge('polis_atlatan');
       } else if (polRes.caught) {
-        store.spendCash(150);
-        ui.showToast('🚨 Trafik Polisi yakaladı! Hız cezası: -150 ₺', 2800);
+        if (!run.testMode) store.spendCash(150);
+        ui.showToast(
+          polRes.caughtByHeli
+            ? '🚁 Helikopter projektöründe yakalandın! Ceza: -150 ₺'
+            : '🚨 Trafik Polisi yakaladı! Hız cezası: -150 ₺',
+          2800
+        );
+      }
+
+      // 1M+ "Cadde Kapışması" 2.5 KM Rival Duel Update (Zero-GC, non-lethal loss, +1.500 ₺ & 10s +1.0x win reward!)
+      const upgradedTopKmh = (CFG.GEARS[6] ? CFG.GEARS[6].max : 235) * cSpdMult;
+      const duelRes = traffic.updateRivalDuel(dt, nowSec, car, upgradedTopKmh, true);
+      if (duelRes.challengeStarted) {
+        audio.playHighBeamClick();
+        audio.playHorn(385, 480, 0.22, 0.19);
+        scheduleSafe(() => { if (gameState === 'playing') audio.playHorn(385, 480, 0.24, 0.20); }, 260);
+        ui.showToast(`🏁 CADDEDE KAPIŞMA BAŞLADI! • ${duelRes.rivalName} (2.5 KM)`, 3000);
+        speakGf(`Aşkım yanımızdaki ${duelRes.rivalName} dörtlü yaktı, kapışmaya çağırıyor! 🔥`, 2600, true);
+      } else if (duelRes.raceStarted) {
+        audio.playHighBeamClick();
+      } else if (duelRes.won) {
+        if (!run.testMode) {
+          store.addCash(1500);
+          ui.syncEconomySummary(store);
+        }
+        run.duelWinMultTimer = 10.0;
+        syncActionBuffBonus();
+        audio.playRewardChime(true);
+        fx.spawnNearMissPopup('🏆 +1.500 ₺', `${duelRes.rivalName} GEÇİLDİ • 10 sn +1.0x!`, 0, true);
+        ui.showToast(`🏆 KAPIŞMAYI KAZANDIN! +1.500 ₺ • 10 sn +1.0x ÇARPAN!`, 3400);
+        speakGf('Helal olsun aşkım! Egea ile tozunu attırdın! 🏆🔥', 2600, true);
+      } else if (duelRes.lost) {
+        audio.playHorn(310, 390, 0.28, 0.16);
+        ui.showToast(`💨 ${duelRes.rivalName} öne geçti — sürüşe devam!`, 2700);
       }
 
       // Near-Misses
@@ -2712,14 +3004,16 @@
         minimapRefreshAccum = 0;
       }
 
-      // Update gear- & RPM-responsive warm lowpass Web Audio synthetic engine + Police Siren
-      const upgradedTopKmh = (CFG.GEARS[6] ? CFG.GEARS[6].max : 235) * cSpdMult;
+      // Update gear- & RPM-responsive warm lowpass Web Audio synthetic engine + Police Siren + 2M+ Helicopter Rotor
       audio.updateEngine(car.rpm, Math.abs(car.speed), car.throttle, car.gear, acState.level, car.nitroActive, screech, upgradedTopKmh);
       audio.updatePoliceSiren(polState.active, polState.proximity, nowSec);
+      audio.updateHeliRotor(polState.heliAlpha > 0.01, polState.heliAlpha, polState.heliInBeam, nowSec);
       ui.updateHud(run, car, store.get('highScore'), {
         cash: store.get('cash'),
         wrongWay: wrongWayState,
         policeState: polState,
+        duelState: traffic.getDuelState(),
+        duelWinTimer: run.duelWinMultTimer,
         mission: null,
         actionBuffs
       });
@@ -2885,9 +3179,10 @@
       updateSpotifyScreen();
       const curPolState = traffic.getPoliceState();
       const wwInt = wrongWayState.active ? M.clamp(0.45 + wrongWayState.dist / 450, 0.45, 1.0) : 0;
+      const fxWeather = (car.highwayRainActive && weatherMode !== 'storm') ? 'e90_rain' : weatherMode;
       fx.render(dt, {
         car,
-        weatherMode,
+        weatherMode: fxWeather,
         lightningFlash: world.lightningFlash,
         gameMode: run.mode,
         hp: run.hp,

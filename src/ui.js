@@ -40,6 +40,12 @@
       this.policeHud = document.getElementById('police-hud');
       this.policeHeadLabel = document.getElementById('police-head-label');
       this.policeBarFill = document.getElementById('police-bar-fill');
+      this.duelHud = document.getElementById('duel-hud');
+      this.duelRivalName = document.getElementById('duel-rival-name');
+      this.duelDist = document.getElementById('duel-dist');
+      this.duelPlayerFill = document.getElementById('duel-player-fill');
+      this.duelPlayerDot = document.getElementById('duel-player-dot');
+      this.duelRivalDot = document.getElementById('duel-rival-dot');
       this.missionCard = document.getElementById('mission-card');
       this.missionTitle = document.getElementById('mission-title');
       this.missionProgTxt = document.getElementById('mission-prog-txt');
@@ -163,7 +169,8 @@
         score: -1, high: -1, cash: -1, dist: '', vibeMult: '', level: -1, hp: -99, mode: '',
         combo: -1, comboPct: -1, speed: -1, gear: '', rpmPct: -1, redline: false,
         nitroPct: -1, nitroActive: false, wwOn: false, wwDist: -1, wwMult: '',
-        policeOn: false, policePct: -1, missionKey: '', missionPct: -1,
+        policeOn: false, policePct: -1, policeHeliMode: '', missionKey: '', missionPct: -1,
+        duelOn: false, duelRival: '', duelDist: '', duelPPct: -1, duelRPct: -1,
         buffSmoke: '', buffMonster: '', buffCompliment: ''
       };
 
@@ -996,6 +1003,11 @@
       if (state !== 'playing' || this._drawerOpenedFromPause) {
         this.toggleDrawer(false);
       }
+      if (state !== 'playing') {
+        document.body.classList.remove('duel-active');
+        if (this.duelHud) this.duelHud.classList.add('hidden');
+        this._last.duelOn = false;
+      }
       if (state !== 'paused') this._drawerOpenedFromPause = false;
       if (state !== 'playing' && this.touchPad) {
         if (this._clearSteerPointers) this._clearSteerPointers();
@@ -1424,11 +1436,12 @@
       if (this.hudVibeMult) {
         const vb = Number(run.vibeMultBonus || 0);
         let detail = '';
-        if (buffs && vb > 0.005) {
+        if (vb > 0.005) {
           const parts = [];
-          if (buffs.compliment && buffs.compliment.timer > 0) parts.push(`💖${Math.ceil(buffs.compliment.timer)}s`);
-          if (buffs.monster && buffs.monster.timer > 0) parts.push(`🥤${Math.ceil(buffs.monster.timer)}s`);
-          if (buffs.smoke && buffs.smoke.timer > 0) parts.push(`🚬${Math.ceil(buffs.smoke.timer)}s`);
+          if (extra.duelWinTimer && extra.duelWinTimer > 0) parts.push(`🏆${Math.ceil(extra.duelWinTimer)}s`);
+          if (buffs && buffs.compliment && buffs.compliment.timer > 0) parts.push(`💖${Math.ceil(buffs.compliment.timer)}s`);
+          if (buffs && buffs.monster && buffs.monster.timer > 0) parts.push(`🥤${Math.ceil(buffs.monster.timer)}s`);
+          if (buffs && buffs.smoke && buffs.smoke.timer > 0) parts.push(`🚬${Math.ceil(buffs.smoke.timer)}s`);
           detail = parts.length ? ` • ${parts.join(' ')}` : '';
         }
         const vbKey = vb > 0.005 ? `+${vb.toFixed(1)}x${detail}` : '';
@@ -1538,23 +1551,75 @@
         }
       }
 
-      // Police Chase Escape Bar (active chases only — never triggered by wrong-way!)
+      // Police Chase Escape Bar + 2M+ Helicopter Searchlight Lock Pressure
       const ps = extra.policeState;
       const polOn = !!(ps && ps.active);
       if (this.policeHud) {
         if (this._last.policeOn !== polOn) {
           this._last.policeOn = polOn;
           this.policeHud.classList.toggle('hidden', !polOn);
-          this.policeHud.classList.remove('police-wanted-mode');
-          if (this.policeHeadLabel) {
-            this.policeHeadLabel.textContent = '🚨 POLİS TAKİBİ — KAÇ!';
-          }
+          this.policeHud.classList.remove('police-wanted-mode', 'heli-active', 'heli-locked');
+          this._last.policeHeliMode = '';
+          this._last.policePct = -1;
         }
         if (polOn) {
-          const pQ = Math.round(Math.max(0, Math.min(100, (ps.escapeRatio || 0) * 100)));
+          const heliMode = ps.heliActive ? (ps.heliInBeam ? 'heli_lock' : 'heli') : 'normal';
+          if (this._last.policeHeliMode !== heliMode) {
+            this._last.policeHeliMode = heliMode;
+            const mobile = document.body.classList.contains('is-mobile-device');
+            this.policeHud.classList.toggle('heli-active', heliMode === 'heli');
+            this.policeHud.classList.toggle('heli-locked', heliMode === 'heli_lock');
+            if (this.policeHeadLabel) {
+              if (heliMode === 'heli_lock') {
+                this.policeHeadLabel.textContent = mobile ? '🔦 PROJEKTÖRDEN KAÇ!' : '🔦 PROJEKTÖR KİLİTLENDİ! ŞERİT DEĞİŞ!';
+              } else if (heliMode === 'heli') {
+                this.policeHeadLabel.textContent = mobile ? '🚁 HELİKOPTER — KAÇ!' : '🚁 HELİKOPTER + POLİS — KAÇ!';
+              } else {
+                this.policeHeadLabel.textContent = '🚨 POLİS TAKİBİ — KAÇ!';
+              }
+            }
+          }
+          const barRatio = (ps.heliActive && ps.heliInBeam) ? (ps.heliLockRatio || 0) : (ps.escapeRatio || 0);
+          const pQ = Math.round(Math.max(0, Math.min(100, barRatio * 100)));
           if (this._last.policePct !== pQ) {
             this._last.policePct = pQ;
             this.policeBarFill.style.transform = `scaleX(${(pQ * 0.01).toFixed(2)})`;
+          }
+        }
+      }
+
+      // 1M+ "Cadde Kapışması" Slim Top 2.5 KM Duel Progress Bar
+      const ds = extra.duelState;
+      const duelOn = !!(ds && ds.active && (ds.phase === 'challenge' || ds.phase === 'racing'));
+      if (this.duelHud) {
+        if (this._last.duelOn !== duelOn) {
+          this._last.duelOn = duelOn;
+          this.duelHud.classList.toggle('hidden', !duelOn);
+          document.body.classList.toggle('duel-active', duelOn);
+        }
+        if (duelOn) {
+          const rName = ds.rivalName || 'Rakip';
+          if (this._last.duelRival !== rName) {
+            this._last.duelRival = rName;
+            if (this.duelRivalName) this.duelRivalName.textContent = rName;
+          }
+          const remTxt = ds.phase === 'challenge'
+            ? 'HAZIRLAN!'
+            : `${Math.max(0, ds.remainingKm || 0).toFixed(2)} km`;
+          if (this._last.duelDist !== remTxt) {
+            this._last.duelDist = remTxt;
+            if (this.duelDist) this.duelDist.textContent = remTxt;
+          }
+          const pQ = Math.round(Math.max(0, Math.min(100, (ds.playerRatio || 0) * 100)));
+          const rQ = Math.round(Math.max(0, Math.min(100, (ds.rivalRatio || 0) * 100)));
+          if (this._last.duelPPct !== pQ) {
+            this._last.duelPPct = pQ;
+            if (this.duelPlayerFill) this.duelPlayerFill.style.transform = `scaleX(${(pQ * 0.01).toFixed(2)})`;
+            if (this.duelPlayerDot) this.duelPlayerDot.style.left = `${pQ}%`;
+          }
+          if (this._last.duelRPct !== rQ) {
+            this._last.duelRPct = rQ;
+            if (this.duelRivalDot) this.duelRivalDot.style.left = `${rQ}%`;
           }
         }
       }

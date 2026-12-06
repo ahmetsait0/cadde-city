@@ -171,6 +171,32 @@
         oncomingMax: 44,
         canLaneChange: false,
         colors: [0xdc2626, 0x2563eb, 0x0f766e, 0xd97706, 0x475569]
+      },
+      {
+        id: 'undercover',
+        label: 'Sivil Polis',
+        weight: 0, // 1M+ E-90 endgame only (explicitly scheduled by Traffic Director)
+        halfW: 0.94,
+        halfL: 2.18,
+        speedMin: 70,
+        speedMax: 94,
+        oncomingMin: 46,
+        oncomingMax: 60,
+        canLaneChange: false,
+        colors: [0x090d16, 0x111827, 0x0f172a]
+      },
+      {
+        id: 'long_tir',
+        label: 'Uzun Şehirlerarası TIR',
+        weight: 0, // 1M+ E-90 endgame only (2.75x sedan length: 12.0m, outer lanes only)
+        halfW: 1.18,
+        halfL: 6.00,
+        speedMin: 38,
+        speedMax: 54,
+        oncomingMin: 34,
+        oncomingMax: 46,
+        canLaneChange: false,
+        colors: [0x1e293b, 0xb91c1c, 0x1d4ed8, 0x0f766e, 0xe2e8f0]
       }
     ],
 

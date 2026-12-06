@@ -9,7 +9,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="manifest" href="manifest.json">
   <title>Cadde City — Aksaray Fiat Egea HD 3D Sürüş</title>
-  <link rel="stylesheet" href="styles/main.css?v=18">
+  <link rel="stylesheet" href="styles/main.css?v=21">
   <script src="lib/three.min.js?v=128" onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';document.head.appendChild(s);"></script>
   <script src="lib/GLTFLoader.js?v=128" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js';document.head.appendChild(s);"></script>
 </head>
@@ -49,8 +49,21 @@
       <div class="mission-bar"><div id="mission-bar-fill"></div></div>
     </div>
 
-    <!-- Orta Üst: Dinamik Kombo + Ters Şerit + Polis Takibi -->
+    <!-- Orta Üst: 2.5 KM Cadde Kapışması + Dinamik Kombo + Ters Şerit + Polis Takibi -->
     <div id="center-alerts">
+      <div id="duel-hud" class="glass-card hidden">
+        <div class="duel-head">
+          <span class="duel-tag">🏁 KAPIŞMA</span>
+          <span id="duel-rival-name">Siyah Passat</span>
+          <span id="duel-dist">2.5 km</span>
+        </div>
+        <div class="duel-track">
+          <div id="duel-player-fill"></div>
+          <span id="duel-rival-dot" class="duel-marker rival" aria-hidden="true"></span>
+          <span id="duel-player-dot" class="duel-marker player" aria-hidden="true"></span>
+          <span class="duel-finish-flag" aria-hidden="true"></span>
+        </div>
+      </div>
       <div id="combo-wrap" class="glass-card">
         <div id="combo-val">x2 KOMBO</div>
         <div class="combo-bar"><div id="combo-bar-fill"></div></div>
@@ -616,18 +629,18 @@
 
   <!-- Modüler Scriptler (file:// ve http:// uyumlu) -->
   <script defer src="src/data/embeddedSong.js?v=4"></script>
-  <script defer src="src/config.js?v=12"></script>
+  <script defer src="src/config.js?v=13"></script>
   <script defer src="src/storage.js?v=11"></script>
   <script defer src="src/leaderboard.js?v=7"></script>
-  <script defer src="src/audio.js?v=8"></script>
-  <script defer src="src/textures.js?v=19"></script>
-  <script defer src="src/world.js?v=20"></script>
-  <script defer src="src/playerCar.js?v=27"></script>
-  <script defer src="src/traffic.js?v=14"></script>
-  <script defer src="src/minimap.js?v=5"></script>
-  <script defer src="src/fx.js?v=11"></script>
+  <script defer src="src/audio.js?v=9"></script>
+  <script defer src="src/textures.js?v=21"></script>
+  <script defer src="src/world.js?v=22"></script>
+  <script defer src="src/playerCar.js?v=28"></script>
+  <script defer src="src/traffic.js?v=17"></script>
+  <script defer src="src/minimap.js?v=6"></script>
+  <script defer src="src/fx.js?v=12"></script>
   <script defer src="src/spotify.js?v=3"></script>
-  <script defer src="src/ui.js?v=14"></script>
-  <script defer src="src/main.js?v=30"></script>
+  <script defer src="src/ui.js?v=16"></script>
+  <script defer src="src/main.js?v=35"></script>
 </body>
 </html>

@@ -437,20 +437,30 @@
         cg.add(crease);
       });
 
-      // Wipers
-      const wiperMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 });
-      const makeWiper = (px) => {
+      // Sleek Articulated Dual Fiat Egea Windshield Wipers (cockpit-only, slim non-obstructing blades tilted flush to glass!)
+      const wiperArmMat = new THREE.MeshStandardMaterial({ color: 0x0b0f17, roughness: 0.48, metalness: 0.35 });
+      const wiperBladeMat = new THREE.MeshStandardMaterial({ color: 0x05070a, roughness: 0.85, metalness: 0.05 });
+      const makeWiper = (px, armLen, bladeLen) => {
+        const mount = new THREE.Group();
+        mount.position.set(px, 0.935, -0.76);
+        mount.rotation.x = -0.54; // Matches Egea windshield slope so blades glide smoothly across the glass
         const piv = new THREE.Group();
-        piv.position.set(px, 0.94, -0.78);
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.56, 0.02), wiperMat);
-        arm.position.y = 0.28;
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.016, 8), wiperArmMat);
+        hub.rotation.x = Math.PI / 2;
+        piv.add(hub);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.011, armLen, 0.010), wiperArmMat);
+        arm.position.y = armLen * 0.5;
         piv.add(arm);
-        piv.rotation.z = -1.28;
-        cg.add(piv);
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.008, bladeLen, 0.013), wiperBladeMat);
+        blade.position.set(0.004, armLen * 0.78, -0.006);
+        piv.add(blade);
+        piv.rotation.z = -1.36; // Parked cleanly out of sightline at lower windshield cowl
+        mount.add(piv);
+        cg.add(mount);
         return piv;
       };
-      this.wiperLeft = makeWiper(-0.28);
-      this.wiperRight = makeWiper(0.34);
+      this.wiperLeft = makeWiper(-0.24, 0.42, 0.36);
+      this.wiperRight = makeWiper(0.32, 0.40, 0.34);
 
       // Sculpted Curved Fiat Egea Dashboard, Soft-Beveled Console, Sweeping Chrome Trim & Pill Side Vents
       const dashSculpted = new THREE.Mesh(makeSculptedDashGeo(1.84), this.dashMat);
@@ -3316,7 +3326,7 @@
 
     updateCluster(nowSec, car, weatherMode, manualMode, acLevel, tapeState) {
       const g = this.clusterCtx;
-      const night = weatherMode === 'night' || weatherMode === 'storm';
+      const night = weatherMode === 'night' || weatherMode === 'storm' || !!(car && car.highwayNightActive);
 
       // Blit cached twin-dial Egea background in 1 single drawImage call
       g.drawImage(this._clusterStaticCanvas, 0, 0);
@@ -3621,16 +3631,17 @@
         if (this.underglowTubeMat) this.underglowTubeMat.color.setHSL(h, 0.98, 0.62);
       }
 
-      // Cockpit animations (wipers, wheel, horn pad, shifter, tesbih, A/C, cassette, hands, GF)
-      if (weatherMode === 'storm' || weatherMode === 'snow') {
-        const wSpeed = weatherMode === 'storm' ? 4.8 : 2.4;
-        const wSweep = Math.sin(nowSec * wSpeed) * 0.5 + 0.5;
-        const wAng = -1.28 + wSweep * 1.45;
+      // Cockpit animations (synchronized Egea wipers during storm, snow & 1M+ E-90 night rain!)
+      const e90Rain = !!(car && car.highwayRainActive);
+      if (weatherMode === 'storm' || weatherMode === 'snow' || e90Rain) {
+        const wSpeed = weatherMode === 'storm' ? 4.8 : (e90Rain ? 3.5 : 2.4);
+        const wSweep = 0.5 - 0.5 * Math.cos(nowSec * wSpeed);
+        const wAng = -1.36 + wSweep * 1.48;
         this.wiperLeft.rotation.z = wAng;
         this.wiperRight.rotation.z = wAng;
       } else {
-        this.wiperLeft.rotation.z = M.expDamp(this.wiperLeft.rotation.z, -1.28, 6, dt);
-        this.wiperRight.rotation.z = M.expDamp(this.wiperRight.rotation.z, -1.28, 6, dt);
+        this.wiperLeft.rotation.z = M.expDamp(this.wiperLeft.rotation.z, -1.36, 6, dt);
+        this.wiperRight.rotation.z = M.expDamp(this.wiperRight.rotation.z, -1.36, 6, dt);
       }
 
       this.wheelGroup.rotation.z = car.wheelRot;

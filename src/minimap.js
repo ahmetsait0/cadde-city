@@ -257,12 +257,20 @@
       g.textBaseline = 'middle';
       g.fillText('N', cx, compY + 0.4);
 
-      // 6. Update active Aksaray street name ticker (dirty-checked)
-      const curSegIdx = Math.floor(scrollPx / segSpacing);
-      const curSeg = AKSARAY_SEGMENTS[((curSegIdx % AKSARAY_SEGMENTS.length) + AKSARAY_SEGMENTS.length) % AKSARAY_SEGMENTS.length];
-      if (this.streetLabelEl && this._lastStreet !== curSeg.name) {
-        this._lastStreet = curSeg.name;
-        this.streetLabelEl.textContent = '📍 ' + curSeg.name + ' • AKSARAY';
+      // 6. Update active street / E-90 highway name ticker (dirty-checked)
+      let labelText;
+      if (car && car.highwayNightActive) {
+        const hwNames = ['E-90 OTOYOLU • HASAN DAĞI', 'TUZ GÖLÜ DÜZLÜĞÜ • E-90', 'E-90 • KONYA / ANKARA'];
+        const hwIdx = Math.floor(scrollPx / (segSpacing * 1.4)) % hwNames.length;
+        labelText = '📍 ' + hwNames[hwIdx < 0 ? 0 : hwIdx];
+      } else {
+        const curSegIdx = Math.floor(scrollPx / segSpacing);
+        const curSeg = AKSARAY_SEGMENTS[((curSegIdx % AKSARAY_SEGMENTS.length) + AKSARAY_SEGMENTS.length) % AKSARAY_SEGMENTS.length];
+        labelText = '📍 ' + curSeg.name + ' • AKSARAY';
+      }
+      if (this.streetLabelEl && this._lastStreet !== labelText) {
+        this._lastStreet = labelText;
+        this.streetLabelEl.textContent = labelText;
       }
     }
   }
