@@ -319,6 +319,7 @@
         rivalName: '',
         rivalId: ''
       };
+      this._rivalAheadBuf = { car: null, dist: 999 };
       this._highBeamResBuf = { reaction: 'none', tc: null };
       this._highBeamActionCooldown = 0;
 
@@ -1152,6 +1153,25 @@
       return true;
     }
 
+    // Zero-GC helper: find closest forward traffic vehicle directly ahead in rival's lane
+    _findRivalAhead(checkX, checkZ, rivalHalfL) {
+      let bestDist = 999;
+      let bestCar = null;
+      for (let i = 0; i < this.pool.length; i++) {
+        const o = this.pool[i];
+        if (!o.active || o.oncoming) continue;
+        if (Math.abs(o.x - checkX) > 1.55) continue;
+        const gap = (checkZ - o.z) - (rivalHalfL + o.type.halfL);
+        if (gap > -1.5 && gap < bestDist) {
+          bestDist = gap;
+          bestCar = o;
+        }
+      }
+      this._rivalAheadBuf.car = bestCar;
+      this._rivalAheadBuf.dist = bestDist;
+      return this._rivalAheadBuf;
+    }
+
     updateRivalDuel(dt, nowSec, car, playerTopKmh, isPlaying) {
       const res = this._duelResBuf;
       res.challengeStarted = false;
@@ -1179,23 +1199,6 @@
       let hazardsOn = false;
       let flashBeams = false;
       d.braking = false;
-
-      // Helper: find closest forward traffic vehicle directly ahead in rival's current lane
-      const findAheadInLane = (checkX, checkZ) => {
-        let bestDist = 999;
-        let bestCar = null;
-        for (let i = 0; i < this.pool.length; i++) {
-          const o = this.pool[i];
-          if (!o.active || o.oncoming) continue;
-          if (Math.abs(o.x - checkX) > 1.55) continue;
-          const gap = (checkZ - o.z) - (r.halfL + o.type.halfL);
-          if (gap > -1.5 && gap < bestDist) {
-            bestDist = gap;
-            bestCar = o;
-          }
-        }
-        return { car: bestCar, dist: bestDist };
-      };
 
       if (d.state === 'approach') {
         // Rapidly close from behind into the adjacent open forward lane to pull right alongside player's hood
@@ -1226,7 +1229,7 @@
         d.z = M.expDamp(d.z, desiredZ, 4.5, dt);
 
         // Still respect any traffic ahead during challenge!
-        const ahead = findAheadInLane(d.x, d.z);
+        const ahead = this._findRivalAhead(d.x, d.z, r.halfL);
         if (ahead.car && ahead.dist < 22) {
           const alt = d.targetLaneIdx === 2 ? 3 : 2;
           if (this._isRivalLaneClear(alt, d.z, r.halfL, car.x)) {
@@ -1259,7 +1262,7 @@
         }
 
         // Authentic Traffic Avoidance AI: check forward lane, switch smoothly when open, brake when boxed in!
-        const ahead = findAheadInLane(d.x, d.z);
+        const ahead = this._findRivalAhead(d.x, d.z, r.halfL);
         if (ahead.car && ahead.dist < 46) {
           const altLane = d.targetLaneIdx === 2 ? 3 : 2;
           if (d.lcCooldown <= 0 && this._isRivalLaneClear(altLane, d.z, r.halfL, car.x)) {
@@ -1326,7 +1329,7 @@
       } else if (d.state === 'outro_lose') {
         // Rival won! Flashes hazards (dörtlü), surges cleanly ahead, game continues without ending!
         hazardsOn = true;
-        const ahead = findAheadInLane(d.x, d.z);
+        const ahead = this._findRivalAhead(d.x, d.z, r.halfL);
         if (ahead.car && ahead.dist < 38) {
           const altLane = d.targetLaneIdx === 2 ? 3 : 2;
           if (d.lcCooldown <= 0 && this._isRivalLaneClear(altLane, d.z, r.halfL, car.x)) {

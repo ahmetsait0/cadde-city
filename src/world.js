@@ -1628,7 +1628,7 @@
 
       if (this.highwayMix >= 0.42) {
         // Scroll E-90 highway reflector posts/cat's-eyes (8m period), light poles (448m loop) & overhead gantries (448m loop)
-        this._hwScrollOffset = (this._hwScrollOffset + moveZ) % 8;
+        this._hwScrollOffset = ((this._hwScrollOffset + moveZ) % 8 + 8) % 8;
         if (this.hwReflectorGroup) this.hwReflectorGroup.position.z = this._hwScrollOffset;
 
         for (let i = 0; i < this.highwayPoleChunks.length; i++) {
@@ -1782,11 +1782,15 @@
 
       if (this.lightningFlash > 0) {
         this.lightningFlash = Math.max(0, this.lightningFlash - dt * 3.2);
-        this.hemiLight.intensity = 0.56 + this.lightningFlash * 2.2;
-        this.sunLight.intensity = 0.42 + this.lightningFlash * 2.8;
+        const baseHemi = this.highwayMix >= 0.42 ? 0.42 : 0.48;
+        const baseSun = this.highwayMix >= 0.42 ? 0.28 : 0.34;
+        this.hemiLight.intensity = baseHemi + this.lightningFlash * 2.2;
+        this.sunLight.intensity = baseSun + this.lightningFlash * 2.8;
       }
 
-      return { edsPassed };
+      if (!this._updateEvents) this._updateEvents = { edsPassed: null };
+      this._updateEvents.edsPassed = edsPassed;
+      return this._updateEvents;
     }
   }
 

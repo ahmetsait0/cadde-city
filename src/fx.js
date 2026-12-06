@@ -213,6 +213,7 @@
       this.nearMissFlash.left = 0;
       this.nearMissFlash.right = 0;
       this.nearMissFlash.ultra = false;
+      this.radarFlash = 0;
       this.smokeScreen.active = false;
       this.smokeScreen.elapsed = 0;
       this.smokeScreen.clouds.length = 0;

@@ -199,10 +199,11 @@
         const by = playerY + tc.z * zScale;
         if (by < -8 || by > H + 8) continue;
         const bx = cx + tc.x * laneScale;
-        const isTruck = tc.type.id === 'truck';
+        const isLongTir = tc.type.id === 'long_tir';
+        const isTruck = tc.type.id === 'truck' || isLongTir;
         g.fillStyle = tc.oncoming ? '#f87171' : (isTruck ? '#fbbf24' : '#e2e8f0');
         const bw = (isTruck ? 4.4 : 3.2) * blipScale;
-        const bh = (isTruck ? 8.5 : 5.2) * blipScale;
+        const bh = (isLongTir ? 12.2 : (isTruck ? 8.5 : 5.2)) * blipScale;
         g.fillRect(bx - bw / 2, by - bh / 2, bw, bh);
       }
 

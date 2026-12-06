@@ -353,6 +353,7 @@
     let bankedScoreForCash = 0;
 
     function checkUnlockBadge(id) {
+      if (run.testMode) return false;
       if (!store.unlockAchievement(id)) return false;
       const badge = (CFG.ACHIEVEMENTS || []).find(b => b.id === id);
       if (!badge) return false;
@@ -364,6 +365,7 @@
     }
 
     function persistActiveMissions() {
+      if (run.testMode) return;
       const compact = missionState.list.map(m => ({ id: m.id, progress: m.done ? m.target : Math.floor(m.progress || 0), done: !!m.done }));
       store.set('activeMissions', compact);
     }
@@ -435,17 +437,19 @@
           const rewardScore = m.rewardScore || 800;
           const rewardCash = m.rewardCash || 250;
           run.score += rewardScore;
-          store.addCash(rewardCash);
           missionState.completedThisRun++;
-          const totalDone = (store.get('totalMissionsDone') || 0) + 1;
-          store.set('totalMissionsDone', totalDone);
-          persistActiveMissions();
+          if (!run.testMode) {
+            store.addCash(rewardCash);
+            const totalDone = (store.get('totalMissionsDone') || 0) + 1;
+            store.set('totalMissionsDone', totalDone);
+            persistActiveMissions();
+            if (totalDone >= 3) checkUnlockBadge('gorev_ustasi');
+            ui.syncEconomySummary(store);
+          }
           audio.playRewardChime(false);
           // Upper toast only during driving (never covers center windshield!)
           ui.showToast(`🎯 Görev Tamamlandı! +${rewardCash} ₺ — ${m.title}`, 2600);
           speakGf(CFG.GF_MISSION_REACT, 2300, false);
-          if (totalDone >= 3) checkUnlockBadge('gorev_ustasi');
-          ui.syncEconomySummary(store);
           if (ui.renderMissionsSummary) ui.renderMissionsSummary(missionState.list);
         }
       }
@@ -1206,7 +1210,7 @@
       weatherMode = mode;
       store.set('weatherMode', mode);
       world.setWeather(mode, playerCar, envMaps);
-      traffic.setWeather(mode);
+      traffic.setWeather(world.highwayMix >= 0.42 ? 'night' : mode);
       ui.syncWeather(mode);
       if (notify) {
         const names = { sunny: '☀️ Güneşli Cadde', snow: '❄️ Karlı & Kaygan Yol', storm: '⛈️ Fırtına & Şimşek', night: '🌆 Gece Cadde Modu' };
@@ -1553,7 +1557,7 @@
 
         if (run.testMode) {
           ui.syncLeaderboardScope('gameover', lbScopes.gameover, lbModes.gameover);
-          refreshGameOverLeaderboard(finalScore);
+          refreshGameOverLeaderboard(lbScopes.gameover, lbModes.gameover);
         } else {
           ui.setLeaderboardLoading('gameover', 'Skorun tabloya kaydediliyor...');
           ui.syncLeaderboardScope('gameover', lbScopes.gameover, lbModes.gameover);
@@ -2605,7 +2609,7 @@
             const wwCash = Math.max(10, Math.round(wrongWayState.dist * 0.14));
             const label = wrongWayState.dist >= 140 ? 'TERS ŞERİT BONUSU' : 'TERS ŞERİT SOLLAMA';
             run.score += wwBonus;
-            store.addCash(wwCash);
+            if (!run.testMode) store.addCash(wwCash);
             fx.spawnNearMissPopup(`+${wwBonus}`, `⚡ ${label} (${Math.floor(wrongWayState.dist)}m) • +${wwCash} ₺`, -1, true);
           }
           wrongWayState.active = false;
@@ -2695,7 +2699,7 @@
           worldEvents.edsPassed.flashTimer = 0.28;
           fx.triggerRadarFlash();
           audio.playRadarFlash();
-          store.set('totalRadarsTriggered', (store.get('totalRadarsTriggered') || 0) + 1);
+          if (!run.testMode) store.set('totalRadarsTriggered', (store.get('totalRadarsTriggered') || 0) + 1);
           fx.spawnNearMissPopup('📸 EDS RADAR!', `${spdInt} km/h (Limit ${limit})`, 0, true);
           gfState.shockTimer = 1.05;
           speakGf(CFG.GF_RADAR_REACT, 2400, true);
@@ -2716,8 +2720,10 @@
       }
       if (polRes.escaped) {
         run.score += 1800;
-        if (!run.testMode) store.addCash(380);
-        store.set('totalPoliceEscapes', (store.get('totalPoliceEscapes') || 0) + 1);
+        if (!run.testMode) {
+          store.addCash(380);
+          store.set('totalPoliceEscapes', (store.get('totalPoliceEscapes') || 0) + 1);
+        }
         audio.playRewardChime(false);
         fx.spawnNearMissPopup('+1800', '🚨 POLİS ATLATILDI! • +380 ₺', 0, true);
         ui.showToast('🚨 Trafik Polisini atlattın! +1.800 Puan, +380 ₺', 2800);
@@ -2991,7 +2997,7 @@
       mirrorRefreshAccum += dt;
       if (!didTextureUpload && mirrorRefreshAccum >= mirrorInterval) {
         if (camViewMode !== 'chase' && lookState.yaw > -0.75 && lookState.yaw < 1.15) {
-          playerCar.updateMirror(car.x, weatherMode, traffic.pool, polState);
+          playerCar.updateMirror(car.x, car.highwayNightActive ? 'night' : weatherMode, traffic.pool, polState);
           didTextureUpload = true;
         }
         mirrorRefreshAccum = 0;

@@ -3488,9 +3488,10 @@
           const s = Math.max(0.22, 1 - tc.z / 58);
           const mx = 128 + (tc.x - carX) * 13 * s;
           const my = horizonY + 4 + s * 34;
-          const cw = (tc.type.id === 'truck' ? 28 : 22) * s;
-          const ch = (tc.type.id === 'truck' ? 16 : 11) * s;
-          m.fillStyle = tc.type.id === 'truck' ? '#f59e0b' : '#e2e8f0';
+          const isHeavy = tc.type.id === 'truck' || tc.type.id === 'long_tir';
+          const cw = (isHeavy ? 28 : 22) * s;
+          const ch = (isHeavy ? 16 : 11) * s;
+          m.fillStyle = isHeavy ? '#f59e0b' : '#e2e8f0';
           m.fillRect(mx - cw * 0.5, my - ch * 0.5, cw, ch);
           // Subtle headlight dots facing us
           m.fillStyle = '#fef9c3';
