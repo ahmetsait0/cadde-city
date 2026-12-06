@@ -89,7 +89,7 @@
     }
 
     _warmEmojiCache() {
-      ['❤️', '🤬', '🤌', '💢', '😤', '😉', '🔥', '✨', '🎵', '😡', '💔'].forEach(e => this._getEmojiSprite(e));
+      ['❤️', '💖', '✨', '🥰', '🤬', '🤌', '💢', '😤'].forEach(e => this._getEmojiSprite(e));
     }
 
     _rebuildGradients() {
@@ -218,7 +218,7 @@
       this.smokeScreen.clouds.length = 0;
     }
 
-    // Triggers dense full-screen exhale smoke cloud: blankets screen for exact 500ms, then smoothly dissolves
+    // Triggers dense full-screen exhale smoke cloud: exact 250ms dense hold, then smooth dissipation
     triggerSmokeExhale() {
       const s = this.smokeScreen;
       s.active = true;
@@ -322,8 +322,8 @@
     }
 
     spawnHearts() {
-      const sprite = this._getEmojiSprite('❤️');
-      for (let i = 0; i < 6; i++) {
+      const emojis = ['❤️', '💖', '✨', '🥰'];
+      for (let i = 0; i < 7; i++) {
         if (this.hearts.length >= 16) this.hearts.shift();
         this.hearts.push({
           x: this.w * 0.68 + (Math.random() - 0.5) * 90,
@@ -331,7 +331,7 @@
           vx: (Math.random() - 0.5) * 45,
           vy: -55 - Math.random() * 55,
           size: 24 + Math.random() * 14,
-          sprite,
+          sprite: this._getEmojiSprite(emojis[i % emojis.length]),
           life: 1.0
         });
       }
@@ -349,39 +349,6 @@
           size: 26 + Math.random() * 12,
           sprite: this._getEmojiSprite(emojis[i % emojis.length]),
           life: 1.0
-        });
-      }
-    }
-
-    spawnFlirtIcons(side = 1) {
-      const emojis = ['😉', '🔥', '✨', '🎵'];
-      const baseX = this.w * (side > 0 ? 0.72 : 0.28);
-      for (let i = 0; i < 6; i++) {
-        if (this.rageIcons.length >= 18) this.rageIcons.shift();
-        this.rageIcons.push({
-          x: baseX + (Math.random() - 0.5) * 70,
-          y: this.h * 0.48 + (Math.random() - 0.5) * 35,
-          vx: side * (25 + Math.random() * 35),
-          vy: -60 - Math.random() * 50,
-          size: 26 + Math.random() * 12,
-          sprite: this._getEmojiSprite(emojis[i % emojis.length]),
-          life: 1.05
-        });
-      }
-    }
-
-    spawnJealousIcons() {
-      const emojis = ['😡', '💢', '🔥', '💔'];
-      for (let i = 0; i < 7; i++) {
-        if (this.rageIcons.length >= 18) this.rageIcons.shift();
-        this.rageIcons.push({
-          x: this.w * 0.74 + (Math.random() - 0.5) * 90,
-          y: this.h * 0.52 + (Math.random() - 0.5) * 40,
-          vx: -20 + (Math.random() - 0.5) * 55,
-          vy: -75 - Math.random() * 50,
-          size: 28 + Math.random() * 12,
-          sprite: this._getEmojiSprite(emojis[i % emojis.length]),
-          life: 1.15
         });
       }
     }
@@ -652,7 +619,7 @@
         g.globalAlpha = 1;
       }
 
-      // 8. Girlfriend hearts & Flirt / Jealousy / Rage icons (pre-cached offscreen sprites — zero fillText/glyph rasterization!)
+      // 8. Girlfriend hearts & Rage icons (pre-cached offscreen sprites — zero fillText/glyph rasterization!)
       if (this.hearts.length > 0) {
         for (let i = this.hearts.length - 1; i >= 0; i--) {
           const p = this.hearts[i];
@@ -710,7 +677,7 @@
         g.restore();
       }
 
-      // 10. Full-Screen Cigarette Exhale Smoke Cloud (exact 500ms dense hold -> smooth dissipation via cached sprite!)
+      // 10. Full-Screen Cigarette Exhale Smoke Cloud (exact 250ms dense hold -> smooth dissipation via cached sprite!)
       const sm = this.smokeScreen;
       if (sm.active) {
         if (isPlaying) sm.elapsed += dt;

@@ -342,6 +342,10 @@
       this._vCanMouth = new THREE.Vector3(-0.025, 1.185, 0.20);
       this._vCanPos = new THREE.Vector3();
       this._vCanGrip = new THREE.Vector3();
+      // Pre-allocated vectors for smooth zero-GC right-hand leg caress animation
+      this._vCaressStart = new THREE.Vector3(0.67, 0.755, -0.09);
+      this._vCaressEnd = new THREE.Vector3(0.71, 0.735, -0.26);
+      this._vCaressCur = new THREE.Vector3();
 
       this.RADIO_W = 768;
       this.RADIO_H = 432;
@@ -733,6 +737,83 @@
       mirrorAutoLed.position.set(0.32, 1.506, -0.3445);
       cg.add(mirrorAutoLed);
 
+      // Rearview Mirror Hanging Ornament (Pre-built ONCE at startup; toggled via .visible — ZERO GC / ZERO mirror render overhead!)
+      this.mirrorOrnamentPivot = new THREE.Group();
+      this.mirrorOrnamentPivot.position.set(0.32, 1.498, -0.358);
+      cg.add(this.mirrorOrnamentPivot);
+      this.ornamentMeshes = Object.create(null);
+
+      const cordMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+      const cordGeo = new THREE.CylinderGeometry(0.0012, 0.0012, 0.036, 5);
+
+      // Ornament 1: Mini Mirror Tesbih (amber beads + gold tassel)
+      const ornTesbih = new THREE.Group();
+      const tCord = new THREE.Mesh(cordGeo, cordMat);
+      tCord.position.y = -0.018;
+      ornTesbih.add(tCord);
+      const mtBeadGeo = new THREE.SphereGeometry(0.0052, 6, 6);
+      const mtBeadMat = new THREE.MeshStandardMaterial({ color: 0xd9730b, emissive: 0x5c1f08, roughness: 0.22, metalness: 0.12 });
+      for (let i = 0; i < 6; i++) {
+        const yy = -0.036 - i * 0.0095;
+        const spread = Math.sin((i / 5) * Math.PI) * 0.012 + 0.003;
+        const bL = new THREE.Mesh(mtBeadGeo, mtBeadMat);
+        bL.position.set(-spread, yy, 0);
+        ornTesbih.add(bL);
+        const bR = new THREE.Mesh(mtBeadGeo, mtBeadMat);
+        bR.position.set(spread, yy, 0);
+        ornTesbih.add(bR);
+      }
+      const mtTassel = new THREE.Mesh(new THREE.ConeGeometry(0.0075, 0.022, 6), new THREE.MeshStandardMaterial({ color: 0xfde047, roughness: 0.5 }));
+      mtTassel.position.set(0, -0.102, 0);
+      ornTesbih.add(mtTassel);
+      ornTesbih.visible = false;
+      this.mirrorOrnamentPivot.add(ornTesbih);
+      this.ornamentMeshes.tesbih = ornTesbih;
+
+      // Ornament 2: Authentic Turkish Nazar Boncuğu (Blue Evil Eye Amulet)
+      const ornNazar = new THREE.Group();
+      const nCord = new THREE.Mesh(cordGeo, cordMat);
+      nCord.position.y = -0.020;
+      ornNazar.add(nCord);
+      const makeNazarRing = (r, thick, hex) => {
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, thick, 14), new THREE.MeshStandardMaterial({ color: hex, roughness: 0.18, metalness: 0.15 }));
+        m.rotation.x = Math.PI / 2;
+        m.position.y = -0.062;
+        return m;
+      };
+      ornNazar.add(makeNazarRing(0.026, 0.007, 0x1d4ed8));
+      ornNazar.add(makeNazarRing(0.0185, 0.0085, 0xf8fafc));
+      ornNazar.add(makeNazarRing(0.012, 0.0098, 0x38bdf8));
+      ornNazar.add(makeNazarRing(0.0062, 0.011, 0x0f172a));
+      ornNazar.visible = false;
+      this.mirrorOrnamentPivot.add(ornNazar);
+      this.ornamentMeshes.nazar = ornNazar;
+
+      // Ornament 3: Sarı Çam Kokusu (Classic Yellow Pine Tree Air Freshener)
+      const ornPine = new THREE.Group();
+      const pCord = new THREE.Mesh(cordGeo, cordMat);
+      pCord.position.y = -0.018;
+      ornPine.add(pCord);
+      const pineMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0x422006, roughness: 0.52 });
+      const tierSpecs = [
+        [0.016, 0.022, -0.046],
+        [0.023, 0.024, -0.062],
+        [0.029, 0.026, -0.079]
+      ];
+      for (let i = 0; i < tierSpecs.length; i++) {
+        const [r, h, y] = tierSpecs[i];
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 4), pineMat);
+        cone.scale.set(1, 1, 0.22);
+        cone.position.y = y;
+        ornPine.add(cone);
+      }
+      const pTrunk = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.014, 0.005), new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 }));
+      pTrunk.position.y = -0.097;
+      ornPine.add(pTrunk);
+      ornPine.visible = false;
+      this.mirrorOrnamentPivot.add(ornPine);
+      this.ornamentMeshes.pine = ornPine;
+
       // Aerodynamic Left & Right Exterior Wing Mirrors (unified rotated assemblies so glass sits 100% flush & centered inside frame!)
       const wingStemGeo = makeRoundedBoxGeo(0.085, 0.032, 0.044, 0.010, 0.004, 6);
       const wingShellGeo = makeRoundedBoxGeo(0.205, 0.122, 0.066, 0.026, 0.010, 8);
@@ -789,9 +870,10 @@
       visor.position.set(-0.02, 0.950, -0.556);
       cg.add(visor);
 
-      const ambientLed = new THREE.Mesh(new THREE.BoxGeometry(1.70, 0.003, 0.004), this.ambientLedMat);
-      ambientLed.position.set(0.33, 0.838, -0.512);
-      cg.add(ambientLed);
+      // Sleek Dash Ambient LED Strip (emissive MeshBasicMaterial only — ZERO extra PointLights!)
+      this.ambientLedMesh = new THREE.Mesh(new THREE.BoxGeometry(1.70, 0.005, 0.005), this.ambientLedMat);
+      this.ambientLedMesh.position.set(0.33, 0.838, -0.511);
+      cg.add(this.ambientLedMesh);
 
       // Authentic 3-Spoke Fiat Egea Steering Wheel + Signal/Wiper Stalks
       this._buildSteeringWheel(cg);
@@ -1207,9 +1289,9 @@
         trimLine.position.set(SX + side * 0.096, SY + 0.002, SZ - 0.01);
         cg.add(trimLine);
       });
-      const bridgeLed = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.003, 0.003), this.ambientLedMat);
-      bridgeLed.position.set(SX, SY - 0.03, SZ + 0.126);
-      cg.add(bridgeLed);
+      this.bridgeLedMesh = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.003, 0.003), this.ambientLedMat);
+      this.bridgeLedMesh.position.set(SX, SY - 0.03, SZ + 0.126);
+      cg.add(this.bridgeLedMesh);
 
       const shiftBezel = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.0055, 10, 36), this.aluMat);
       shiftBezel.rotation.x = Math.PI / 2;
@@ -2682,12 +2764,26 @@
         if (this.extPaintMat) this.extPaintMat.color.setHex(paintDef.hex);
       }
 
-      // Cabin Ambient LED (static color or animated rainbow RGB)
+      // Cabin Ambient LED (off, static color, or animated rainbow RGB — ZERO extra PointLights!)
       const ledDef = (CFG.LED_COLORS || []).find(l => l.id === cfg.ledColor);
-      this._ledRgbMode = !!(ledDef && ledDef.animated);
-      if (ledDef && !this._ledRgbMode && this.ambientLedMat) {
+      const ledOff = !ledDef || ledDef.id === 'none';
+      this._ledRgbMode = !ledOff && !!ledDef.animated;
+      if (this.ambientLedMesh) this.ambientLedMesh.visible = !ledOff;
+      if (this.bridgeLedMesh) this.bridgeLedMesh.visible = !ledOff;
+      if (!ledOff && !this._ledRgbMode && this.ambientLedMat) {
         this.ambientLedMat.color.setHex(ledDef.hex);
       }
+
+      // Rearview Mirror Hanging Ornament (toggled via pre-built .visible — ZERO allocations!)
+      const ornId = cfg.mirrorOrnament || 'none';
+      if (this.ornamentMeshes) {
+        for (const key in this.ornamentMeshes) {
+          this.ornamentMeshes[key].visible = (key === ornId);
+        }
+      }
+
+      // Instrument Cluster Analog Needle Style ('standard' crisp white vs 'sport_red' glowing racing red)
+      this._sportNeedles = (cfg.needleStyle === 'sport_red');
 
       // Underglow Neon LED under the car (off, solid color, or animated rainbow RGB)
       const ugDef = (CFG.UNDERGLOW_COLORS || []).find(u => u.id === cfg.underglowColor);
@@ -2698,15 +2794,21 @@
         if (this.underglowTubeMat) this.underglowTubeMat.color.setHex(ugDef.hex);
       }
 
-      // Headlights: Default Warm Halogen Yellow vs Upgraded 6000K Ice-White Xenon
-      this._xenonMode = !!cfg.xenonEnabled;
+      // Headlights & 3-Tier Şimşek LED / Zenon High-Beam Color + Intensity
+      const ledTierLevel = Math.max(0, Math.min(3, Math.floor(Number(cfg.effectiveLedLevel) || 0)));
+      this._ledLevel = ledTierLevel;
+      const ledTiers = CFG.PERF_UPGRADES && CFG.PERF_UPGRADES.led && CFG.PERF_UPGRADES.led.tiers;
+      const ledTierObj = (ledTiers && ledTiers[ledTierLevel]) || { glowMult: 1.0, colorHex: 0xffe49e };
+      this._highBeamGlowMult = ledTierObj.glowMult || 1.0;
+      this._xenonMode = ledTierLevel >= 1 || !!cfg.xenonEnabled;
       if (this._xenonMode) {
-        if (this.headlightRoadMat) this.headlightRoadMat.color.setHex(0xd8f3ff);
+        const hbCol = ledTierObj.colorHex || 0xe0f2fe;
+        if (this.headlightRoadMat) this.headlightRoadMat.color.setHex(ledTierLevel >= 3 ? 0xcffafe : 0xd8f3ff);
         if (this.headlightBeamMat) this.headlightBeamMat.color.setHex(0xbae6fd);
-        if (this.lowBeamHaloMat) this.lowBeamHaloMat.color.setHex(0xe0f2fe);
+        if (this.lowBeamHaloMat) this.lowBeamHaloMat.color.setHex(hbCol);
         if (this.extHeadlightMat) this.extHeadlightMat.color.setHex(0xf0f9ff);
-        if (this.highBeamMat) this.highBeamMat.color.setHex(0xe0f2fe);
-        if (this.highBeamFlareMat) this.highBeamFlareMat.color.setHex(0xe0f2fe);
+        if (this.highBeamMat) this.highBeamMat.color.setHex(hbCol);
+        if (this.highBeamFlareMat) this.highBeamFlareMat.color.setHex(hbCol);
       } else {
         if (this.headlightRoadMat) this.headlightRoadMat.color.setHex(0xffcc66);
         if (this.headlightBeamMat) this.headlightBeamMat.color.setHex(0xffd97d);
@@ -3083,12 +3185,18 @@
         g.strokeStyle = col; g.lineWidth = 10;
         g.beginPath(); g.arc(cx, cy, r - 6, A0, aEnd); g.stroke();
 
-        // Crisp glowing red Fiat Egea analog needle
-        g.strokeStyle = '#ff2e2e'; g.lineWidth = 5;
-        g.beginPath();
-        g.moveTo(cx + Math.cos(aEnd) * 20, cy + Math.sin(aEnd) * 20);
-        g.lineTo(cx + Math.cos(aEnd) * (r - 12), cy + Math.sin(aEnd) * (r - 12));
-        g.stroke();
+        // Analog cluster needle: Standard crisp white vs Upgraded Sport Racing Red
+        const x1 = cx + Math.cos(aEnd) * 20, y1 = cy + Math.sin(aEnd) * 20;
+        const x2 = cx + Math.cos(aEnd) * (r - 12), y2 = cy + Math.sin(aEnd) * (r - 12);
+        if (this._sportNeedles) {
+          g.strokeStyle = 'rgba(255, 36, 36, 0.38)'; g.lineWidth = 10;
+          g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+          g.strokeStyle = '#ff2222'; g.lineWidth = 5.5;
+          g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+        } else {
+          g.strokeStyle = '#f1f5f9'; g.lineWidth = 4.5;
+          g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+        }
 
         // Metallic needle center cap
         g.fillStyle = '#182032'; g.beginPath(); g.arc(cx, cy, 24, 0, Math.PI * 2); g.fill();
@@ -3274,14 +3382,15 @@
 
     // ==================== PER-FRAME ZERO-GC ANIMATION UPDATE ====================
     updateAnimations(dt, nowSec, state) {
-      const { car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, drinkState, audio, lookYaw = 0 } = state;
+      const { car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, drinkState, complimentState, audio, lookYaw = 0 } = state;
 
       this.root.position.set(car.x, 0, 0);
 
-      // 3D High-Beam Selektör Cones & Headlight Flare
+      // 3D High-Beam Selektör Cones & Headlight Flare (scaled by Şimşek LED / Zenon upgrade tier)
       const hb = car.highBeam || 0;
-      this.highBeamMat.opacity = hb * 0.34;
-      this.highBeamFlareMat.opacity = hb * 0.92;
+      const hbGlow = this._highBeamGlowMult || 1.0;
+      this.highBeamMat.opacity = Math.min(0.62, hb * 0.34 * hbGlow);
+      this.highBeamFlareMat.opacity = Math.min(1.0, hb * 0.92 * Math.min(1.25, hbGlow));
 
       // Exterior Chase-Cam animations (body roll/tilt, pitch, brake lights, turn signals, wheels, nitro flames)
       if (this.exteriorRoot.visible) {
@@ -3384,6 +3493,10 @@
       this.shifterPivot.rotation.x = shiftAnim.curZ * 8.5;
       this.tesbihPivot.rotation.z = tesbihPhys.angle;
       this.tesbihPivot.rotation.x = tesbihPhys.pitch;
+      if (this.mirrorOrnamentPivot) {
+        this.mirrorOrnamentPivot.rotation.z = tesbihPhys.angle * 0.62;
+        this.mirrorOrnamentPivot.rotation.x = tesbihPhys.pitch * 0.52;
+      }
       if (this.keychainPivot) {
         this.keychainPivot.rotation.z = tesbihPhys.angle * 0.42;
         this.keychainPivot.rotation.x = tesbihPhys.pitch * 0.35;
@@ -3588,6 +3701,8 @@
         -0.230 - hornState.wheelRecoil
       );
 
+      const isCaressing = !!(complimentState && complimentState.active);
+
       if (isDrinking) {
         // Reach to the cupholder, then ride along with the can
         this.rightHandGroup.position.lerp(this._vCanGrip, 1 - Math.exp(-(drinkGrip ? 40 : 14) * dt));
@@ -3596,6 +3711,34 @@
         this.rightHandGroup.rotation.y = M.expDamp(this.rightHandGroup.rotation.y, 1.15, 22, dt);
         this.rightHandGroup.rotation.z = M.expDamp(this.rightHandGroup.rotation.z, 0.25, 22, dt);
         this.rightHandPivot.rotation.x = M.expDamp(this.rightHandPivot.rotation.x, 0.35, 22, dt);
+      } else if (isCaressing) {
+        // Combined Compliment + Leg Caress: right hand glides smoothly over center console to passenger's thigh/knee, strokes gently, and returns (zero-GC!)
+        const p = M.clamp(complimentState.elapsed / Math.max(0.01, complimentState.duration), 0, 1);
+        let reachBlend = 0;
+        let strokePhase = 0;
+        if (p < 0.24) {
+          reachBlend = M.easeInOut(p / 0.24);
+          strokePhase = 0;
+        } else if (p < 0.76) {
+          reachBlend = 1;
+          const st = (p - 0.24) / 0.52;
+          // Smooth back-and-forth caress along thigh toward knee and back
+          strokePhase = 0.5 - 0.5 * Math.cos(st * Math.PI * 2.0);
+        } else {
+          reachBlend = 1 - M.easeInOut((p - 0.76) / 0.24);
+          strokePhase = 0;
+        }
+        this._vCaressCur.lerpVectors(this._vCaressStart, this._vCaressEnd, strokePhase);
+        // Gentle contour lift while stroking along thigh
+        this._vCaressCur.y += Math.sin(strokePhase * Math.PI) * 0.014;
+        this._vHandRight.lerpVectors(this._vWheelHand, this._vCaressCur, reachBlend);
+        // Clear center console & gear shifter gracefully during reach-out & return transitions
+        this._vHandRight.y += Math.sin(reachBlend * Math.PI) * 0.085;
+        this.rightHandGroup.position.lerp(this._vHandRight, 1 - Math.exp(-22 * dt));
+        this.rightHandGroup.rotation.x = M.expDamp(this.rightHandGroup.rotation.x, -0.24 * reachBlend, 18, dt);
+        this.rightHandGroup.rotation.y = M.expDamp(this.rightHandGroup.rotation.y, -0.72 * reachBlend, 18, dt);
+        this.rightHandGroup.rotation.z = M.expDamp(this.rightHandGroup.rotation.z, (0.26 + Math.sin(strokePhase * Math.PI) * 0.08) * reachBlend, 18, dt);
+        this.rightHandPivot.rotation.x = M.expDamp(this.rightHandPivot.rotation.x, -0.14 * reachBlend, 18, dt);
       } else if (hornState.active || hornState.releaseTimer > 0) {
         this._vSlam.set(-0.018, 0.905, -0.210 - hornState.padDepth - hornState.wheelRecoil);
         if (hornState.active && !hornState.impacted) {
@@ -3655,8 +3798,8 @@
         this.rightHandPivot.rotation.x = M.expDamp(this.rightHandPivot.rotation.x, 0, 14, dt);
       }
 
-      // Girlfriend passenger animation (Angry Jealousy vs Greet vs Shock vs Look-at-her vs Idle)
-      const isAngry = (gfState.angryTimer || 0) > 0;
+      // Girlfriend passenger animation (Happy Compliment/Caress vs Greet vs Shock vs Look-at-her vs Idle)
+      const isComplimented = (gfState.complimentTimer || 0) > 0;
       const driverLookingAtHer = (lookYaw < -0.52);
 
       if (this.gfGlbReady && this.gfModelPivot) {
@@ -3665,10 +3808,10 @@
         let targetX = Math.sin(nowSec * 1.4) * 0.012;
         let targetZ = steerLean + Math.sin(nowSec * 0.65) * 0.014;
 
-        if (isAngry) {
-          targetY = 0.38 + Math.sin(nowSec * 22) * 0.095;
-          targetX = -0.05 + Math.cos(nowSec * 18) * 0.03;
-          targetZ = steerLean * 0.5 + Math.sin(nowSec * 16) * 0.045;
+        if (isComplimented) {
+          targetY = 0.38 + Math.sin(nowSec * 6.5) * 0.045;
+          targetX = 0.055 + Math.sin(nowSec * 9.0) * 0.025;
+          targetZ = steerLean * 0.5 - 0.065;
         } else if (gfState.greetTimer > 0) {
           targetY = 0.34 + Math.sin(nowSec * 10) * 0.05;
           targetX = 0.045 + Math.sin(nowSec * 14) * 0.032;
@@ -3683,29 +3826,26 @@
           targetZ = steerLean * 0.7 - 0.04;
         }
 
-        const dampRate = isAngry ? 16 : (gfState.greetTimer > 0 || gfState.shockTimer > 0 ? 12 : 8);
+        const dampRate = (isComplimented || gfState.greetTimer > 0 || gfState.shockTimer > 0) ? 12 : 8;
         this.gfModelPivot.rotation.y = M.expDamp(this.gfModelPivot.rotation.y, targetY, dampRate, dt);
         this.gfModelPivot.rotation.x = M.expDamp(this.gfModelPivot.rotation.x, targetX, dampRate, dt);
         this.gfModelPivot.rotation.z = M.expDamp(this.gfModelPivot.rotation.z, targetZ, dampRate, dt);
       } else if (this.gfHeadGroup && this.gfWaveArm) {
-        if (isAngry) {
-          const shakeHead = Math.sin(nowSec * 24) * 0.16;
-          const armWag = Math.sin(nowSec * 20) * 0.38;
-          this.gfHeadGroup.rotation.y = M.expDamp(this.gfHeadGroup.rotation.y, 1.02 + shakeHead, 16, dt);
-          this.gfHeadGroup.rotation.z = M.expDamp(this.gfHeadGroup.rotation.z, Math.sin(nowSec * 18) * 0.08, 14, dt);
-          this.gfWaveArm.rotation.z = M.expDamp(this.gfWaveArm.rotation.z, 1.25 + armWag, 16, dt);
-          this.gfWaveArm.rotation.x = M.expDamp(this.gfWaveArm.rotation.x, -0.62 + Math.cos(nowSec * 20) * 0.16, 16, dt);
-          // Angry facial expression: sharp V eyebrows, animated talking/pouting lips, deepened blush!
-          this.gfBrowL.rotation.z = M.expDamp(this.gfBrowL.rotation.z, -0.36, 16, dt);
-          this.gfBrowR.rotation.z = M.expDamp(this.gfBrowR.rotation.z, 0.36, 16, dt);
+        if (isComplimented) {
+          this.gfHeadGroup.rotation.y = M.expDamp(this.gfHeadGroup.rotation.y, 0.92 + Math.sin(nowSec * 5.5) * 0.05, 13, dt);
+          this.gfHeadGroup.rotation.z = M.expDamp(this.gfHeadGroup.rotation.z, -0.09 + Math.sin(nowSec * 4.5) * 0.03, 12, dt);
+          this.gfWaveArm.rotation.z = M.expDamp(this.gfWaveArm.rotation.z, 0.22, 12, dt);
+          this.gfWaveArm.rotation.x = M.expDamp(this.gfWaveArm.rotation.x, -0.14, 12, dt);
+          this.gfBrowL.rotation.z = M.expDamp(this.gfBrowL.rotation.z, 0.12, 12, dt);
+          this.gfBrowR.rotation.z = M.expDamp(this.gfBrowR.rotation.z, -0.12, 12, dt);
           this.gfSmile.scale.set(
-            M.expDamp(this.gfSmile.scale.x, 0.88, 16, dt),
-            M.expDamp(this.gfSmile.scale.y, 1.18 + Math.abs(Math.sin(nowSec * 18)) * 0.35, 18, dt),
+            M.expDamp(this.gfSmile.scale.x, 1.14, 12, dt),
+            M.expDamp(this.gfSmile.scale.y, 1.06, 12, dt),
             1
           );
-          this.gfSmile.position.y = M.expDamp(this.gfSmile.position.y, -0.045, 16, dt);
-          this.gfMouthMat.color.setHex(0x6e0b22);
-          this.gfBlushMat.opacity = M.expDamp(this.gfBlushMat.opacity, 0.62, 10, dt);
+          this.gfSmile.position.y = M.expDamp(this.gfSmile.position.y, -0.041, 12, dt);
+          this.gfMouthMat.color.setHex(0xa8163a);
+          this.gfBlushMat.opacity = M.expDamp(this.gfBlushMat.opacity, 0.44, 9, dt);
         } else if (gfState.greetTimer > 0) {
           this.gfHeadGroup.rotation.y = M.expDamp(this.gfHeadGroup.rotation.y, 0.88, 12, dt);
           this.gfHeadGroup.rotation.z = M.expDamp(this.gfHeadGroup.rotation.z, -0.06, 12, dt);
@@ -3742,11 +3882,10 @@
           this.gfBlushMat.opacity = M.expDamp(this.gfBlushMat.opacity, driverLookingAtHer ? 0.30 : 0.22, 8, dt);
         }
       }
-      // Passenger seat is bolted rigidly to chassis (never bounces!); subtle breathing/anger applies strictly to character torso!
-      const angryBounce = isAngry ? Math.abs(Math.sin(nowSec * 16)) * 0.008 : 0;
-      const greetBounce = (!isAngry && gfState.greetTimer > 0) ? Math.abs(Math.sin(nowSec * 12)) * 0.005 : 0;
+      // Passenger seat is bolted rigidly to chassis (never bounces!); subtle breathing/happy bounce applies strictly to character torso!
+      const happyBounce = (isComplimented || gfState.greetTimer > 0) ? Math.abs(Math.sin(nowSec * 10)) * 0.0045 : 0;
       if (this.gfTorsoPivot) {
-        this.gfTorsoPivot.position.y = 0.155 + Math.sin(nowSec * 3.0) * 0.0028 + angryBounce + greetBounce;
+        this.gfTorsoPivot.position.y = 0.155 + Math.sin(nowSec * 3.0) * 0.0028 + happyBounce;
       }
     }
   }

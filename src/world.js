@@ -173,9 +173,13 @@
     _buildRoadAndSidewalks() {
       const tf = this.texFactory;
       this.roadTex = tf.makeAsphaltTexture();
+      this.roadTex.repeat.y = 13.75; // Scaled 1.25x for 450m horizon road (preserves exact line spacing)
       this.roadBumpTex = tf.getAsphaltBumpTexture();
+      this.roadBumpTex.repeat.y = 27.5;
       this.sidewalkTex = tf.makeSidewalkTexture();
+      this.sidewalkTex.repeat.y = 27.5;
       this.curbTex = tf.makeCurbTexture();
+      this.curbTex.repeat.y = 30;
 
       this.roadMat = new THREE.MeshStandardMaterial({
         map: this.roadTex,
@@ -185,24 +189,25 @@
         metalness: 0.05,
         envMapIntensity: 0.18
       });
-      const roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(16, 360), this.roadMat);
+      // Extended to z = -410 so traffic spawning behind deep fog emerges seamlessly on real asphalt
+      const roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(16, 450), this.roadMat);
       roadMesh.rotation.x = -Math.PI / 2;
-      roadMesh.position.set(0, 0, -140);
+      roadMesh.position.set(0, 0, -185);
       this.scene.add(roadMesh);
 
-      const curbGeo = new THREE.BoxGeometry(0.45, 0.22, 360);
+      const curbGeo = new THREE.BoxGeometry(0.45, 0.22, 450);
       const curbMat = new THREE.MeshStandardMaterial({ map: this.curbTex, roughness: 0.75, envMapIntensity: 0.25 });
       [-8.2, 8.2].forEach(x => {
         const curb = new THREE.Mesh(curbGeo, curbMat);
-        curb.position.set(x, 0.11, -140);
+        curb.position.set(x, 0.11, -185);
         this.scene.add(curb);
       });
 
       const swMat = new THREE.MeshStandardMaterial({ map: this.sidewalkTex, roughness: 0.88, envMapIntensity: 0.2 });
-      const swGeo = new THREE.BoxGeometry(8.2, 0.18, 360);
+      const swGeo = new THREE.BoxGeometry(8.2, 0.18, 450);
       [-12.5, 12.5].forEach(x => {
         const sw = new THREE.Mesh(swGeo, swMat);
-        sw.position.set(x, 0.09, -140);
+        sw.position.set(x, 0.09, -185);
         this.scene.add(sw);
       });
 
@@ -943,7 +948,8 @@
         const h = 38 + ((i * 29) % 58);
         const w = 12 + ((i * 7) % 14);
         const sx = -140 + i * 19;
-        const sz = -295 - ((i * 13) % 40);
+        // Keep the distant skyline towers that cross the asphalt corridor behind the deep fog spawn line
+        const sz = Math.abs(sx) < 22 ? -415 - ((i * 7) % 18) : -295 - ((i * 13) % 40);
         const sk = new THREE.Mesh(new THREE.BoxGeometry(w, h, 14), this.skylineMat);
         sk.position.set(sx, h / 2, sz);
         skylineGroup.add(sk);
@@ -1209,16 +1215,6 @@
         npc.armLPiv.rotation.x = -swing * 0.34;
         npc.armRPiv.rotation.x = swing * 0.34;
         npc.root.position.y = 0.18 + Math.abs(Math.cos(npc.phase)) * 0.035;
-
-        if (npc.reactTimer > 0) {
-          npc.reactTimer = Math.max(0, npc.reactTimer - dt);
-          // Turn head toward road and give quick wave when player flirts
-          npc.headGroup.rotation.y = (npc.side > 0 ? -0.9 : 0.9) * (npc.dir > 0 ? 1 : -1);
-          npc.armRPiv.rotation.z = Math.sin(nowSec * 16) * 0.35 + (npc.side > 0 ? -2.2 : 2.2);
-        } else {
-          npc.headGroup.rotation.y *= Math.exp(-8 * dt);
-          npc.armRPiv.rotation.z *= Math.exp(-8 * dt);
-        }
       }
 
       if (this.weatherMode === 'snow') {
@@ -1269,29 +1265,6 @@
       }
 
       return { edsPassed };
-    }
-
-    // Trigger reaction on nearby sidewalk bikini NPCs when player flirts ('L')
-    triggerSidewalkFlirtReaction(carX) {
-      let nearest = null;
-      let bestDist = 42;
-      for (let i = 0; i < this.sidewalkNpcs.length; i++) {
-        const npc = this.sidewalkNpcs[i];
-        const worldZ = npc.chunk.position.z + npc.root.position.z;
-        const worldX = npc.root.position.x;
-        if (worldZ > -38 && worldZ < 10) {
-          const d = Math.hypot(worldX - carX, worldZ);
-          if (d < bestDist) {
-            bestDist = d;
-            nearest = npc;
-          }
-        }
-      }
-      if (nearest) {
-        nearest.reactTimer = 2.4;
-        return { found: true, side: nearest.side };
-      }
-      return { found: false, side: carX >= 0 ? 1 : -1 };
     }
   }
 

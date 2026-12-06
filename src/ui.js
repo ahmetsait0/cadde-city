@@ -70,9 +70,15 @@
       this.goLbTitle = document.getElementById('go-lb-title');
       this.garageModal = document.getElementById('garage-modal');
       this.garageCash = document.getElementById('garage-cash');
+      this.garageStageBadge = document.getElementById('garage-stage-badge');
+      this.garageStockToggle = document.getElementById('garage-stock-toggle');
       this.garageBadgesCount = document.getElementById('garage-badges-count');
+      this.garageBadgesBack = document.getElementById('garage-badges-back');
       this.perfUpgradesGrid = document.getElementById('perf-upgrades-grid');
       this.perfCarSummary = document.getElementById('perf-car-summary');
+      this.perfStockBanner = document.getElementById('perf-stock-banner');
+      this.modOrnamentList = document.getElementById('mod-ornament-list');
+      this.modNeedleList = document.getElementById('mod-needle-list');
       this.modUnderglowList = document.getElementById('mod-underglow-list');
       this.modXenonBtn = document.getElementById('mod-xenon-btn');
       this.modPaintList = document.getElementById('mod-paint-list');
@@ -86,6 +92,8 @@
       this.garagePlateSave = document.getElementById('garage-plate-save');
       this.modPopBangBtn = document.getElementById('mod-popbang-btn');
       this.garageBadgesGrid = document.getElementById('garage-badges-grid');
+      this.startMissionsList = document.getElementById('start-missions-list');
+      this.pauseMissionsList = document.getElementById('pause-missions-list');
       this.tapeUploadBtn = document.getElementById('tape-upload-btn');
       this.tapeFileInput = document.getElementById('tape-file-input');
 
@@ -95,7 +103,7 @@
       this.badgePopName = document.getElementById('badge-pop-name');
       this.badgePopSub = document.getElementById('badge-pop-sub');
       this._badgeTid = null;
-      this._garageActiveTab = 'mods';
+      this._garageActiveTab = 'perf';
 
       this.pauseScore = document.getElementById('pause-score');
       this.pauseDist = document.getElementById('pause-dist');
@@ -116,6 +124,10 @@
       this.touchFlashBtn = document.getElementById('t-flash');
       this.smokeHudBtn = document.getElementById('smoke-hud-btn');
       this.smokeBtn = document.getElementById('smoke-btn');
+      this.monsterHudBtn = document.getElementById('monster-hud-btn');
+      this.monsterBtn = document.getElementById('monster-btn');
+      this.complimentHudBtn = document.getElementById('compliment-hud-btn');
+      this.complimentBtn = document.getElementById('compliment-btn');
       this.muteBtn = document.getElementById('mute-btn');
       this.pauseMuteBtn = document.getElementById('pause-mute-btn');
       this.pauseCamBtn = document.getElementById('pause-cam-btn');
@@ -127,10 +139,16 @@
       this.acBtn = document.getElementById('ac-btn');
       this.lookBtn = document.getElementById('look-btn');
       this.hornBtn = document.getElementById('horn-btn');
-      this.flirtBtn = document.getElementById('flirt-btn');
       this.masterVol = document.getElementById('master-vol');
       this.pauseMasterVol = document.getElementById('pause-master-vol');
       this.tapeVol = document.getElementById('tape-vol');
+
+      // Cached 5-second buff button groups (desktop HUD + drawer + mobile touch)
+      this._buffGroups = {
+        smoke: [this.smokeHudBtn, this.smokeBtn, document.getElementById('t-smoke')].filter(Boolean).map(el => ({ el, cd: el.querySelector('.buff-cd') })),
+        monster: [this.monsterHudBtn, this.monsterBtn, document.getElementById('t-monster')].filter(Boolean).map(el => ({ el, cd: el.querySelector('.buff-cd') })),
+        compliment: [this.complimentHudBtn, this.complimentBtn, document.getElementById('t-compliment')].filter(Boolean).map(el => ({ el, cd: el.querySelector('.buff-cd') }))
+      };
 
       // Toast & Speech Bubbles
       this.toastEl = document.getElementById('toast');
@@ -144,7 +162,8 @@
         score: -1, high: -1, cash: -1, dist: '', vibeMult: '', level: -1, hp: -99, mode: '',
         combo: -1, comboPct: -1, speed: -1, gear: '', rpmPct: -1, redline: false,
         nitroPct: -1, nitroActive: false, wwOn: false, wwDist: -1, wwMult: '',
-        policeOn: false, policePct: -1, missionKey: '', missionPct: -1
+        policeOn: false, policePct: -1, missionKey: '', missionPct: -1,
+        buffSmoke: '', buffMonster: '', buffCompliment: ''
       };
 
       this._bindControls();
@@ -268,11 +287,12 @@
         });
       });
 
-      // Gear, A/C, Look, Cassette, Emotes, Flirt
+      // Gear, A/C, Look, Cassette, Emotes, Compliment + Leg Caress
       this.gearModeBtn.addEventListener('click', e => { cb.onToggleManualMode(); e.currentTarget.blur(); });
       this.acBtn.addEventListener('click', e => { cb.onCycleAc(); e.currentTarget.blur(); });
       this.lookBtn.addEventListener('click', e => { cb.onToggleMouseLook(); e.currentTarget.blur(); });
-      this.flirtBtn.addEventListener('click', e => { cb.onFlirt(); e.currentTarget.blur(); });
+      if (this.complimentHudBtn) this.complimentHudBtn.addEventListener('click', e => { if (cb.onCompliment) cb.onCompliment(); e.currentTarget.blur(); });
+      if (this.complimentBtn) this.complimentBtn.addEventListener('click', e => { if (cb.onCompliment) cb.onCompliment(); e.currentTarget.blur(); });
       document.getElementById('greet-btn').addEventListener('click', e => { cb.onGreet(); e.currentTarget.blur(); });
       document.getElementById('rage-btn').addEventListener('click', e => { cb.onRage(); e.currentTarget.blur(); });
       document.getElementById('tape-eject-btn').addEventListener('click', e => { cb.onTapeEject(); e.currentTarget.blur(); });
@@ -320,15 +340,31 @@
         });
       });
 
-      // Garage & Badges Modal Triggers
+      // Leaderboard Mode Filter Tabs ('all' Tümü vs 'stock' Sadece Stok)
+      document.querySelectorAll('[data-lb-mode-target]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.lbModeTarget;
+          const mode = btn.dataset.lbMode;
+          if (cb.onLeaderboardModeChange) cb.onLeaderboardModeChange(target, mode);
+          btn.blur();
+        });
+      });
+
+      // Garage & Badges Modal Triggers (3 clean tabs: perf | cosmetic | plate + badges view)
       const openGarageBtn = document.getElementById('open-garage-btn');
       const openBadgesBtn = document.getElementById('open-badges-btn');
       const goGarageBtn = document.getElementById('go-garage-btn');
       const garageCloseBtn = document.getElementById('garage-close-btn');
-      if (openGarageBtn) openGarageBtn.addEventListener('click', () => { if (cb.onOpenGarage) cb.onOpenGarage('mods'); });
+      if (openGarageBtn) openGarageBtn.addEventListener('click', () => { if (cb.onOpenGarage) cb.onOpenGarage('perf'); });
       if (openBadgesBtn) openBadgesBtn.addEventListener('click', () => { if (cb.onOpenGarage) cb.onOpenGarage('badges'); });
-      if (goGarageBtn) goGarageBtn.addEventListener('click', () => { if (cb.onOpenGarage) cb.onOpenGarage('mods'); });
+      if (goGarageBtn) goGarageBtn.addEventListener('click', () => { if (cb.onOpenGarage) cb.onOpenGarage('perf'); });
       if (garageCloseBtn) garageCloseBtn.addEventListener('click', () => this.closeGarage());
+      if (this.garageBadgesBack) this.garageBadgesBack.addEventListener('click', () => this.switchGarageTab('perf'));
+      if (this.garageStockToggle) {
+        this.garageStockToggle.addEventListener('click', () => {
+          if (cb.onToggleStockTestMode) cb.onToggleStockTestMode();
+        });
+      }
       if (this.garageModal) {
         this.garageModal.addEventListener('click', e => {
           if (e.target === this.garageModal) this.closeGarage();
@@ -448,10 +484,10 @@
         ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => tFlash.addEventListener(ev, () => tFlash.classList.remove('pressed')));
       }
 
-      const tFlirt = document.getElementById('t-flirt');
-      if (tFlirt) {
-        tFlirt.addEventListener('pointerdown', e => { e.preventDefault(); tFlirt.classList.add('pressed'); cb.onFlirt(); });
-        ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => tFlirt.addEventListener(ev, () => tFlirt.classList.remove('pressed')));
+      const tCompliment = document.getElementById('t-compliment');
+      if (tCompliment) {
+        tCompliment.addEventListener('pointerdown', e => { e.preventDefault(); tCompliment.classList.add('pressed'); if (cb.onCompliment) cb.onCompliment(); });
+        ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => tCompliment.addEventListener(ev, () => tCompliment.classList.remove('pressed')));
       }
 
       const tHorn = document.getElementById('t-horn');
@@ -840,6 +876,16 @@
           nickWrap.appendChild(plateBadge);
         }
 
+        const cleanStage = CC.LeaderboardClient.sanitizeStage ? CC.LeaderboardClient.sanitizeStage(entry.stage || '') : '';
+        if (cleanStage) {
+          const stageEl = document.createElement('span');
+          const stCls = cleanStage === 'STOK' ? 'stage-stok'
+            : (cleanStage === 'STG 1' ? 'stage-1' : (cleanStage === 'STG 2' ? 'stage-2' : 'stage-3'));
+          stageEl.className = `lb-stage-badge ${stCls}`;
+          stageEl.textContent = cleanStage;
+          nickWrap.appendChild(stageEl);
+        }
+
         if (isSelf) {
           const selfTag = document.createElement('span');
           selfTag.className = 'lb-self-tag';
@@ -958,6 +1004,9 @@
       if (state === 'menu' && info.highScore !== undefined) {
         this.startHighScore.textContent = Math.floor(info.highScore).toLocaleString('tr-TR');
       }
+      if ((state === 'menu' || state === 'paused') && Array.isArray(info.missions)) {
+        this.renderMissionsSummary(info.missions);
+      }
 
       if (state === 'paused') {
         this.pauseScore.textContent = Math.floor(info.score || 0).toLocaleString('tr-TR');
@@ -965,7 +1014,9 @@
       }
 
       if (state === 'gameover') {
-        this.goTitle.textContent = info.isNewRecord ? 'YENİ REKOR! 🏆' : 'KAZA YAPTIN! 💥';
+        this.goTitle.textContent = info.bustedByPolice
+          ? 'POLİS YAKALADI! 🚨'
+          : (info.isNewRecord ? 'YENİ REKOR! 🏆' : 'KAZA YAPTIN! 💥');
         this.goRecordBadge.classList.toggle('hidden', !info.isNewRecord);
         if (this.goPlayerNick && info.nickname) this.goPlayerNick.textContent = info.nickname;
         this.goScore.textContent = Math.floor(info.score || 0).toLocaleString('tr-TR');
@@ -986,21 +1037,83 @@
       if (this.garageBadgesCount) this.garageBadgesCount.textContent = `${unlocked}/${total}`;
     }
 
-    syncLeaderboardScope(target, scope) {
+    syncLeaderboardScope(target, scope, mode = 'all') {
       const safeScope = scope === 'daily' ? 'daily' : 'all';
+      const safeMode = mode === 'stock' ? 'stock' : 'all';
       document.querySelectorAll(`[data-lb-target="${target}"]`).forEach(btn => {
         btn.classList.toggle('active', btn.dataset.lbScope === safeScope);
       });
+      document.querySelectorAll(`[data-lb-mode-target="${target}"]`).forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.lbMode === safeMode);
+      });
       const titleEl = target === 'gameover' ? this.goLbTitle : this.startLbTitle;
       if (titleEl) {
-        titleEl.textContent = safeScope === 'daily' ? '📅 GÜNLÜK TOP 10' : '🏆 GLOBAL TOP 10';
+        if (safeMode === 'stock') {
+          titleEl.textContent = safeScope === 'daily' ? '🏁 GÜNLÜK STOK TOP 10' : '🏁 SADECE STOK TOP 10';
+        } else {
+          titleEl.textContent = safeScope === 'daily' ? '📅 GÜNLÜK TOP 10' : '🏆 GLOBAL TOP 10';
+        }
       }
     }
 
-    openGarage(store, tab = 'mods') {
+    renderMissionsSummary(missions) {
+      const list = Array.isArray(missions) ? missions.slice(0, 3) : [];
+      const renderInto = (container) => {
+        if (!container) return;
+        container.textContent = '';
+        if (!list.length) return;
+        list.forEach(m => {
+          const isDone = !!m.done;
+          const prog = isDone ? m.target : Math.min(m.target, Math.floor(m.progress || 0));
+          const pct = Math.max(0, Math.min(100, Math.round((prog / Math.max(1, m.target)) * 100)));
+          const unit = m.unit || '';
+
+          const row = document.createElement('div');
+          row.className = 'mission-mini-row' + (isDone ? ' done' : '');
+
+          const top = document.createElement('div');
+          top.className = 'mission-mini-top';
+
+          const titleEl = document.createElement('span');
+          titleEl.className = 'mission-mini-title';
+          titleEl.textContent = `${m.icon || '🎯'} ${m.title}`;
+
+          const rightWrap = document.createElement('span');
+          rightWrap.className = 'mission-mini-meta';
+
+          const progEl = document.createElement('span');
+          progEl.className = 'mission-mini-prog';
+          progEl.textContent = isDone ? '✓ TAMAM' : `${prog}/${m.target}${unit}`;
+
+          const cashEl = document.createElement('span');
+          cashEl.className = 'mission-mini-reward';
+          cashEl.textContent = `+${m.rewardCash || 250} ₺`;
+
+          rightWrap.appendChild(progEl);
+          rightWrap.appendChild(cashEl);
+          top.appendChild(titleEl);
+          top.appendChild(rightWrap);
+
+          const track = document.createElement('div');
+          track.className = 'mission-mini-track';
+          const fill = document.createElement('div');
+          fill.className = 'mission-mini-fill';
+          fill.style.width = pct + '%';
+          track.appendChild(fill);
+
+          row.appendChild(top);
+          row.appendChild(track);
+          container.appendChild(row);
+        });
+      };
+      renderInto(this.startMissionsList);
+      renderInto(this.pauseMissionsList);
+    }
+
+    openGarage(store, tab = 'perf') {
       if (!this.garageModal) return;
       this.renderGarage(store);
-      this.switchGarageTab(tab || 'mods');
+      this.switchGarageTab(tab || 'perf');
       this.garageModal.classList.remove('hidden');
     }
 
@@ -1009,13 +1122,17 @@
     }
 
     switchGarageTab(tab) {
-      const safeTab = tab === 'badges' ? 'badges' : 'mods';
+      const normalized = tab === 'mods' ? 'perf' : tab;
+      const validTabs = ['perf', 'cosmetic', 'plate', 'badges'];
+      const safeTab = validTabs.includes(normalized) ? normalized : 'perf';
       this._garageActiveTab = safeTab;
       document.querySelectorAll('[data-garage-tab]').forEach(b => b.classList.toggle('active', b.dataset.garageTab === safeTab));
-      ['mods', 'badges'].forEach(id => {
+      validTabs.forEach(id => {
         const pane = document.getElementById(`garage-pane-${id}`);
         if (pane) pane.classList.toggle('hidden', id !== safeTab);
       });
+      const body = this.garageModal ? this.garageModal.querySelector('.garage-scroll-body') : null;
+      if (body) body.scrollTop = 0;
     }
 
     renderGarage(store) {
@@ -1024,17 +1141,39 @@
       const cb = this.cb;
       const cash = Math.floor(store.get('cash') || 0);
       const activeCar = (CFG.PLAYER_CARS && CFG.PLAYER_CARS[0]) || { id: 'egea', name: 'Fiat Egea 1.6', speedMult: 1, accelMult: 1 };
+      const gCfg = store.getGarageConfig();
+      const stInfo = CC.computeStageInfo(gCfg);
 
-      // 0. 3-Tier Performance Upgrades (Hızlanma & Son Hız)
-      if (this.perfCarSummary && activeCar) {
-        this.perfCarSummary.textContent = activeCar.name;
+      // Sticky Garage Header: Live Stage Badge + Temporary "Stok Modda Sür" Toggle
+      if (this.garageStageBadge) {
+        this.garageStageBadge.className = `stage-badge ${stInfo.stageClass}`;
+        this.garageStageBadge.textContent = stInfo.stockTestMode
+          ? `STOK (Test • Sahip: ${stInfo.ownedStage})`
+          : `${stInfo.stage} • ${stInfo.ownedTotal}/15`;
+      }
+      if (this.garageStockToggle) {
+        this.garageStockToggle.classList.toggle('active', stInfo.stockTestMode);
+        this.garageStockToggle.setAttribute('aria-pressed', stInfo.stockTestMode ? 'true' : 'false');
+        const lbl = this.garageStockToggle.querySelector('.stock-lbl');
+        if (lbl) lbl.textContent = stInfo.stockTestMode ? 'Stok Mod: AÇIK' : 'Stok Modda Sür';
+      }
+      if (this.perfStockBanner) {
+        this.perfStockBanner.classList.toggle('hidden', !stInfo.stockTestMode);
+      }
+
+      // 1. 5 Performance Categories × 3 Tiers
+      if (this.perfCarSummary) {
+        this.perfCarSummary.textContent = stInfo.stockTestMode
+          ? `${activeCar.name} • STOK Test Modu (${stInfo.ownedTotal}/15 kayıtlı)`
+          : `${activeCar.name} • ${stInfo.stage} (${stInfo.ownedTotal}/15)`;
       }
       if (this.perfUpgradesGrid && CFG.PERF_UPGRADES) {
         this.perfUpgradesGrid.textContent = '';
         const baseTop = Math.round((CFG.GEARS[6] ? CFG.GEARS[6].max : 235) * (activeCar ? activeCar.speedMult : 1));
         const baseAcc = activeCar ? activeCar.accelMult : 1;
+        const order = CFG.PERF_UPGRADE_ORDER || ['accel', 'topSpeed', 'led', 'handling', 'nitro'];
 
-        ['accel', 'topSpeed'].forEach(catKey => {
+        order.forEach(catKey => {
           const cat = CFG.PERF_UPGRADES[catKey];
           if (!cat || !Array.isArray(cat.tiers)) return;
           const lvl = Math.max(0, Math.min(3, Math.floor(Number(store.get(cat.storageKey)) || 0)));
@@ -1043,14 +1182,13 @@
           const isMax = !nextTier;
 
           const fmtVal = (tier) => {
-            if (catKey === 'topSpeed') {
-              return `${Math.round(baseTop * tier.mult)} km/h`;
-            }
-            return `%${Math.round(baseAcc * tier.mult * 100)} İvme`;
+            if (catKey === 'topSpeed') return `${Math.round(baseTop * tier.mult)} km/h`;
+            if (catKey === 'accel') return `%${Math.round(baseAcc * tier.mult * 100)} İvme`;
+            return tier.preview || '';
           };
 
           const card = document.createElement('div');
-          card.className = 'perf-card' + (isMax ? ' maxed' : '');
+          card.className = 'perf-card' + (isMax ? ' maxed' : '') + (stInfo.stockTestMode && lvl > 0 ? ' stock-paused' : '');
 
           const top = document.createElement('div');
           top.className = 'perf-card-top';
@@ -1059,7 +1197,7 @@
           title.textContent = `${cat.icon} ${cat.title}`;
           const tag = document.createElement('span');
           tag.className = 'perf-level-tag';
-          tag.textContent = isMax ? 'KADEME 3/3 • MAKS' : (lvl === 0 ? 'STOK 0/3' : `KADEME ${lvl}/3`);
+          tag.textContent = isMax ? '3/3 • MAKS' : (lvl === 0 ? 'STOK 0/3' : `KADEME ${lvl}/3`);
           top.appendChild(title);
           top.appendChild(tag);
 
@@ -1110,7 +1248,7 @@
         });
       }
 
-      // Helper for swatch lists (Underglow, Paint, LED, Tesbih)
+      // 2. Cosmetics Tab Swatches (Rearview Ornament, Dash Ambient LED, Paint, Cluster Needles, Underglow, Shifter Tesbih)
       const renderSwatches = (container, items, ownedKey, activeKey, itemType) => {
         if (!container) return;
         container.textContent = '';
@@ -1140,9 +1278,11 @@
         });
       };
 
-      renderSwatches(this.modUnderglowList, CFG.UNDERGLOW_COLORS || [], 'ownedUnderglows', 'underglowColor', 'underglow');
-      renderSwatches(this.modPaintList, CFG.PAINT_COLORS || [], 'ownedPaints', 'paintColor', 'paint');
+      renderSwatches(this.modOrnamentList, CFG.MIRROR_ORNAMENTS || [], 'ownedMirrorOrnaments', 'mirrorOrnament', 'mirrorOrnament');
       renderSwatches(this.modLedList, CFG.LED_COLORS || [], 'ownedLeds', 'ledColor', 'led');
+      renderSwatches(this.modPaintList, CFG.PAINT_COLORS || [], 'ownedPaints', 'paintColor', 'paint');
+      renderSwatches(this.modNeedleList, CFG.NEEDLE_STYLES || [], 'ownedNeedles', 'needleStyle', 'needle');
+      renderSwatches(this.modUnderglowList, CFG.UNDERGLOW_COLORS || [], 'ownedUnderglows', 'underglowColor', 'underglow');
       renderSwatches(this.modTesbihList, CFG.TESBIH_COLORS || [], 'ownedTesbihs', 'tesbihColor', 'tesbih');
 
       // Xenon Headlight Upgrade button (Default: Halojen Sarı -> Upgradeable: Xenon Far)
@@ -1254,9 +1394,43 @@
         this._last.dist = distStr;
         this.hudDist.textContent = distStr;
       }
+      // 5-Second Independent +0.5x Action Buff Indicators (buttons + upper HUD pill, dirty-checked for 60 FPS)
+      const buffs = extra.actionBuffs;
+      if (buffs) {
+        const updateBuffBtnGroup = (key, lastField, b) => {
+          const t = b && b.timer > 0 ? b.timer : 0;
+          const dur = (b && b.duration) || 5.0;
+          const q = t > 0 ? Math.max(1, Math.round(t * 10)) : 0; // 0.1s resolution
+          const stateKey = q > 0 ? String(q) : '';
+          if (this._last[lastField] === stateKey) return;
+          this._last[lastField] = stateKey;
+          const pct = q > 0 ? (t / dur).toFixed(2) : '0';
+          const lbl = q > 0 ? `${(q / 10).toFixed(1)}s` : '';
+          const group = this._buffGroups[key];
+          if (!group) return;
+          for (let i = 0; i < group.length; i++) {
+            const item = group[i];
+            item.el.classList.toggle('buff-active', q > 0);
+            item.el.style.setProperty('--buff-p', pct);
+            if (item.cd) item.cd.textContent = lbl;
+          }
+        };
+        updateBuffBtnGroup('smoke', 'buffSmoke', buffs.smoke);
+        updateBuffBtnGroup('monster', 'buffMonster', buffs.monster);
+        updateBuffBtnGroup('compliment', 'buffCompliment', buffs.compliment);
+      }
+
       if (this.hudVibeMult) {
         const vb = Number(run.vibeMultBonus || 0);
-        const vbKey = vb > 0.005 ? `+${vb.toFixed(1)}x` : '';
+        let detail = '';
+        if (buffs && vb > 0.005) {
+          const parts = [];
+          if (buffs.compliment && buffs.compliment.timer > 0) parts.push(`💖${Math.ceil(buffs.compliment.timer)}s`);
+          if (buffs.monster && buffs.monster.timer > 0) parts.push(`🥤${Math.ceil(buffs.monster.timer)}s`);
+          if (buffs.smoke && buffs.smoke.timer > 0) parts.push(`🚬${Math.ceil(buffs.smoke.timer)}s`);
+          detail = parts.length ? ` • ${parts.join(' ')}` : '';
+        }
+        const vbKey = vb > 0.005 ? `+${vb.toFixed(1)}x${detail}` : '';
         if (this._last.vibeMult !== vbKey) {
           this._last.vibeMult = vbKey;
           if (vbKey) {
@@ -1405,14 +1579,12 @@
       this._toastTid = setTimeout(() => this.toastEl.classList.remove('show'), ms);
     }
 
-    showGfBubble(msg, ms = 2200, isAngry = false) {
+    showGfBubble(msg, ms = 2200) {
       this.gfBubbleEl.textContent = msg;
-      this.gfBubbleEl.classList.toggle('angry', isAngry);
       this.gfBubbleEl.classList.add('show');
       clearTimeout(this._gfTid);
       this._gfTid = setTimeout(() => {
         this.gfBubbleEl.classList.remove('show');
-        this.gfBubbleEl.classList.remove('angry');
       }, ms);
     }
 
@@ -1424,7 +1596,7 @@
     }
 
     clearBubbles() {
-      this.gfBubbleEl.classList.remove('show', 'angry');
+      this.gfBubbleEl.classList.remove('show');
       this.rageBubbleEl.classList.remove('show');
       clearTimeout(this._gfTid);
       clearTimeout(this._rageTid);

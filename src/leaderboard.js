@@ -107,12 +107,21 @@
     }
   }
 
-  function mapEntries(arr, limit) {
+  const VALID_STAGES = ['STOK', 'STG 1', 'STG 2', 'STG 3'];
+
+  function sanitizeStage(raw) {
+    if (typeof raw !== 'string') return '';
+    const s = raw.trim().toUpperCase();
+    return VALID_STAGES.includes(s) ? s : '';
+  }
+
+  function mapEntries(arr, limit, forcedStage = '') {
     return (arr || []).slice(0, limit).map((e, i) => ({
       rank: i + 1,
       nickname: sanitizeNickname(String(e.nickname || '')) || 'Oyuncu',
       score: Math.max(0, Math.floor(Number(e.score) || 0)),
-      plate: sanitizePlate(String(e.plate || ''))
+      plate: sanitizePlate(String(e.plate || '')),
+      stage: forcedStage || sanitizeStage(String(e.stage || ''))
     }));
   }
 
@@ -122,10 +131,14 @@
       this.canCallApi = (window.location.protocol === 'http:' || window.location.protocol === 'https:');
     }
 
-    async fetchTop(limit = 10, scope = 'all') {
+    async fetchTop(limit = 10, scope = 'all', mode = 'all') {
       const safeScope = scope === 'daily' ? 'daily' : 'all';
+      const safeMode = mode === 'stock' ? 'stock' : 'all';
       if (this.canCallApi) {
-        const url = safeScope === 'daily' ? `${API_ENDPOINT}?scope=daily` : API_ENDPOINT;
+        const params = [];
+        if (safeScope === 'daily') params.push('scope=daily');
+        if (safeMode === 'stock') params.push('mode=stock');
+        const url = params.length ? `${API_ENDPOINT}?${params.join('&')}` : API_ENDPOINT;
         const data = await fetchJsonWithTimeout(url, {
           method: 'GET',
           cache: 'no-store'
@@ -134,8 +147,9 @@
           return {
             source: 'online',
             scope: safeScope,
+            mode: safeMode,
             date: data.date || '',
-            entries: mapEntries(data.entries, limit)
+            entries: mapEntries(data.entries, limit, safeMode === 'stock' ? 'STOK' : '')
           };
         }
       }
@@ -143,28 +157,32 @@
       return {
         source: 'local',
         scope: safeScope,
-        entries: this.store.getLocalLeaderboard(limit, safeScope)
+        mode: safeMode,
+        entries: this.store.getLocalLeaderboard(limit, safeScope, safeMode)
       };
     }
 
-    async submitScore(nickname, rawScore, limit = 10, scope = 'all', rawPlate = '') {
+    async submitScore(nickname, rawScore, limit = 10, scope = 'all', rawPlate = '', rawStage = '', mode = 'all') {
       const safeScope = scope === 'daily' ? 'daily' : 'all';
+      const safeMode = mode === 'stock' ? 'stock' : 'all';
       const check = validateNickname(nickname);
       const score = Math.floor(Number(rawScore) || 0);
       const plate = sanitizePlate(rawPlate || (this.store ? this.store.get('plateText') : '') || '');
+      const stage = sanitizeStage(rawStage || '');
 
       if (check.valid && score > 0) {
-        this.store.saveLocalScore(check.value, score, plate);
+        this.store.saveLocalScore(check.value, score, plate, stage);
       }
 
       if (!check.valid || score <= 0) {
-        const top = await this.fetchTop(limit, safeScope);
+        const top = await this.fetchTop(limit, safeScope, safeMode);
         return Object.assign({ submitted: false }, top);
       }
 
       if (this.canCallApi) {
-        const payload = { nickname: check.value, score, scope: safeScope };
+        const payload = { nickname: check.value, score, scope: safeScope, mode: safeMode };
         if (plate) payload.plate = plate;
+        if (stage) payload.stage = stage;
         const data = await fetchJsonWithTimeout(API_ENDPOINT, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -172,20 +190,30 @@
         }, 5000);
 
         if (data && data.ok) {
-          const picked = safeScope === 'daily'
-            ? (Array.isArray(data.dailyEntries) ? data.dailyEntries : data.entries)
-            : (Array.isArray(data.allEntries) ? data.allEntries : data.entries);
+          let picked = data.entries;
+          if (safeMode === 'stock') {
+            picked = safeScope === 'daily'
+              ? (Array.isArray(data.dailyStockEntries) ? data.dailyStockEntries : data.entries)
+              : (Array.isArray(data.stockEntries) ? data.stockEntries : data.entries);
+          } else {
+            picked = safeScope === 'daily'
+              ? (Array.isArray(data.dailyEntries) ? data.dailyEntries : data.entries)
+              : (Array.isArray(data.allEntries) ? data.allEntries : data.entries);
+          }
           if (Array.isArray(picked)) {
             return {
               source: 'online',
               scope: safeScope,
+              mode: safeMode,
               submitted: true,
-              entries: mapEntries(picked, limit),
+              entries: mapEntries(picked, limit, safeMode === 'stock' ? 'STOK' : ''),
               allEntries: Array.isArray(data.allEntries) ? mapEntries(data.allEntries, limit) : null,
-              dailyEntries: Array.isArray(data.dailyEntries) ? mapEntries(data.dailyEntries, limit) : null
+              dailyEntries: Array.isArray(data.dailyEntries) ? mapEntries(data.dailyEntries, limit) : null,
+              stockEntries: Array.isArray(data.stockEntries) ? mapEntries(data.stockEntries, limit, 'STOK') : null,
+              dailyStockEntries: Array.isArray(data.dailyStockEntries) ? mapEntries(data.dailyStockEntries, limit, 'STOK') : null
             };
           }
-          const fresh = await this.fetchTop(limit, safeScope);
+          const fresh = await this.fetchTop(limit, safeScope, safeMode);
           return Object.assign({ submitted: fresh.source === 'online' }, fresh);
         }
       }
@@ -193,13 +221,15 @@
       return {
         source: 'local',
         scope: safeScope,
+        mode: safeMode,
         submitted: false,
-        entries: this.store.getLocalLeaderboard(limit, safeScope)
+        entries: this.store.getLocalLeaderboard(limit, safeScope, safeMode)
       };
     }
 
-    async updatePlate(nickname, rawPlate, limit = 10, scope = 'all') {
+    async updatePlate(nickname, rawPlate, limit = 10, scope = 'all', mode = 'all') {
       const safeScope = scope === 'daily' ? 'daily' : 'all';
+      const safeMode = mode === 'stock' ? 'stock' : 'all';
       const check = validateNickname(nickname);
       const plate = sanitizePlate(rawPlate || '');
 
@@ -211,31 +241,42 @@
         return {
           source: 'local',
           scope: safeScope,
-          entries: this.store.getLocalLeaderboard(limit, safeScope)
+          mode: safeMode,
+          entries: this.store.getLocalLeaderboard(limit, safeScope, safeMode)
         };
       }
 
       const data = await fetchJsonWithTimeout(API_ENDPOINT, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nickname: check.value, plate, plateOnly: true, scope: safeScope })
+        body: JSON.stringify({ nickname: check.value, plate, plateOnly: true, scope: safeScope, mode: safeMode })
       }, 4500);
 
       if (data && data.ok) {
-        const picked = safeScope === 'daily'
-          ? (Array.isArray(data.dailyEntries) ? data.dailyEntries : data.entries)
-          : (Array.isArray(data.allEntries) ? data.allEntries : data.entries);
+        let picked = data.entries;
+        if (safeMode === 'stock') {
+          picked = safeScope === 'daily'
+            ? (Array.isArray(data.dailyStockEntries) ? data.dailyStockEntries : data.entries)
+            : (Array.isArray(data.stockEntries) ? data.stockEntries : data.entries);
+        } else {
+          picked = safeScope === 'daily'
+            ? (Array.isArray(data.dailyEntries) ? data.dailyEntries : data.entries)
+            : (Array.isArray(data.allEntries) ? data.allEntries : data.entries);
+        }
         if (Array.isArray(picked)) {
           return {
             source: 'online',
             scope: safeScope,
-            entries: mapEntries(picked, limit)
+            mode: safeMode,
+            entries: mapEntries(picked, limit, safeMode === 'stock' ? 'STOK' : '')
           };
         }
       }
-      return this.fetchTop(limit, safeScope);
+      return this.fetchTop(limit, safeScope, safeMode);
     }
   }
+
+  LeaderboardClient.sanitizeStage = sanitizeStage;
 
   LeaderboardClient.sanitizeNickname = sanitizeNickname;
   LeaderboardClient.validateNickname = validateNickname;

@@ -20,6 +20,7 @@
       this._lastCurbSound = 0;
       this._shiftDipUntil = 0;
       this._engineProfile = { pitch: 1.0, grit: 0.16, cutoff: 1.0 };
+      this._stageLevel = 0; // 0=STOK, 1=STG 1, 2=STG 2, 3=STG 3
       this._sirenNodes = null;
     }
 
@@ -199,10 +200,8 @@
       this.sirenGain.connect(this.master);
       this.sirenOsc.start();
 
-      // Apply any car profile selected before audio.init()
-      if (this.gHarmonic && this._engineProfile) {
-        this.gHarmonic.gain.value = this._engineProfile.grit;
-      }
+      // Apply any car profile & Stage level selected before audio.init()
+      this._applyStageTone();
 
       this.ready = true;
     }
@@ -286,8 +285,8 @@
       o.start(now); o.stop(now + 0.72);
     }
 
-    // Smooth mechanical clutch/shift breath & soft volume dip when changing gears
-    onGearShift(newGear, isUpshift) {
+    // Smooth mechanical clutch/shift breath + Stage 3 high-RPM turbo blow-off whistle
+    onGearShift(newGear, isUpshift, rpm = 0) {
       if (!this.ready || !this.ctx || this.muted || this.paused) return;
       const now = this.ctx.currentTime;
       this._shiftDipUntil = now + 0.17;
@@ -306,6 +305,55 @@
       src.connect(flt); flt.connect(g); g.connect(this.master);
       this._autoClean(src, [src, flt, g]);
       src.start(now); src.stop(now + 0.17);
+
+      // Stage 3 signature: brief, crisp turbo blow-off / flutter whistle on high-RPM upshift!
+      if (this._stageLevel >= 3 && isUpshift && rpm >= 4000) {
+        const bSrc = this.ctx.createBufferSource();
+        bSrc.buffer = this.noiseBuf;
+        const bFlt = this.ctx.createBiquadFilter();
+        bFlt.type = 'bandpass';
+        bFlt.Q.value = 5.2;
+        bFlt.frequency.setValueAtTime(2650, now);
+        bFlt.frequency.exponentialRampToValueAtTime(1250, now + 0.18);
+        const bGain = this.ctx.createGain();
+        bGain.gain.setValueAtTime(0.0001, now);
+        bGain.gain.linearRampToValueAtTime(0.068, now + 0.022);
+        bGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.19);
+        bSrc.connect(bFlt); bFlt.connect(bGain); bGain.connect(this.master);
+        this._autoClean(bSrc, [bSrc, bFlt, bGain]);
+        bSrc.start(now); bSrc.stop(now + 0.21);
+
+        // Soft tonal turbo spool-down chirp
+        const wOsc = this.ctx.createOscillator();
+        wOsc.type = 'sine';
+        wOsc.frequency.setValueAtTime(2150, now);
+        wOsc.frequency.exponentialRampToValueAtTime(1180, now + 0.16);
+        const wGain = this.ctx.createGain();
+        wGain.gain.setValueAtTime(0.0001, now);
+        wGain.gain.linearRampToValueAtTime(0.026, now + 0.018);
+        wGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.165);
+        wOsc.connect(wGain); wGain.connect(this.master);
+        this._autoClean(wOsc, [wOsc, wGain]);
+        wOsc.start(now); wOsc.stop(now + 0.18);
+      }
+    }
+
+    _applyStageTone() {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const st = this._stageLevel || 0;
+      const baseGrit = this._engineProfile ? this._engineProfile.grit : 0.16;
+      const gritAdd = st === 0 ? 0 : (st === 1 ? 0.04 : (st === 2 ? 0.10 : 0.15));
+      const bodyDb  = st === 0 ? 6.5 : (st === 1 ? 7.6 : (st === 2 ? 9.8 : 11.4));
+      const subGain = st === 0 ? 0.72 : (st === 1 ? 0.76 : (st === 2 ? 0.82 : 0.86));
+      if (this.gHarmonic) this.gHarmonic.gain.setTargetAtTime(baseGrit + gritAdd, now, 0.06);
+      if (this.engBody) this.engBody.gain.setTargetAtTime(bodyDb, now, 0.06);
+      if (this.gSub) this.gSub.gain.setTargetAtTime(subGain, now, 0.06);
+    }
+
+    setStageLevel(stageNum) {
+      this._stageLevel = Math.max(0, Math.min(3, Math.floor(Number(stageNum) || 0)));
+      if (this.ready && this.ctx) this._applyStageTone();
     }
 
     setEngineProfile(carDef) {
@@ -315,9 +363,7 @@
         grit: carDef.engineGrit !== undefined ? carDef.engineGrit : 0.16,
         cutoff: carDef.engineCutoff || 1.0
       };
-      if (this.ready && this.ctx && this.gHarmonic) {
-        this.gHarmonic.gain.setTargetAtTime(this._engineProfile.grit, this.ctx.currentTime, 0.06);
-      }
+      if (this.ready && this.ctx) this._applyStageTone();
     }
 
     // Gear- & RPM-Proportional Warm Lowpass Synthetic Engine
@@ -339,8 +385,11 @@
       this.oscSub.frequency.setTargetAtTime(primaryHz * 0.5, now, 0.04);
       this.oscHarmonic.frequency.setTargetAtTime(primaryHz * 1.5 + 0.7, now, 0.04);
 
-      // Warm 24dB/oct cascaded lowpass filter opens smoothly on throttle & high RPM, closes softly off-throttle
-      const targetCutoff = (175 + rpmNorm * 380 + throttle * 210 + (gIdx - 1) * 24 + (nitroActive ? 220 : 0)) * prof.cutoff;
+      // Warm 24dB/oct cascaded lowpass filter opens smoothly on throttle & high RPM (deeper/richer on STG 2 & STG 3)
+      const st = this._stageLevel || 0;
+      const stageCutoffMult = st === 0 ? 1.0 : (st === 1 ? 1.06 : (st === 2 ? 1.15 : 1.24));
+      const stageIntakeMult = st === 0 ? 1.0 : (st === 1 ? 1.16 : (st === 2 ? 1.42 : 1.65));
+      const targetCutoff = (175 + rpmNorm * 380 + throttle * 210 + (gIdx - 1) * 24 + (nitroActive ? 220 : 0)) * prof.cutoff * stageCutoffMult;
       this.engLp1.frequency.setTargetAtTime(targetCutoff, now, 0.055);
       this.engLp2.frequency.setTargetAtTime(targetCutoff * 1.32, now, 0.055);
 
@@ -348,14 +397,14 @@
       const shiftDip = now < this._shiftDipUntil ? 0.72 : 1.0;
 
       // Calm quiet idle -> smooth progressive swell with RPM, throttle load & speed
-      const idleVol = 0.13;
-      const loadVol = (Math.pow(Math.min(1.05, rpmNorm), 1.15) * 0.28 + throttle * 0.12 + spdNorm * 0.08 + (nitroActive ? 0.08 : 0));
-      this.engOut.gain.setTargetAtTime(Math.min(0.62, (idleVol + loadVol) * shiftDip), now, 0.055);
+      const idleVol = 0.13 + st * 0.008;
+      const loadVol = (Math.pow(Math.min(1.05, rpmNorm), 1.15) * (0.28 + st * 0.015) + throttle * 0.12 + spdNorm * 0.08 + (nitroActive ? 0.08 : 0));
+      this.engOut.gain.setTargetAtTime(Math.min(0.66, (idleVol + loadVol) * shiftDip), now, 0.055);
 
-      // Soft air-intake texture under throttle
-      const intakeVol = (throttle * 0.045 + rpmNorm * 0.032 + (nitroActive ? 0.04 : 0)) * shiftDip;
-      this.intakeGain.gain.setTargetAtTime(Math.max(0.0001, intakeVol), now, 0.06);
-      this.intakeFilter.frequency.setTargetAtTime(190 + rpmNorm * 420 + throttle * 160, now, 0.06);
+      // Air-intake / turbo induction breath under throttle (noticeably deeper & fuller on STG 2 & STG 3)
+      const intakeVol = (throttle * 0.045 + rpmNorm * 0.032 + (nitroActive ? 0.04 : 0)) * stageIntakeMult * shiftDip;
+      this.intakeGain.gain.setTargetAtTime(Math.max(0.0001, Math.min(0.18, intakeVol)), now, 0.06);
+      this.intakeFilter.frequency.setTargetAtTime(190 + rpmNorm * 420 + throttle * 160 + st * 45, now, 0.06);
 
       // Nitro continuous thrust roar
       this.nitroGain.gain.setTargetAtTime(nitroActive ? 0.20 : 0.0001, now, 0.08);
@@ -650,54 +699,23 @@
       });
     }
 
-    playWhistle() {
+    // Soft warm romantic chime for combined Compliment + Leg Caress action
+    playComplimentChime() {
       if (!this.ready || !this.ctx || this.muted || this.paused) return;
       const now = this.ctx.currentTime;
-      const o1 = this.ctx.createOscillator();
-      const g1 = this.ctx.createGain();
-      o1.type = 'sine';
-      o1.frequency.setValueAtTime(980, now);
-      o1.frequency.exponentialRampToValueAtTime(1780, now + 0.17);
-      g1.gain.setValueAtTime(0.001, now);
-      g1.gain.linearRampToValueAtTime(0.20, now + 0.03);
-      g1.gain.exponentialRampToValueAtTime(0.0001, now + 0.19);
-      o1.connect(g1); g1.connect(this.master);
-      this._autoClean(o1, [o1, g1]);
-      o1.start(now); o1.stop(now + 0.20);
-
-      const t2 = now + 0.22;
-      const o2 = this.ctx.createOscillator();
-      const g2 = this.ctx.createGain();
-      o2.type = 'sine';
-      o2.frequency.setValueAtTime(1250, t2);
-      o2.frequency.exponentialRampToValueAtTime(2050, t2 + 0.11);
-      o2.frequency.exponentialRampToValueAtTime(860, t2 + 0.42);
-      g2.gain.setValueAtTime(0.001, t2);
-      g2.gain.linearRampToValueAtTime(0.22, t2 + 0.04);
-      g2.gain.setValueAtTime(0.19, t2 + 0.26);
-      g2.gain.exponentialRampToValueAtTime(0.0001, t2 + 0.45);
-      o2.connect(g2); g2.connect(this.master);
-      this._autoClean(o2, [o2, g2]);
-      o2.start(t2); o2.stop(t2 + 0.47);
-    }
-
-    playAngryScold() {
-      if (!this.ready || !this.ctx || this.muted || this.paused) return;
-      const now = this.ctx.currentTime;
-      [660, 587, 440].forEach((f, idx) => {
+      [587.33, 880.0].forEach((freq, idx) => {
         const t = now + idx * 0.085;
         const o = this.ctx.createOscillator();
         const g = this.ctx.createGain();
-        o.type = 'sawtooth';
-        const flt = this.ctx.createBiquadFilter();
-        flt.type = 'bandpass'; flt.frequency.value = 1100; flt.Q.value = 2.0;
-        o.frequency.setValueAtTime(f, t);
-        o.frequency.linearRampToValueAtTime(f * 0.92, t + 0.075);
-        g.gain.setValueAtTime(0.14, t);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
-        o.connect(flt); flt.connect(g); g.connect(this.master);
-        this._autoClean(o, [o, flt, g]);
-        o.start(t); o.stop(t + 0.09);
+        o.type = 'sine';
+        o.frequency.setValueAtTime(freq, t);
+        o.frequency.exponentialRampToValueAtTime(freq * 1.015, t + 0.24);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.11, t + 0.025);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+        o.connect(g); g.connect(this.master);
+        this._autoClean(o, [o, g]);
+        o.start(t); o.stop(t + 0.30);
       });
     }
 

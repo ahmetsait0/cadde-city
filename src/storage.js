@@ -27,6 +27,8 @@
     spotifyUri: '',
     localLeaderboard: [],
     localDailyLeaderboard: { date: '', entries: [] },
+    localStockLeaderboard: [],
+    localDailyStockLeaderboard: { date: '', entries: [] },
     // Garage, Economy & Customization
     cash: 500,
     carModel: 'egea',
@@ -34,11 +36,15 @@
     paintColor: 'red',
     ownedPaints: ['red'],
     ledColor: 'red',
-    ownedLeds: ['red'],
+    ownedLeds: ['none', 'red'],
     underglowColor: 'none',
     ownedUnderglows: ['none'],
     tesbihColor: 'amber',
     ownedTesbihs: ['amber'],
+    mirrorOrnament: 'none',
+    ownedMirrorOrnaments: ['none'],
+    needleStyle: 'standard',
+    ownedNeedles: ['standard'],
     rimStyle: 'sport',
     ownedRims: ['sport'],
     popBangOwned: false,
@@ -46,10 +52,15 @@
     xenonOwned: false,
     xenonEnabled: false,
     plateText: '68 AKS 068',
-    // 3-Tier Performance Upgrades (0 = Stock, 1..3 = Upgraded)
+    // 5 Performance Categories × 3 Tiers (0 = Stock, 1..3 = Upgraded) + Temporary Stock Mode Toggle
     upgradeAccel: 0,
     upgradeTopSpeed: 0,
-    // Progression & Badges
+    upgradeLed: 0,
+    upgradeHandling: 0,
+    upgradeNitro: 0,
+    stockTestMode: false,
+    // 3-Slot Street Missions & Progression
+    activeMissions: [],
     achievements: [],
     totalMissionsDone: 0,
     totalPoliceEscapes: 0,
@@ -60,14 +71,26 @@
     return Object.assign({}, DEFAULTS, {
       localLeaderboard: [],
       localDailyLeaderboard: { date: getTodayKey(), entries: [] },
+      localStockLeaderboard: [],
+      localDailyStockLeaderboard: { date: getTodayKey(), entries: [] },
       ownedCars: ['egea'],
       ownedPaints: ['red'],
-      ownedLeds: ['red'],
+      ownedLeds: ['none', 'red'],
       ownedUnderglows: ['none'],
       ownedTesbihs: ['amber'],
+      ownedMirrorOrnaments: ['none'],
+      ownedNeedles: ['standard'],
       ownedRims: ['sport'],
+      activeMissions: [],
       achievements: []
     });
+  }
+
+  const VALID_STAGES = ['STOK', 'STG 1', 'STG 2', 'STG 3'];
+  function sanitizeStage(raw) {
+    if (typeof raw !== 'string') return '';
+    const s = raw.trim().toUpperCase();
+    return VALID_STAGES.includes(s) ? s : '';
   }
 
   const PLATE_REGEX = /^68 [A-Z0-9]{1,3} [A-Z0-9]{1,3}$/;
@@ -95,7 +118,8 @@
       .map(item => ({
         nickname: item.nickname.slice(0, 15),
         score: Math.floor(Number(item.score)),
-        plate: sanitizePlate(typeof item.plate === 'string' ? item.plate : '')
+        plate: sanitizePlate(typeof item.plate === 'string' ? item.plate : ''),
+        stage: sanitizeStage(typeof item.stage === 'string' ? item.stage : '')
       }))
       .sort((a, b) => b.score - a.score)
       .slice(0, 15);
@@ -113,19 +137,29 @@
         if (!raw) return;
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
-          const stringArrays = ['ownedCars', 'ownedPaints', 'ownedLeds', 'ownedUnderglows', 'ownedTesbihs', 'ownedRims', 'achievements'];
+          const stringArrays = [
+            'ownedCars', 'ownedPaints', 'ownedLeds', 'ownedUnderglows',
+            'ownedTesbihs', 'ownedMirrorOrnaments', 'ownedNeedles', 'ownedRims', 'achievements'
+          ];
+          const today = getTodayKey();
           for (const k of Object.keys(DEFAULTS)) {
-            if (k === 'localLeaderboard') {
-              this.data.localLeaderboard = sanitizeLbArray(parsed.localLeaderboard);
-            } else if (k === 'localDailyLeaderboard') {
-              const today = getTodayKey();
-              if (parsed.localDailyLeaderboard && parsed.localDailyLeaderboard.date === today) {
-                this.data.localDailyLeaderboard = {
+            if (k === 'localLeaderboard' || k === 'localStockLeaderboard') {
+              this.data[k] = sanitizeLbArray(parsed[k]);
+            } else if (k === 'localDailyLeaderboard' || k === 'localDailyStockLeaderboard') {
+              if (parsed[k] && parsed[k].date === today) {
+                this.data[k] = {
                   date: today,
-                  entries: sanitizeLbArray(parsed.localDailyLeaderboard.entries)
+                  entries: sanitizeLbArray(parsed[k].entries)
                 };
               } else {
-                this.data.localDailyLeaderboard = { date: today, entries: [] };
+                this.data[k] = { date: today, entries: [] };
+              }
+            } else if (k === 'activeMissions') {
+              if (Array.isArray(parsed.activeMissions)) {
+                this.data.activeMissions = parsed.activeMissions
+                  .filter(m => m && typeof m.id === 'string')
+                  .slice(0, 3)
+                  .map(m => ({ id: m.id, progress: Math.max(0, Number(m.progress) || 0), done: !!m.done }));
               }
             } else if (stringArrays.includes(k)) {
               if (Array.isArray(parsed[k])) {
@@ -143,12 +177,25 @@
           this.data.ownedCars = ['egea'];
           if (!this.data.ownedPaints.includes('red')) this.data.ownedPaints.unshift('red');
           if (!this.data.ownedLeds.includes('red')) this.data.ownedLeds.unshift('red');
+          if (!this.data.ownedLeds.includes('none')) this.data.ownedLeds.unshift('none');
           if (!this.data.ownedUnderglows.includes('none')) this.data.ownedUnderglows.unshift('none');
           if (!this.data.ownedTesbihs.includes('amber')) this.data.ownedTesbihs.unshift('amber');
+          if (!this.data.ownedMirrorOrnaments.includes('none')) this.data.ownedMirrorOrnaments.unshift('none');
+          if (!this.data.ownedNeedles.includes('standard')) this.data.ownedNeedles.unshift('standard');
           if (!this.data.ownedRims.includes('sport')) this.data.ownedRims.unshift('sport');
           if (!Number.isFinite(this.data.cash) || this.data.cash < 0) this.data.cash = 0;
-          this.data.upgradeAccel = Math.max(0, Math.min(3, Math.floor(Number(this.data.upgradeAccel) || 0)));
-          this.data.upgradeTopSpeed = Math.max(0, Math.min(3, Math.floor(Number(this.data.upgradeTopSpeed) || 0)));
+
+          const clamp3 = v => Math.max(0, Math.min(3, Math.floor(Number(v) || 0)));
+          this.data.upgradeAccel = clamp3(this.data.upgradeAccel);
+          this.data.upgradeTopSpeed = clamp3(this.data.upgradeTopSpeed);
+          this.data.upgradeLed = clamp3(this.data.upgradeLed);
+          this.data.upgradeHandling = clamp3(this.data.upgradeHandling);
+          this.data.upgradeNitro = clamp3(this.data.upgradeNitro);
+          // Backwards-compatible migration: legacy Xenon owners start at LED/Zenon Tier 1!
+          if (this.data.xenonOwned && this.data.upgradeLed === 0) {
+            this.data.upgradeLed = 1;
+          }
+          this.data.stockTestMode = !!this.data.stockTestMode;
           if (typeof parsed.plateText === 'string') {
             this.data.plateText = parsed.plateText.trim() === '' ? '' : (sanitizePlate(parsed.plateText) || '68 AKS 068');
           }
@@ -211,54 +258,86 @@
     }
 
     getGarageConfig() {
+      const clamp3 = v => Math.max(0, Math.min(3, Math.floor(Number(v) || 0)));
+      const stockTest = !!this.data.stockTestMode;
+      const upgradeAccel = clamp3(this.data.upgradeAccel);
+      const upgradeTopSpeed = clamp3(this.data.upgradeTopSpeed);
+      const upgradeLed = clamp3(this.data.upgradeLed);
+      const upgradeHandling = clamp3(this.data.upgradeHandling);
+      const upgradeNitro = clamp3(this.data.upgradeNitro);
+      const effectiveLed = stockTest ? 0 : upgradeLed;
       return {
         carModel: 'egea',
         paintColor: this.data.paintColor || 'red',
         ledColor: this.data.ledColor || 'red',
         underglowColor: this.data.underglowColor || 'none',
         tesbihColor: this.data.tesbihColor || 'amber',
+        mirrorOrnament: this.data.mirrorOrnament || 'none',
+        needleStyle: this.data.needleStyle || 'standard',
         rimStyle: this.data.rimStyle || 'sport',
         popBangEnabled: !!(this.data.popBangOwned && this.data.popBangEnabled),
-        xenonEnabled: !!(this.data.xenonOwned && this.data.xenonEnabled),
+        xenonEnabled: effectiveLed >= 1 || (!stockTest && !!(this.data.xenonOwned && this.data.xenonEnabled)),
+        effectiveLedLevel: effectiveLed,
         plateText: this.data.plateText || '68 AKS 068',
-        upgradeAccel: Math.max(0, Math.min(3, Math.floor(Number(this.data.upgradeAccel) || 0))),
-        upgradeTopSpeed: Math.max(0, Math.min(3, Math.floor(Number(this.data.upgradeTopSpeed) || 0)))
+        upgradeAccel,
+        upgradeTopSpeed,
+        upgradeLed,
+        upgradeHandling,
+        upgradeNitro,
+        stockTestMode: stockTest
       };
     }
 
-    // Mirrors Redis `ZADD leaderboard GT score nickname` + `HSET leaderboard:plates` locally
-    saveLocalScore(nickname, rawScore, rawPlate = '') {
+    // Mirrors Redis `ZADD leaderboard GT score nickname` + `leaderboard:plates` + `leaderboard:stages` + `leaderboard:stock`
+    saveLocalScore(nickname, rawScore, rawPlate = '', rawStage = '') {
       const nick = String(nickname || '').trim().slice(0, 15);
       const score = Math.floor(Number(rawScore) || 0);
       const plate = sanitizePlate(rawPlate || this.data.plateText || '');
+      const stage = sanitizeStage(rawStage || '');
       if (nick.length < 2 || score <= 0) return false;
 
-      const upsert = (list) => {
+      const upsert = (list, forcedStage) => {
         const existing = list.find(e => e.nickname === nick);
         let changed = false;
         if (existing) {
-          if (score > existing.score) { existing.score = score; changed = true; }
+          if (score > existing.score) {
+            existing.score = score;
+            if (forcedStage || stage) existing.stage = forcedStage || stage;
+            changed = true;
+          }
           if (plate && existing.plate !== plate) { existing.plate = plate; changed = true; }
         } else {
-          list.push({ nickname: nick, score, plate });
+          list.push({ nickname: nick, score, plate, stage: forcedStage || stage });
           changed = true;
         }
         list.sort((a, b) => b.score - a.score);
         return { list: list.slice(0, 15), changed };
       };
 
-      const allRes = upsert(Array.isArray(this.data.localLeaderboard) ? this.data.localLeaderboard : []);
+      const allRes = upsert(Array.isArray(this.data.localLeaderboard) ? this.data.localLeaderboard : [], '');
       this.data.localLeaderboard = allRes.list;
 
       const today = getTodayKey();
       if (!this.data.localDailyLeaderboard || this.data.localDailyLeaderboard.date !== today) {
         this.data.localDailyLeaderboard = { date: today, entries: [] };
       }
-      const dailyRes = upsert(this.data.localDailyLeaderboard.entries);
+      const dailyRes = upsert(this.data.localDailyLeaderboard.entries, '');
       this.data.localDailyLeaderboard.entries = dailyRes.list;
 
+      let stockChanged = false;
+      if (stage === 'STOK') {
+        const sAll = upsert(Array.isArray(this.data.localStockLeaderboard) ? this.data.localStockLeaderboard : [], 'STOK');
+        this.data.localStockLeaderboard = sAll.list;
+        if (!this.data.localDailyStockLeaderboard || this.data.localDailyStockLeaderboard.date !== today) {
+          this.data.localDailyStockLeaderboard = { date: today, entries: [] };
+        }
+        const sDaily = upsert(this.data.localDailyStockLeaderboard.entries, 'STOK');
+        this.data.localDailyStockLeaderboard.entries = sDaily.list;
+        stockChanged = sAll.changed || sDaily.changed;
+      }
+
       this.save();
-      return allRes.changed || dailyRes.changed;
+      return allRes.changed || dailyRes.changed || stockChanged;
     }
 
     updateLocalPlate(nickname, rawPlate) {
@@ -276,26 +355,33 @@
         });
       };
       applyTo(this.data.localLeaderboard);
+      applyTo(this.data.localStockLeaderboard);
       if (this.data.localDailyLeaderboard) applyTo(this.data.localDailyLeaderboard.entries);
+      if (this.data.localDailyStockLeaderboard) applyTo(this.data.localDailyStockLeaderboard.entries);
       if (changed) this.save();
       return changed;
     }
 
-    getLocalLeaderboard(limit = 10, scope = 'all') {
+    getLocalLeaderboard(limit = 10, scope = 'all', mode = 'all') {
+      const isStock = mode === 'stock';
       let list;
+      const today = getTodayKey();
       if (scope === 'daily') {
-        const today = getTodayKey();
-        if (!this.data.localDailyLeaderboard || this.data.localDailyLeaderboard.date !== today) {
-          this.data.localDailyLeaderboard = { date: today, entries: [] };
+        const key = isStock ? 'localDailyStockLeaderboard' : 'localDailyLeaderboard';
+        if (!this.data[key] || this.data[key].date !== today) {
+          this.data[key] = { date: today, entries: [] };
         }
-        list = this.data.localDailyLeaderboard.entries.slice();
+        list = this.data[key].entries.slice();
+      } else if (isStock) {
+        list = Array.isArray(this.data.localStockLeaderboard) ? this.data.localStockLeaderboard.slice() : [];
       } else {
         list = Array.isArray(this.data.localLeaderboard) ? this.data.localLeaderboard.slice() : [];
         if (list.length === 0 && this.data.highScore > 0 && this.data.nickname && this.data.nickname.length >= 2) {
           list.push({
             nickname: this.data.nickname,
             score: Math.floor(this.data.highScore),
-            plate: sanitizePlate(this.data.plateText || '')
+            plate: sanitizePlate(this.data.plateText || ''),
+            stage: ''
           });
         }
       }
@@ -304,7 +390,8 @@
         rank: idx + 1,
         nickname: item.nickname,
         score: Math.floor(item.score),
-        plate: sanitizePlate(item.plate || '')
+        plate: sanitizePlate(item.plate || ''),
+        stage: isStock ? 'STOK' : sanitizeStage(item.stage || '')
       }));
     }
 

@@ -1,13 +1,16 @@
 'use strict';
 
 const LEADERBOARD_KEY = 'leaderboard';
+const STOCK_LEADERBOARD_KEY = 'leaderboard:stock';
 const PLATES_KEY = 'leaderboard:plates';
+const STAGES_KEY = 'leaderboard:stages';
 const TOP_LIMIT = 15;
 const MIN_NICK_LEN = 2;
 const MAX_NICK_LEN = 15;
 const MAX_VALID_SCORE = 100000000;
 const DAILY_TTL_SEC = 60 * 60 * 48; // 48 hours
 const PLATE_REGEX = /^68 [A-Z0-9]{1,3} [A-Z0-9]{1,3}$/;
+const VALID_STAGES = new Set(['STOK', 'STG 1', 'STG 2', 'STG 3']);
 const TR_CHAR_MAP = {
   'Ç': 'C', 'ç': 'C', 'Ğ': 'G', 'ğ': 'G',
   'İ': 'I', 'I': 'I', 'ı': 'I',
@@ -23,12 +26,30 @@ function getDailyKey() {
   return `leaderboard:daily:${getTurkeyDateKey()}`;
 }
 
+function getDailyStockKey() {
+  return `leaderboard:daily:stock:${getTurkeyDateKey()}`;
+}
+
 function getRequestedScope(req) {
   try {
     if (req.query && req.query.scope === 'daily') return 'daily';
-    if (typeof req.url === 'string' && req.url.includes('scope=daily')) return 'daily';
+    if (typeof req.url === 'string' && /[?&]scope=daily(&|$)/.test(req.url)) return 'daily';
   } catch (e) {}
   return 'all';
+}
+
+function getRequestedMode(req) {
+  try {
+    if (req.query && req.query.mode === 'stock') return 'stock';
+    if (typeof req.url === 'string' && /[?&]mode=stock(&|$)/.test(req.url)) return 'stock';
+  } catch (e) {}
+  return 'all';
+}
+
+function sanitizeStage(raw) {
+  if (typeof raw !== 'string') return '';
+  const clean = raw.trim().toUpperCase();
+  return VALID_STAGES.has(clean) ? clean : '';
 }
 
 function getRedisConfig() {
@@ -63,7 +84,7 @@ function sanitizePlate(raw) {
   return PLATE_REGEX.test(clean) ? clean : '';
 }
 
-function parseTopEntries(rawArray) {
+function parseTopEntries(rawArray, forcedStage = '') {
   if (!Array.isArray(rawArray)) return [];
   const entries = [];
   for (let i = 0; i < rawArray.length; i += 2) {
@@ -74,16 +95,18 @@ function parseTopEntries(rawArray) {
       rank: entries.length + 1,
       nickname: sanitizeNickname(member) || 'Oyuncu',
       score,
-      plate: ''
+      plate: '',
+      stage: forcedStage
     });
   }
   return entries;
 }
 
-async function attachPlates(redis, entryLists) {
+async function attachPlatesAndStages(redis, entryLists, stockLists = []) {
   const uniqueMembers = [];
   const seen = new Set();
-  for (const list of entryLists) {
+  const allGroups = [...entryLists, ...stockLists];
+  for (const list of allGroups) {
     if (!Array.isArray(list)) continue;
     for (const item of list) {
       if (item && item.nickname && !seen.has(item.nickname)) {
@@ -95,23 +118,47 @@ async function attachPlates(redis, entryLists) {
   if (uniqueMembers.length === 0) return;
 
   let rawPlates = null;
+  let rawStages = null;
   try {
-    rawPlates = await redisCommand(redis, ['HMGET', PLATES_KEY, ...uniqueMembers]);
+    const jobs = [redisCommand(redis, ['HMGET', PLATES_KEY, ...uniqueMembers])];
+    if (entryLists.length > 0) {
+      jobs.push(redisCommand(redis, ['HMGET', STAGES_KEY, ...uniqueMembers]));
+    }
+    const res = await Promise.all(jobs);
+    rawPlates = res[0];
+    rawStages = res[1] || null;
   } catch (err) {
-    console.error('[leaderboard HMGET plates]', err);
+    console.error('[leaderboard HMGET plates/stages]', err);
     return;
   }
-  if (!Array.isArray(rawPlates)) return;
 
   const plateMap = new Map();
-  for (let i = 0; i < uniqueMembers.length; i++) {
-    const p = sanitizePlate(rawPlates[i]);
-    if (p) plateMap.set(uniqueMembers[i], p);
+  if (Array.isArray(rawPlates)) {
+    for (let i = 0; i < uniqueMembers.length; i++) {
+      const p = sanitizePlate(rawPlates[i]);
+      if (p) plateMap.set(uniqueMembers[i], p);
+    }
   }
+  const stageMap = new Map();
+  if (Array.isArray(rawStages)) {
+    for (let i = 0; i < uniqueMembers.length; i++) {
+      const st = sanitizeStage(rawStages[i]);
+      if (st) stageMap.set(uniqueMembers[i], st);
+    }
+  }
+
   for (const list of entryLists) {
     if (!Array.isArray(list)) continue;
     for (const item of list) {
       item.plate = plateMap.get(item.nickname) || '';
+      item.stage = stageMap.get(item.nickname) || '';
+    }
+  }
+  for (const list of stockLists) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      item.plate = plateMap.get(item.nickname) || '';
+      item.stage = 'STOK';
     }
   }
 }
@@ -196,12 +243,16 @@ module.exports = async function handler(req, res) {
   }
 
   const scope = getRequestedScope(req);
+  const mode = getRequestedMode(req);
   const dateKey = getTurkeyDateKey();
   const dailyRedisKey = getDailyKey();
+  const dailyStockRedisKey = getDailyStockKey();
 
   if (req.method === 'GET') {
     try {
-      const targetKey = scope === 'daily' ? dailyRedisKey : LEADERBOARD_KEY;
+      const targetKey = mode === 'stock'
+        ? (scope === 'daily' ? dailyStockRedisKey : STOCK_LEADERBOARD_KEY)
+        : (scope === 'daily' ? dailyRedisKey : LEADERBOARD_KEY);
       const raw = await redisCommand(redis, [
         'ZREVRANGE',
         targetKey,
@@ -209,9 +260,13 @@ module.exports = async function handler(req, res) {
         TOP_LIMIT - 1,
         'WITHSCORES'
       ]);
-      const entries = parseTopEntries(raw);
-      await attachPlates(redis, [entries]);
-      sendJson(res, 200, { ok: true, scope, date: dateKey, entries });
+      const entries = parseTopEntries(raw, mode === 'stock' ? 'STOK' : '');
+      if (mode === 'stock') {
+        await attachPlatesAndStages(redis, [], [entries]);
+      } else {
+        await attachPlatesAndStages(redis, [entries], []);
+      }
+      sendJson(res, 200, { ok: true, scope, mode, date: dateKey, entries });
     } catch (err) {
       console.error('[leaderboard GET]', err);
       sendJson(res, 502, { ok: false, error: 'Skor tablosu alınamadı.' });
@@ -254,21 +309,32 @@ module.exports = async function handler(req, res) {
           await redisCommand(redis, ['HDEL', PLATES_KEY, nickname]);
         }
         const respScope = body.scope === 'daily' ? 'daily' : scope;
-        const [rawAll, rawDaily] = await Promise.all([
+        const respMode = body.mode === 'stock' ? 'stock' : mode;
+        const [rawAll, rawDaily, rawStock, rawDailyStock] = await Promise.all([
           redisCommand(redis, ['ZREVRANGE', LEADERBOARD_KEY, 0, TOP_LIMIT - 1, 'WITHSCORES']),
-          redisCommand(redis, ['ZREVRANGE', dailyRedisKey, 0, TOP_LIMIT - 1, 'WITHSCORES'])
+          redisCommand(redis, ['ZREVRANGE', dailyRedisKey, 0, TOP_LIMIT - 1, 'WITHSCORES']),
+          redisCommand(redis, ['ZREVRANGE', STOCK_LEADERBOARD_KEY, 0, TOP_LIMIT - 1, 'WITHSCORES']),
+          redisCommand(redis, ['ZREVRANGE', dailyStockRedisKey, 0, TOP_LIMIT - 1, 'WITHSCORES'])
         ]);
         const allEntries = parseTopEntries(rawAll);
         const dailyEntries = parseTopEntries(rawDaily);
-        await attachPlates(redis, [allEntries, dailyEntries]);
+        const stockEntries = parseTopEntries(rawStock, 'STOK');
+        const dailyStockEntries = parseTopEntries(rawDailyStock, 'STOK');
+        await attachPlatesAndStages(redis, [allEntries, dailyEntries], [stockEntries, dailyStockEntries]);
+        const pickedEntries = respMode === 'stock'
+          ? (respScope === 'daily' ? dailyStockEntries : stockEntries)
+          : (respScope === 'daily' ? dailyEntries : allEntries);
         sendJson(res, 200, {
           ok: true,
           scope: respScope,
+          mode: respMode,
           date: dateKey,
           plateUpdated: { nickname, plate: cleanPlate },
-          entries: respScope === 'daily' ? dailyEntries : allEntries,
+          entries: pickedEntries,
           allEntries,
-          dailyEntries
+          dailyEntries,
+          stockEntries,
+          dailyStockEntries
         });
       } catch (err) {
         console.error('[leaderboard POST plateOnly]', err);
@@ -293,37 +359,61 @@ module.exports = async function handler(req, res) {
       return;
     }
 
+    const cleanStage = sanitizeStage(body.stage);
+
     try {
-      // Update BOTH All-Time and Today's Daily Leaderboard (strictly greater scores only via GT)
-      // Always keep valid plate up-to-date in separate hash even if score did not beat PB
-      const writes = [
-        redisCommand(redis, ['ZADD', LEADERBOARD_KEY, 'GT', String(rawScore), nickname]),
-        redisCommand(redis, ['ZADD', dailyRedisKey, 'GT', String(rawScore), nickname])
-      ];
-      if (cleanPlate) {
-        writes.push(redisCommand(redis, ['HSET', PLATES_KEY, nickname, cleanPlate]));
+      // Update All-Time & Daily Leaderboards (strictly greater scores only via GT; CH returns 1 iff PB updated)
+      // Preserve existing `leaderboard` and `leaderboard:plates` keys untouched!
+      const [allCh] = await Promise.all([
+        redisCommand(redis, ['ZADD', LEADERBOARD_KEY, 'GT', 'CH', String(rawScore), nickname]),
+        redisCommand(redis, ['ZADD', dailyRedisKey, 'GT', String(rawScore), nickname]),
+        ...(cleanPlate ? [redisCommand(redis, ['HSET', PLATES_KEY, nickname, cleanPlate])] : []),
+        ...(cleanStage === 'STOK' ? [
+          redisCommand(redis, ['ZADD', STOCK_LEADERBOARD_KEY, 'GT', String(rawScore), nickname]),
+          redisCommand(redis, ['ZADD', dailyStockRedisKey, 'GT', String(rawScore), nickname])
+        ] : [])
+      ]);
+
+      // Update leaderboard:stages ONLY when player's all-time PB was newly created or beaten!
+      if (cleanStage && Number(allCh) > 0) {
+        await redisCommand(redis, ['HSET', STAGES_KEY, nickname, cleanStage]);
       }
-      await Promise.all(writes);
-      // Ensure daily key expires cleanly after 48h
+
+      // Ensure daily keys expire cleanly after 48h
       redisCommand(redis, ['EXPIRE', dailyRedisKey, String(DAILY_TTL_SEC)]).catch(() => {});
+      if (cleanStage === 'STOK') {
+        redisCommand(redis, ['EXPIRE', dailyStockRedisKey, String(DAILY_TTL_SEC)]).catch(() => {});
+      }
 
       const respScope = body.scope === 'daily' ? 'daily' : scope;
-      const [rawAll, rawDaily] = await Promise.all([
+      const respMode = body.mode === 'stock' ? 'stock' : mode;
+      const [rawAll, rawDaily, rawStock, rawDailyStock] = await Promise.all([
         redisCommand(redis, ['ZREVRANGE', LEADERBOARD_KEY, 0, TOP_LIMIT - 1, 'WITHSCORES']),
-        redisCommand(redis, ['ZREVRANGE', dailyRedisKey, 0, TOP_LIMIT - 1, 'WITHSCORES'])
+        redisCommand(redis, ['ZREVRANGE', dailyRedisKey, 0, TOP_LIMIT - 1, 'WITHSCORES']),
+        redisCommand(redis, ['ZREVRANGE', STOCK_LEADERBOARD_KEY, 0, TOP_LIMIT - 1, 'WITHSCORES']),
+        redisCommand(redis, ['ZREVRANGE', dailyStockRedisKey, 0, TOP_LIMIT - 1, 'WITHSCORES'])
       ]);
       const allEntries = parseTopEntries(rawAll);
       const dailyEntries = parseTopEntries(rawDaily);
-      await attachPlates(redis, [allEntries, dailyEntries]);
+      const stockEntries = parseTopEntries(rawStock, 'STOK');
+      const dailyStockEntries = parseTopEntries(rawDailyStock, 'STOK');
+      await attachPlatesAndStages(redis, [allEntries, dailyEntries], [stockEntries, dailyStockEntries]);
+
+      const pickedEntries = respMode === 'stock'
+        ? (respScope === 'daily' ? dailyStockEntries : stockEntries)
+        : (respScope === 'daily' ? dailyEntries : allEntries);
 
       sendJson(res, 200, {
         ok: true,
         scope: respScope,
+        mode: respMode,
         date: dateKey,
-        submitted: { nickname, score: rawScore, plate: cleanPlate },
-        entries: respScope === 'daily' ? dailyEntries : allEntries,
+        submitted: { nickname, score: rawScore, plate: cleanPlate, stage: cleanStage },
+        entries: pickedEntries,
         allEntries,
-        dailyEntries
+        dailyEntries,
+        stockEntries,
+        dailyStockEntries
       });
     } catch (err) {
       console.error('[leaderboard POST]', err);

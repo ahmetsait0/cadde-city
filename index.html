@@ -9,7 +9,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="manifest" href="manifest.json">
   <title>Cadde City — Aksaray Fiat Egea HD 3D Sürüş</title>
-  <link rel="stylesheet" href="styles/main.css?v=15">
+  <link rel="stylesheet" href="styles/main.css?v=18">
   <script src="lib/three.min.js?v=128" onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';document.head.appendChild(s);"></script>
   <script src="lib/GLTFLoader.js?v=128" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js';document.head.appendChild(s);"></script>
 </head>
@@ -76,11 +76,12 @@
     <!-- Sağ Üst: Hızlı Eylem Çubuğu -->
     <div id="hud-actions" class="glass-card">
       <button class="hud-btn highbeam-btn" id="highbeam-btn" title="Selektör At [F]">💡 Selektör<span class="kbd-hint"> [F]</span></button>
-      <button class="hud-btn smoke-btn" id="smoke-hud-btn" title="Sigaradan Nefes Çek [X]">🚬<span class="kbd-hint"> [X]</span></button>
-      <button class="hud-btn monster-btn" id="monster-hud-btn" title="Monster İç [V]">🥤<span class="kbd-hint"> [V]</span></button>
+      <button class="hud-btn smoke-btn buff-btn" id="smoke-hud-btn" title="Sigaradan Nefes Çek [X] (+0.5x • 5sn)">🚬<span class="kbd-hint"> [X]</span><span class="buff-cd" aria-hidden="true"></span></button>
+      <button class="hud-btn monster-btn buff-btn" id="monster-hud-btn" title="Monster İç [V] (+0.5x • 5sn)">🥤<span class="kbd-hint"> [V]</span><span class="buff-cd" aria-hidden="true"></span></button>
+      <button class="hud-btn compliment-btn buff-btn" id="compliment-hud-btn" title="İltifat Et &amp; Okşa [L] (+0.5x • 5sn)">💖<span class="kbd-hint"> [L]</span><span class="buff-cd" aria-hidden="true"></span></button>
       <button class="hud-btn" id="mute-btn" title="Sesi Aç/Kapat">🔊</button>
       <button class="hud-btn" id="cam-btn" title="Kamera Açısı [B]">🎥 Kokpit</button>
-      <button class="hud-btn" id="drawer-btn" title="Araç, Hava & Kaset Ayarları">🎛️ Araç</button>
+      <button class="hud-btn" id="drawer-btn" title="Araç, Hava &amp; Kaset Ayarları">🎛️ Araç</button>
       <button class="hud-btn mobile-only-btn" id="fullscreen-btn" title="Tam Ekran" aria-label="Tam Ekran">⛶</button>
       <button class="hud-btn" id="pause-btn" title="Duraklat [Esc]">⏸️</button>
     </div>
@@ -164,9 +165,9 @@
       <div class="drawer-section">
         <div class="drawer-section-title">Aksiyonlar &amp; Tepkiler</div>
         <div class="drawer-grid">
-          <button class="hud-btn smoke-btn" id="smoke-btn">🚬 Nefes Çek<span class="kbd-hint"> [X]</span></button>
-          <button class="hud-btn monster-btn" id="monster-btn">🥤 Monster İç<span class="kbd-hint"> [V]</span></button>
-          <button class="hud-btn flirt-btn" id="flirt-btn">😉 Laf At<span class="kbd-hint"> [L]</span></button>
+          <button class="hud-btn smoke-btn buff-btn" id="smoke-btn">🚬 Nefes Çek<span class="kbd-hint"> [X]</span><span class="buff-cd" aria-hidden="true"></span></button>
+          <button class="hud-btn monster-btn buff-btn" id="monster-btn">🥤 Monster İç<span class="kbd-hint"> [V]</span><span class="buff-cd" aria-hidden="true"></span></button>
+          <button class="hud-btn compliment-btn buff-btn" id="compliment-btn">💖 İltifat &amp; Okşa<span class="kbd-hint"> [L]</span><span class="buff-cd" aria-hidden="true"></span></button>
           <button class="hud-btn horn-btn" id="horn-btn">📯 Korna<span class="kbd-hint"> [H]</span></button>
           <button class="hud-btn emote-btn" id="greet-btn">👋 Selam<span class="kbd-hint"> [E]</span></button>
           <button class="hud-btn rage-btn" id="rage-btn">🤬 El Kol Yap<span class="kbd-hint"> [Q]</span></button>
@@ -194,16 +195,16 @@
         <button class="touch-btn steer-btn" id="t-right" aria-label="Sağa Dön">▶</button>
       </div>
 
-      <!-- Sağ Dış Kenar: Kompakt Dikey İkincil Aksiyon Şeridi (Korna & Laf At) -->
+      <!-- Sağ Dış Kenar: Kompakt İkincil Aksiyon Şeridi (Korna & İltifat/Okşama) -->
       <div class="touch-secondary">
         <button class="touch-btn touch-sec-btn horn" id="t-horn" aria-label="Korna">📯</button>
-        <button class="touch-btn touch-sec-btn flirt" id="t-flirt" aria-label="Laf At">😉</button>
+        <button class="touch-btn touch-sec-btn compliment buff-btn" id="t-compliment" aria-label="İltifat ve Bacak Okşa">💖<span class="buff-cd" aria-hidden="true"></span></button>
       </div>
 
       <!-- Sağ Alt Köşe: Büyük Eşit Gaz & Fren Pedalları + Üstünde Nitro/Selektör + Üstünde Büyük Sigara/Monster -->
       <div class="touch-right">
         <div class="pedal-left-col">
-          <button class="touch-btn touch-action-orb smoke" id="t-smoke" aria-label="Sigara Nefes Çek">🚬</button>
+          <button class="touch-btn touch-action-orb smoke buff-btn" id="t-smoke" aria-label="Sigara Nefes Çek">🚬<span class="buff-cd" aria-hidden="true"></span></button>
           <button class="touch-btn touch-action-orb nitro" id="t-nitro" aria-label="Nitro">⚡</button>
           <button class="touch-btn brake pedal-btn" id="t-brake" aria-label="Fren Pedalı">
             <svg class="pedal-svg" viewBox="0 0 36 28" aria-hidden="true">
@@ -216,7 +217,7 @@
           </button>
         </div>
         <div class="pedal-right-col">
-          <button class="touch-btn touch-action-orb monster" id="t-monster" aria-label="Monster İç">🥤</button>
+          <button class="touch-btn touch-action-orb monster buff-btn" id="t-monster" aria-label="Monster İç">🥤<span class="buff-cd" aria-hidden="true"></span></button>
           <button class="touch-btn touch-action-orb flash" id="t-flash" aria-label="Selektör">💡</button>
           <button class="touch-btn gas pedal-btn" id="t-gas" aria-label="Gaz Pedalı">
             <svg class="pedal-svg gas-svg" viewBox="0 0 30 50" aria-hidden="true">
@@ -254,7 +255,7 @@
           <div class="fiat-pill">AKSARAY CADDE • FIAT EGEA HD 3D</div>
           <h1>Aksaray Bulvar Sürüşü</h1>
           <p class="modal-sub">
-            Vitese duyarlı dinamik motor sesi, Aksaray navigasyonu, <b>Selektör<span class="kbd-hint"> [F]</span></b>, <b>Sigara<span class="kbd-hint"> [X]</span></b>, <b>Laf At<span class="kbd-hint"> [L]</span></b> ve <b>Yakın Geçiş</b> komboları!
+            Vitese duyarlı dinamik motor sesi, Aksaray navigasyonu, <b>Selektör<span class="kbd-hint"> [F]</span></b>, <b>Sigara<span class="kbd-hint"> [X]</span></b>, <b>Monster<span class="kbd-hint"> [V]</span></b>, <b>İltifat<span class="kbd-hint"> [L]</span></b> ve <b>Yakın Geçiş</b> komboları!
           </p>
 
           <div class="high-trophy-bar">
@@ -316,8 +317,13 @@
           <div class="keys-grid">
             <div><b>W/S/A/D veya Oklar:</b> Sürüş</div>
             <div><b>Space / Shift:</b> ⚡ Nitro Boost</div>
-            <div><b>F / X / V / L:</b> Selektör / Sigara / Monster / Laf At</div>
+            <div><b>F / X / V / L:</b> Selektör / Sigara / Monster / İltifat &amp; Okşa</div>
             <div><b>B / C / Esc / R:</b> Kamera / Pause / Restart</div>
+          </div>
+
+          <div class="missions-panel" id="start-missions-panel">
+            <div class="missions-panel-head">🎯 MİNİ CADDE GÖREVLERİ <span class="missions-panel-sub">Turda tamamla, anında ₺ kazan</span></div>
+            <div id="start-missions-list" class="missions-compact-list"></div>
           </div>
 
           <div class="modal-actions start-actions-grid">
@@ -341,6 +347,10 @@
             <div class="lb-scope-tabs" role="tablist">
               <button class="lb-scope-btn active" data-lb-target="start" data-lb-scope="all">🌍 Tüm Zamanlar</button>
               <button class="lb-scope-btn" data-lb-target="start" data-lb-scope="daily">📅 Günlük Rekor</button>
+            </div>
+            <div class="lb-mode-tabs" role="tablist" aria-label="Araç seviyesi filtresi">
+              <button class="lb-mode-btn active" data-lb-mode-target="start" data-lb-mode="all">🏆 Tümü</button>
+              <button class="lb-mode-btn" data-lb-mode-target="start" data-lb-mode="stock">🏁 Sadece Stok</button>
             </div>
             <div class="lb-cols">
               <span>#</span>
@@ -368,6 +378,10 @@
           <div class="lbl">Mesafe</div>
           <div class="val" id="pause-dist">0.00 km</div>
         </div>
+      </div>
+      <div class="missions-panel pause-missions-panel" id="pause-missions-panel">
+        <div class="missions-panel-head">🎯 AKTİF CADDE GÖREVLERİ</div>
+        <div id="pause-missions-list" class="missions-compact-list"></div>
       </div>
       <div class="vol-slider-row" style="justify-content:center;margin-bottom:12px;">
         <span>🔊 Ana Ses</span>
@@ -439,6 +453,10 @@
               <button class="lb-scope-btn active" data-lb-target="gameover" data-lb-scope="all">🌍 Tüm Zamanlar</button>
               <button class="lb-scope-btn" data-lb-target="gameover" data-lb-scope="daily">📅 Günlük Rekor</button>
             </div>
+            <div class="lb-mode-tabs" role="tablist" aria-label="Araç seviyesi filtresi">
+              <button class="lb-mode-btn active" data-lb-mode-target="gameover" data-lb-mode="all">🏆 Tümü</button>
+              <button class="lb-mode-btn" data-lb-mode-target="gameover" data-lb-mode="stock">🏁 Sadece Stok</button>
+            </div>
             <div class="lb-status-line" id="go-lb-status">Skorun tabloya işleniyor...</div>
             <div class="lb-cols">
               <span>#</span>
@@ -453,64 +471,97 @@
     </div>
   </div>
 
-  <!-- Garaj, Modifiye & Başarım Rozetleri Modalı -->
+  <!-- Garaj, Modifiye & Başarım Rozetleri Modalı (3 Temiz Sekme: Performans | Kozmetik | Plaka) -->
   <div id="garage-modal" class="modal-backdrop hidden">
     <div class="modal-card garage-card">
-      <div class="garage-top">
-        <div>
-          <div class="fiat-pill">AKSARAY CADDE GARAJ &amp; MODİFİYE</div>
-          <h2 class="garage-heading">🔧 Garaj, Modifiye &amp; Rozetler</h2>
+      <div class="garage-sticky-head">
+        <div class="garage-top">
+          <div class="garage-title-block">
+            <div class="fiat-pill">AKSARAY CADDE GARAJ</div>
+            <div class="garage-heading-row">
+              <h2 class="garage-heading">🔧 Fiat Egea Garaj</h2>
+              <span class="stage-badge stage-stok" id="garage-stage-badge">STOK</span>
+            </div>
+          </div>
+          <div class="garage-top-right">
+            <button type="button" class="garage-stock-toggle" id="garage-stock-toggle" aria-pressed="false" title="Satın aldığın parçaları silmeden sadece bu tur için Stok modda yarış">
+              <span class="stock-dot"></span>
+              <span class="stock-lbl">Stok Modda Sür</span>
+            </button>
+            <div class="garage-cash-badge">💰 <span id="garage-cash">500</span> ₺</div>
+            <button class="hud-btn" id="garage-close-btn">✕ Kapat</button>
+          </div>
         </div>
-        <div class="garage-top-right">
-          <div class="garage-cash-badge">💰 <span id="garage-cash">500</span> ₺</div>
-          <button class="hud-btn" id="garage-close-btn">✕ Kapat</button>
+
+        <div class="garage-tabs garage-tabs-3" role="tablist">
+          <button class="garage-tab active" data-garage-tab="perf" role="tab">⚡ Performans</button>
+          <button class="garage-tab" data-garage-tab="cosmetic" role="tab">✨ Kozmetik</button>
+          <button class="garage-tab" data-garage-tab="plate" role="tab">🪪 Plaka</button>
         </div>
       </div>
 
-      <div class="garage-tabs" role="tablist">
-        <button class="garage-tab active" data-garage-tab="mods">🔧 Egea Modifiye</button>
-        <button class="garage-tab" data-garage-tab="badges">🏅 Rozetler (<span id="garage-badges-count">0/10</span>)</button>
-      </div>
-
-      <!-- Sekme 1: Performans Yükseltmeleri + Kozmetik Modifiye -->
-      <div class="garage-pane" id="garage-pane-mods">
-        <div class="perf-section">
-          <div class="perf-section-head">
-            <span class="perf-section-title">🏎️ Performans Yükseltmeleri (3 Kademe)</span>
-            <span class="perf-section-sub" id="perf-car-summary">Fiat Egea 1.6</span>
+      <div class="garage-scroll-body">
+        <!-- Sekme 1: Performans (5 Kategori × 3 Kademe) -->
+        <div class="garage-pane" id="garage-pane-perf">
+          <div class="perf-section">
+            <div class="perf-section-head">
+              <span class="perf-section-title">🏎️ Performans Yükseltmeleri (5 Kategori × 3 Kademe)</span>
+              <span class="perf-section-sub" id="perf-car-summary">STOK • 0/15 Parça</span>
+            </div>
+            <div id="perf-stock-banner" class="perf-stock-banner hidden">
+              🏁 <b>Stok Modda Sür (Test/Rekor)</b> aktif — Satın aldığın tüm parçalar güvende, bu turda araç <b>STOK</b> performansıyla yarışır ve <b>Sadece Stok</b> tablosuna yazılır.
+            </div>
+            <div id="perf-upgrades-grid" class="perf-upgrades-grid"></div>
           </div>
-          <div id="perf-upgrades-grid" class="perf-upgrades-grid"></div>
         </div>
-        <div class="mod-grid">
-          <div class="mod-box">
-            <div class="mod-label">🌈 Araç Altı LED Döşeme</div>
-            <div id="mod-underglow-list" class="swatch-row"></div>
+
+        <!-- Sekme 2: Kozmetik (Hızı ve STOK statüsünü etkilemez) -->
+        <div class="garage-pane hidden" id="garage-pane-cosmetic">
+          <div class="cosmetic-note">✨ Kozmetik parçalar yalnızca görünümü özelleştirir; aracın hızını veya <b>STOK</b> statüsünü etkilemez.</div>
+          <div class="mod-grid">
+            <div class="mod-box">
+              <div class="mod-label">📿 Dikiz Aynası Süsü (Sallanan)</div>
+              <div id="mod-ornament-list" class="swatch-row"></div>
+            </div>
+            <div class="mod-box">
+              <div class="mod-label">✨ İç Ambiyans LED Şeridi</div>
+              <div id="mod-led-list" class="swatch-row"></div>
+            </div>
+            <div class="mod-box">
+              <div class="mod-label">🎨 Araç / Kaput Rengi</div>
+              <div id="mod-paint-list" class="swatch-row"></div>
+            </div>
+            <div class="mod-box">
+              <div class="mod-label">🧭 Kadran İbreleri</div>
+              <div id="mod-needle-list" class="swatch-row"></div>
+            </div>
+            <div class="mod-box">
+              <div class="mod-label">🌈 Araç Altı LED Döşeme</div>
+              <div id="mod-underglow-list" class="swatch-row"></div>
+            </div>
+            <div class="mod-box">
+              <div class="mod-label">📿 Vites Tesbih Rengi</div>
+              <div id="mod-tesbih-list" class="swatch-row"></div>
+            </div>
+            <div class="mod-box">
+              <div class="mod-label">🛞 Jant Stili (3. Şahıs)</div>
+              <div id="mod-rim-list" class="chip-row"></div>
+            </div>
+            <div class="mod-box">
+              <div class="mod-label">🔥 Egzoz Pop-Bang (Vites Düşürme Patlatma)</div>
+              <button class="hud-btn" id="mod-popbang-btn" style="width:100%;">🔒 Aç — 1.200 ₺</button>
+            </div>
           </div>
-          <div class="mod-box">
-            <div class="mod-label">💡 Far Tipi (Halojen Sarı → Xenon Far)</div>
-            <button class="hud-btn" id="mod-xenon-btn" style="width:100%;">🔒 Xenon Far Yükselt — 950 ₺</button>
-          </div>
-          <div class="mod-box">
-            <div class="mod-label">🎨 Boya Rengi</div>
-            <div id="mod-paint-list" class="swatch-row"></div>
-          </div>
-          <div class="mod-box">
-            <div class="mod-label">✨ Kabin Ambiyans LED (RGB)</div>
-            <div id="mod-led-list" class="swatch-row"></div>
-          </div>
-          <div class="mod-box">
-            <div class="mod-label">📿 Dikiz Tesbih Rengi</div>
-            <div id="mod-tesbih-list" class="swatch-row"></div>
-          </div>
-          <div class="mod-box">
-            <div class="mod-label">🛞 Jant Stili (3. Şahıs)</div>
-            <div id="mod-rim-list" class="chip-row"></div>
-          </div>
-          <div class="mod-box">
+        </div>
+
+        <!-- Sekme 3: Özel 68 Aksaray Plakası -->
+        <div class="garage-pane hidden" id="garage-pane-plate">
+          <div class="mod-box plate-tab-box">
             <div class="mod-label-row">
               <span class="mod-label" style="margin:0;">🪪 Özel 68 Aksaray Plakası</span>
               <span class="plate-live-badge" id="garage-plate-preview-txt">68 AKS 068</span>
             </div>
+            <p class="plate-tab-desc">68 il kodu sabittir; orta ve son bölmeye 1–3 karakter (harf/rakam) yazarak kendi plakanı oluştur. Özel plakan 3. şahıs aracında ve Global Skor Tablosunda görünür.</p>
             <div class="plate-editor-row">
               <div class="tr-plate-preview tr-plate-segmented">
                 <span class="tr-blue">TR</span>
@@ -522,16 +573,16 @@
               <button type="button" class="hud-btn active" id="garage-plate-save">Kaydet</button>
             </div>
           </div>
-          <div class="mod-box">
-            <div class="mod-label">🔥 Egzoz Pop-Bang (Vites Düşürme Patlatma)</div>
-            <button class="hud-btn" id="mod-popbang-btn" style="width:100%;">🔒 Aç — 1.200 ₺</button>
-          </div>
         </div>
-      </div>
 
-      <!-- Sekme 3: Başarım Rozetleri -->
-      <div class="garage-pane hidden" id="garage-pane-badges">
-        <div id="garage-badges-grid" class="badges-grid"></div>
+        <!-- Rozetler Görünümü (Başlangıçtaki '🏅 Rozetler' butonundan açılır) -->
+        <div class="garage-pane hidden" id="garage-pane-badges">
+          <div class="badges-pane-head">
+            <span class="badges-pane-title">🏅 Başarım Rozetleri (<span id="garage-badges-count">0/10</span>)</span>
+            <button type="button" class="hud-btn" id="garage-badges-back">← Garaja Dön</button>
+          </div>
+          <div id="garage-badges-grid" class="badges-grid"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -568,20 +619,20 @@
 
   <!-- Modüler Scriptler (file:// ve http:// uyumlu) -->
   <script defer src="src/data/embeddedSong.js?v=4"></script>
-  <script defer src="src/config.js?v=12"></script>
-  <script defer src="src/storage.js?v=10"></script>
-  <script defer src="src/leaderboard.js?v=6"></script>
-  <script defer src="src/audio.js?v=7"></script>
+  <script defer src="src/config.js?v=13"></script>
+  <script defer src="src/storage.js?v=11"></script>
+  <script defer src="src/leaderboard.js?v=7"></script>
+  <script defer src="src/audio.js?v=9"></script>
   <script defer src="src/textures.js?v=19"></script>
-  <script defer src="src/world.js?v=18"></script>
-  <script defer src="src/playerCar.js?v=25"></script>
-  <script defer src="src/traffic.js?v=6"></script>
+  <script defer src="src/world.js?v=20"></script>
+  <script defer src="src/playerCar.js?v=27"></script>
+  <script defer src="src/traffic.js?v=11"></script>
   <script defer src="src/minimap.js?v=5"></script>
-  <script defer src="src/fx.js?v=10"></script>
+  <script defer src="src/fx.js?v=11"></script>
   <script defer src="src/pickups.js?v=1"></script>
   <script defer src="src/perks.js?v=2"></script>
   <script defer src="src/spotify.js?v=3"></script>
-  <script defer src="src/ui.js?v=10"></script>
-  <script defer src="src/main.js?v=27"></script>
+  <script defer src="src/ui.js?v=12"></script>
+  <script defer src="src/main.js?v=28"></script>
 </body>
 </html>

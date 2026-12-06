@@ -74,12 +74,9 @@
     NITRO_ULTRA_MISS_GAIN: 26,
     BRAKE_DECEL: 88, // +12.8% over previous 78 km/h·s for firmer, natural high-speed braking
 
-    // Monster & Cigarette Multiplier Bonus (gentle additive boost with anti-spam cap)
-    VIBE_MULT_MONSTER_GAIN: 0.10,
-    VIBE_MULT_SMOKE_GAIN: 0.10,
-    VIBE_MULT_MAX_BONUS: 0.60,
-    VIBE_MULT_MIN_SPEED: 25,
-    VIBE_MULT_COOLDOWN: 4.5,
+    // Temporary 5-Second +0.5x Action Buffs (Compliment/Caress, Monster, Cigarette — independent timers, zero extra cooldown)
+    ACTION_BUFF_DURATION: 5.0,
+    ACTION_BUFF_BONUS: 0.5,
 
     // 6-Speed Fiat Egea Gear Table
     GEARS: {
@@ -209,21 +206,34 @@
     ],
 
     PAINT_COLORS: [
-      { id: 'red',   name: 'Ateş Kırmızısı', hex: 0xb01418, css: '#dc2626', cost: 0 },
-      { id: 'white', name: 'İnci Beyazı',    hex: 0xeef2f6, css: '#f1f5f9', cost: 400 },
-      { id: 'black', name: 'Gece Siyahı',    hex: 0x111827, css: '#111827', cost: 600 },
-      { id: 'nardo', name: 'Nardo Gri',      hex: 0x64748b, css: '#64748b', cost: 750 },
-      { id: 'blue',  name: 'Gece Mavisi',    hex: 0x1d4ed8, css: '#2563eb', cost: 900 },
-      { id: 'gold',  name: 'Altın Bronz',    hex: 0xd97706, css: '#d97706', cost: 1200 }
+      { id: 'red',   name: 'Kırmızı',     hex: 0xb01418, css: '#dc2626', cost: 0 },
+      { id: 'white', name: 'Beyaz',       hex: 0xeef2f6, css: '#f1f5f9', cost: 350 },
+      { id: 'nardo', name: 'Füme',        hex: 0x525d6d, css: '#64748b', cost: 500 },
+      { id: 'black', name: 'Siyah',       hex: 0x111827, css: '#111827', cost: 550 },
+      { id: 'blue',  name: 'Gece Mavisi', hex: 0x1d4ed8, css: '#2563eb', cost: 750 },
+      { id: 'gold',  name: 'Altın Bronz', hex: 0xd97706, css: '#d97706', cost: 950 }
     ],
 
     LED_COLORS: [
+      { id: 'none',    name: 'Kapalı',        hex: 0x000000, css: '#1e293b', cost: 0 },
       { id: 'red',     name: 'Kırmızı',       hex: 0xff2d2d, css: '#ff2d2d', cost: 0 },
       { id: 'cyan',    name: 'Buz Mavisi',    hex: 0x38bdf8, css: '#38bdf8', cost: 300 },
-      { id: 'purple',  name: 'Mor Neon',      hex: 0xc084fc, css: '#c084fc', cost: 400 },
+      { id: 'purple',  name: 'Mor',           hex: 0xc084fc, css: '#c084fc', cost: 400 },
       { id: 'emerald', name: 'Zümrüt Yeşil',  hex: 0x22c55e, css: '#22c55e', cost: 400 },
       { id: 'gold',    name: 'Altın Sarı',    hex: 0xfacc15, css: '#facc15', cost: 500 },
-      { id: 'rgb',     name: 'Gökkuşağı RGB', hex: 0xff2d2d, css: 'linear-gradient(90deg,#ef4444,#eab308,#22c55e,#38bdf8,#a855f7)', cost: 950, animated: true }
+      { id: 'rgb',     name: 'Gökkuşağı RGB', hex: 0xff2d2d, css: 'linear-gradient(90deg,#ef4444,#eab308,#22c55e,#38bdf8,#a855f7)', cost: 850, animated: true }
+    ],
+
+    MIRROR_ORNAMENTS: [
+      { id: 'none',   name: 'Yok',              css: '#1e293b', cost: 0 },
+      { id: 'tesbih', name: 'Tesbih',           css: '#d9730b', cost: 300 },
+      { id: 'nazar',  name: 'Nazar Boncuğu',    css: 'radial-gradient(circle,#0f172a 18%,#38bdf8 34%,#f8fafc 54%,#1d4ed8 72%)', cost: 450 },
+      { id: 'pine',   name: 'Sarı Çam Kokusu',  css: '#eab308', cost: 350 }
+    ],
+
+    NEEDLE_STYLES: [
+      { id: 'standard',  name: 'Standart Beyaz', css: '#e2e8f0', cost: 0 },
+      { id: 'sport_red', name: 'Spor Kırmızı',   css: '#ff2222', cost: 400 }
     ],
 
     TESBIH_COLORS: [
@@ -256,30 +266,69 @@
       { id: 'rgb',    name: 'Gökkuşağı RGB', hex: 0x38bdf8, css: 'linear-gradient(90deg,#ef4444,#eab308,#22c55e,#38bdf8,#a855f7)', cost: 1150, animated: true }
     ],
 
-    // 3-Tier Performance Upgrades (Stock 0 -> Tier 1 -> Tier 2 -> Tier 3)
+    VALID_STAGES: ['STOK', 'STG 1', 'STG 2', 'STG 3'],
+
+    // 5 Performance Categories × 3 Tiers (0 = Stock -> 1 -> 2 -> 3, First-3-Minutes Fair Pricing Curve)
+    PERF_UPGRADE_ORDER: ['accel', 'topSpeed', 'led', 'handling', 'nitro'],
     PERF_UPGRADES: {
       accel: {
         id: 'accel',
         storageKey: 'upgradeAccel',
         icon: '⚡',
-        title: 'Hızlanma (Motor / Performans)',
+        title: 'Hızlanma (Motor)',
         tiers: [
-          { level: 0, name: 'Stok 1.6 Motor',        mult: 0.72, cost: 0,    preview: '%72 İvme' },
-          { level: 1, name: 'Stage 1 Hava & Yazılım', mult: 0.86, cost: 600,  preview: '%86 İvme' },
-          { level: 2, name: 'Büyük Turbo & Cooler',  mult: 1.00, cost: 1400, preview: '%100 İvme' },
-          { level: 3, name: 'Stage 3 Yarış Motoru',  mult: 1.16, cost: 2800, preview: '%116 İvme' }
+          { level: 0, name: 'Stok 1.6 Motor',         mult: 0.72, cost: 0,    preview: '%72 İvme' },
+          { level: 1, name: 'Stage 1 Hava & Yazılım', mult: 0.86, cost: 500,  preview: '%86 İvme' },
+          { level: 2, name: 'Büyük Turbo & Cooler',   mult: 1.00, cost: 1400, preview: '%100 İvme' },
+          { level: 3, name: 'Stage 3 Yarış Motoru',   mult: 1.16, cost: 3200, preview: '%116 İvme' }
         ]
       },
       topSpeed: {
         id: 'topSpeed',
         storageKey: 'upgradeTopSpeed',
         icon: '🏁',
-        title: 'Son Hız (Şanzıman / Yazılım)',
+        title: 'Son Hız (Şanzıman)',
         tiers: [
-          { level: 0, name: 'Stok Şanzıman',         mult: 0.75, cost: 0,    preview: '176 km/h' },
-          { level: 1, name: 'Hız Limiti İptali',     mult: 0.88, cost: 600,  preview: '207 km/h' },
-          { level: 2, name: 'Uzun 6 İleri Oran',     mult: 1.00, cost: 1400, preview: '235 km/h' },
-          { level: 3, name: 'Stage 3 Otoban ECU',    mult: 1.13, cost: 2800, preview: '266 km/h' }
+          { level: 0, name: 'Stok Şanzıman',          mult: 0.75, cost: 0,    preview: '176 km/h' },
+          { level: 1, name: 'Hız Limiti İptali',      mult: 0.88, cost: 550,  preview: '207 km/h' },
+          { level: 2, name: 'Uzun 6 İleri Oran',      mult: 1.00, cost: 1500, preview: '235 km/h' },
+          { level: 3, name: 'Stage 3 Otoban ECU',     mult: 1.13, cost: 3500, preview: '266 km/h' }
+        ]
+      },
+      led: {
+        id: 'led',
+        storageKey: 'upgradeLed',
+        icon: '💡',
+        title: 'Şimşek LED / Zenon',
+        tiers: [
+          { level: 0, name: 'Halojen Standart',       range: 68,  yieldDelay: 0.36, glowMult: 1.00, colorHex: 0xffe49e, cost: 0,    preview: '68m / 0.36s' },
+          { level: 1, name: 'Beyaz LED Şimşek',       range: 84,  yieldDelay: 0.28, glowMult: 1.25, colorHex: 0xf0f9ff, cost: 450,  preview: '84m / 0.28s' },
+          { level: 2, name: '6000K Zenon Kiti',       range: 102, yieldDelay: 0.20, glowMult: 1.50, colorHex: 0xe0f2fe, cost: 1250, preview: '102m / 0.20s' },
+          { level: 3, name: 'Şimşek Bi-LED Pro',      range: 122, yieldDelay: 0.14, glowMult: 1.85, colorHex: 0xcffafe, cost: 2800, preview: '122m / 0.14s' }
+        ]
+      },
+      handling: {
+        id: 'handling',
+        storageKey: 'upgradeHandling',
+        icon: '🛞',
+        title: 'Fren & Coilover (Yol Tutuş)',
+        tiers: [
+          { level: 0, name: 'Stok Süspansiyon',       brakeMult: 1.00, steerMult: 1.00, cost: 0,    preview: '%100 Fren / %100 Makas' },
+          { level: 1, name: 'Spor Balata & Yay',      brakeMult: 1.14, steerMult: 1.10, cost: 450,  preview: '%114 Fren / %110 Makas' },
+          { level: 2, name: 'Yarış Disk & Coilover',  brakeMult: 1.28, steerMult: 1.20, cost: 1300, preview: '%128 Fren / %120 Makas' },
+          { level: 3, name: 'Brembo & Pro Coilover',  brakeMult: 1.42, steerMult: 1.32, cost: 2900, preview: '%142 Fren / %132 Makas' }
+        ]
+      },
+      nitro: {
+        id: 'nitro',
+        storageKey: 'upgradeNitro',
+        icon: '🔥',
+        title: 'Nitro / Turbo Kiti',
+        tiers: [
+          { level: 0, name: 'Stok Nitro Tüpü',        regenMult: 1.00, drainMult: 1.000, cost: 0,    preview: '%100 Dolum / %100 Süre' },
+          { level: 1, name: 'Hızlı Dolum Valfi',      regenMult: 1.20, drainMult: 0.850, cost: 500,  preview: '%120 Dolum / %118 Süre' },
+          { level: 2, name: 'Çift Enjektör Kiti',     regenMult: 1.45, drainMult: 0.725, cost: 1400, preview: '%145 Dolum / %138 Süre' },
+          { level: 3, name: 'Stage 3 Turbo-NOS',      regenMult: 1.75, drainMult: 0.625, cost: 3100, preview: '%175 Dolum / %160 Süre' }
         ]
       }
     },
@@ -289,14 +338,14 @@
     EDS_INTERVAL_METERS: 3000, // 3 km between EDS radar checks
     POLICE_CHASE_ESCAPE_DIST: 850, // meters needed to lose the police cruiser
 
-    // Dynamic Mini-Missions Pool
+    // Mini Street Missions Pool (3 active missions per run; shown in Start & Pause, toast-only during driving)
     MISSIONS: [
-      { id: 'near_miss',     icon: '✂️', title: '5 Yakın Makas Yap',          type: 'near_miss',     target: 5,   rewardScore: 1200, rewardCash: 260 },
-      { id: 'high_speed',    icon: '🚀', title: '175+ km/h Hızda 5 sn Kal',   type: 'high_speed',    target: 5,   rewardScore: 1400, rewardCash: 300 },
-      { id: 'wrong_way',     icon: '⚡', title: 'Ters Şeritte 350m Git',      type: 'wrong_way',     target: 350, rewardScore: 1600, rewardCash: 360 },
-      { id: 'high_beam',     icon: '💡', title: '2 Araca Selektörle Yol Aç',  type: 'high_beam',     target: 2,   rewardScore: 1000, rewardCash: 220 },
-      { id: 'nitro_dist',    icon: '🔥', title: 'Nitro ile 300m Uç',          type: 'nitro_dist',    target: 300, rewardScore: 1300, rewardCash: 280 },
-      { id: 'police_escape', icon: '🚨', title: 'Polis Takibini Atlat',       type: 'police_escape', target: 1,   rewardScore: 2200, rewardCash: 500 }
+      { id: 'high_beam_4',      icon: '💡', title: 'Tek turda 4 araca selektörle yol verdir', type: 'high_beam',      target: 4,    unit: '',  rewardScore: 800,  rewardCash: 250 },
+      { id: 'triple_buff',      icon: '🔥', title: 'Monster + Sigara + İltifat aynı anda aç', type: 'triple_buff',    target: 1,    unit: '',  rewardScore: 1000, rewardCash: 350 },
+      { id: 'fast_near_miss_5', icon: '✂️', title: '140 km/s üstünde 5 yakın geçiş yap',      type: 'fast_near_miss', target: 5,    unit: '',  rewardScore: 900,  rewardCash: 300 },
+      { id: 'clean_dist_1500',  icon: '🛡️', title: 'Çarpmadan 1.5 km ilerle',                 type: 'clean_dist',     target: 1500, unit: 'm', rewardScore: 850,  rewardCash: 250 },
+      { id: 'nitro_use_3',      icon: '⚡', title: 'Tek turda 3 kez nitro kullan',            type: 'nitro_use',      target: 3,    unit: '',  rewardScore: 700,  rewardCash: 200 },
+      { id: 'police_escape_1',  icon: '🚨', title: 'Polis takibinden yakalanmadan kurtul',    type: 'police_escape',  target: 1,    unit: '',  rewardScore: 1200, rewardCash: 400 }
     ],
 
     // Achievements / Badges
@@ -308,7 +357,7 @@
       { id: 'aksaray_krali',    icon: '👑', name: 'Aksaray Kralı',     desc: 'Tek turda 30.000 puana ulaş',                  rewardCash: 800 },
       { id: 'modifiyeci',       icon: '🔧', name: 'Cadde Modifiyeci',  desc: 'Garajdan araç veya parça özelleştir',         rewardCash: 200 },
       { id: 'dj_kaset',         icon: '📼', name: 'DJ Kaset',          desc: 'Kendi MP3 parçanı teybe takıp çal',           rewardCash: 250 },
-      { id: 'kiskanclik_krizi', icon: '😡', name: 'Kıskançlık Krizi',  desc: 'Kaldırımdakilere laf atıp trip ye',           rewardCash: 200 },
+      { id: 'romantik_sofor',   icon: '💖', name: 'Romantik Şoför',    desc: 'Yan koltuğa iltifat edip gönlünü kazan',      rewardCash: 200 },
       { id: 'roket_200',        icon: '🚀', name: '200+ Roket',        desc: '200 km/h hız sınırını aş',                    rewardCash: 350 },
       { id: 'gorev_ustasi',     icon: '🎯', name: 'Görev Ustası',      desc: 'Toplam 3 dinamik görev tamamla',              rewardCash: 450 }
     ],
@@ -341,22 +390,20 @@
       'Yol bizim değil ama şerit senin de değil! 😤'
     ],
 
-    FLIRT_LINES: [
-      'Ooo hanımefendi güneş gibi parlıyorsunuz! 😉🔥',
-      'Aksaray bugün ekstra sıcak sanki! 😎✨',
-      'Maşallah yürüyüşe bak, yollar şenlendi! 😉',
-      'Bi kahve ısmarlayalım mı Aksaray Kahvecisi\'nde? ☕😉'
+    COMPLIMENT_LINES: [
+      'Bugün her zamankinden de güzelsin aşkım 💖',
+      'Yanımda sen olunca bu yollar hiç bitmesin ✨',
+      'Bu elbise sana fena yakışmış sevgilim 😍',
+      'Aksaray\'ın en güzel manzarası yanımda ❤️'
     ],
 
-    GF_JEALOUS_LINES: [
-      'NE DİYOSUN SEN BE?! ÖNÜNE BAK İNDİR BENİ! 😡🔥',
-      'GÖZÜNÜ OYARIM SENİN KİME LAF ATIYOSUN?! 🤬💢',
-      'BEN BURDA OTURURKEN Mİ?! Bİ DAHA YAP BAKALIM! 😤🔥',
-      'ÇEK SAĞA İNİYORUM! YAZIKLAR OLSUN SANA! 😡💔',
-      'Siyah elbise giydim senin baktığın yere bak! 😤💅',
-      'İndir beni şurada taksiye bineceğim! 🤬🚕',
-      'Kaldırımdakilere ıslık çalmak ha?! Evde görüşürüz! 😡⚡',
-      'YUH SANA! Gözün dışarıda kalmasın önüne bak! 🤬🔥'
+    GF_COMPLIMENT_REACT: [
+      'Ayy aşkım şımartıyorsun beni ya! 🥰💖',
+      'Utandırdın beni, gözün yolda olsun yakışıklı! 😊❤️',
+      'Senin yanında kendimi prenses gibi hissediyorum ✨💕',
+      'Hımm çok tatlısın, akşam kahveler benden! 😘☕',
+      'Kalbim hızlandı aşkım, harika sürüyorsun! 💓😍',
+      'Böyle iltifat edersen arabadan inmem bak! 🥰🔥'
     ],
 
     GF_GREET_LINES: [
@@ -501,6 +548,39 @@
     ]
   };
 
+  // Shared Stage Calculator (0 = STOK, 1-5 = STG 1, 6-10 = STG 2, 11-15 = STG 3; stockTestMode forces STOK)
+  function computeStageInfo(gCfg) {
+    const clampTier = (v) => Math.max(0, Math.min(3, Math.floor(Number(v) || 0)));
+    const ownedTotal =
+      clampTier(gCfg && gCfg.upgradeAccel) +
+      clampTier(gCfg && gCfg.upgradeTopSpeed) +
+      clampTier(gCfg && gCfg.upgradeLed) +
+      clampTier(gCfg && gCfg.upgradeHandling) +
+      clampTier(gCfg && gCfg.upgradeNitro);
+    const stockTest = !!(gCfg && gCfg.stockTestMode);
+    const activeTotal = stockTest ? 0 : ownedTotal;
+
+    const toMeta = (tot) => {
+      if (tot <= 0) return { label: 'STOK', num: 0, cls: 'stage-stok' };
+      if (tot <= 5) return { label: 'STG 1', num: 1, cls: 'stage-1' };
+      if (tot <= 10) return { label: 'STG 2', num: 2, cls: 'stage-2' };
+      return { label: 'STG 3', num: 3, cls: 'stage-3' };
+    };
+    const act = toMeta(activeTotal);
+    const own = toMeta(ownedTotal);
+    return {
+      stage: act.label,
+      stageNum: act.num,
+      stageClass: act.cls,
+      activeTotal,
+      ownedTotal,
+      ownedStage: own.label,
+      ownedStageNum: own.num,
+      stockTestMode: stockTest
+    };
+  }
+
   CC.MathUtil = MathUtil;
   CC.CONFIG = CONFIG;
+  CC.computeStageInfo = computeStageInfo;
 })(window.CaddeCity = window.CaddeCity || {});
