@@ -4,6 +4,18 @@
   const M = CC.MathUtil;
   const CFG = CC.CONFIG;
 
+  // Deterministic 32-bit PRNG (Mulberry32) used ONLY in Online Multiplayer mode
+  // so every player in the same room spawns identical traffic waves from the shared room seed.
+  function createMulberry32(seed) {
+    let a = (Number(seed) >>> 0) || 1;
+    return function mulberry32() {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
   const SAMPLE_PLATES = [
     '68 AKS 068', '68 EGE 412', '34 IST 412', '68 CAD 680',
     '34 BJK 190', '06 ANK 771', '68 HSK 168', '35 IZM 619',
@@ -65,6 +77,9 @@
       this.pool = [];
       this.POOL_SIZE = POOL_BLUEPRINT.length; // 24 pre-allocated pooled vehicles
       this.createdMeshesCount = 0;
+      this.onlineMode = false;
+      this._onlineSeed = 0;
+      this._rng = null;
 
       // Fast lookup map for vehicle type definitions
       this.typeMap = Object.create(null);
@@ -1986,10 +2001,10 @@
 
     // Pull a matching inactive vehicle from the Object Pool (zero allocations!)
     _acquireFromPool(preferredTypes) {
-      const start = Math.floor(Math.random() * this.POOL_SIZE);
+      const start = Math.floor(this._rand() * this.POOL_SIZE);
       if (preferredTypes && preferredTypes.length > 0) {
         // Pick a random preferred type first for variety, then scan remaining preferred types
-        const tStart = Math.floor(Math.random() * preferredTypes.length);
+        const tStart = Math.floor(this._rand() * preferredTypes.length);
         for (let tOff = 0; tOff < preferredTypes.length; tOff++) {
           const wantId = preferredTypes[(tStart + tOff) % preferredTypes.length];
           for (let k = 0; k < this.POOL_SIZE; k++) {
@@ -2006,8 +2021,25 @@
       return null;
     }
 
+    _rand() {
+      return this._rng ? this._rng() : Math.random();
+    }
+
+    setOnlineSync(enabled, seed = 0) {
+      if (enabled) {
+        this.onlineMode = true;
+        this._onlineSeed = (Number(seed) >>> 0) || 1;
+        this._rng = createMulberry32(this._onlineSeed);
+        this.endgamePhase = 0;
+      } else {
+        this.onlineMode = false;
+        this._onlineSeed = 0;
+        this._rng = null;
+      }
+    }
+
     setEndgamePhase(phase) {
-      this.endgamePhase = Math.max(0, Math.floor(Number(phase) || 0));
+      this.endgamePhase = this.onlineMode ? 0 : Math.max(0, Math.floor(Number(phase) || 0));
     }
 
     // Developer / verification helper: spawns a pooled 1M+ Undercover Police and/or 12m Long TIR cleanly ahead
@@ -2096,7 +2128,7 @@
       const lvlScaleOnc = 1 + (lvl - 1) * 0.009;
 
       if (speedMinOverride > 0 && speedMaxOverride >= speedMinOverride) {
-        const s = speedMinOverride + Math.random() * (speedMaxOverride - speedMinOverride);
+        const s = speedMinOverride + this._rand() * (speedMaxOverride - speedMinOverride);
         return laneIdx < 2 ? -s * lvlScaleOnc : s * lvlScale;
       }
 
@@ -2104,24 +2136,24 @@
         // Lane 2 (Sol Gidiş): agile/fluid fast lane (78..108 km/h)
         const lo = Math.max(78, typeDef.speedMin + 14);
         const hi = Math.max(lo + 12, Math.min(108, typeDef.speedMax + 6));
-        return (lo + Math.random() * (hi - lo)) * lvlScale;
+        return (lo + this._rand() * (hi - lo)) * lvlScale;
       }
       if (laneIdx === 3) {
         // Lane 3 (Sağ Gidiş): calm commercial/cruising lane (44..74 km/h)
         const lo = Math.max(44, typeDef.speedMin);
         const hi = Math.min(74, Math.max(lo + 10, typeDef.speedMax - 8));
-        return (lo + Math.random() * (hi - lo)) * lvlScale;
+        return (lo + this._rand() * (hi - lo)) * lvlScale;
       }
       if (laneIdx === 1) {
         // Lane 1 (Karşı İç): crisp urban oncoming tempo (-48..-68 km/h) — readable from afar, no empty corridor
         const lo = Math.max(48, typeDef.oncomingMin + 8);
         const hi = Math.max(lo + 10, Math.min(68, typeDef.oncomingMax + 4));
-        return -(lo + Math.random() * (hi - lo)) * lvlScaleOnc;
+        return -(lo + this._rand() * (hi - lo)) * lvlScaleOnc;
       }
       // Lane 0 (Karşı Dış): balanced commercial oncoming tempo (-38..-54 km/h)
       const lo = Math.max(38, typeDef.oncomingMin + 2);
       const hi = Math.min(54, Math.max(lo + 8, typeDef.oncomingMax - 2));
-      return -(lo + Math.random() * (hi - lo)) * lvlScaleOnc;
+      return -(lo + this._rand() * (hi - lo)) * lvlScaleOnc;
     }
 
     // Helper: checks if an active forward vehicle currently has another forward vehicle nearby in the opposite lane
@@ -2333,7 +2365,7 @@
     // Forces a wrong-way camper (>5s) back into normal forward lanes while guaranteeing >=1 forward lane stays open!
     _spawnOncomingRoadblock(zBase, difficultyLevel, playerSpeedKmh) {
       const lvl = M.clamp(difficultyLevel, 1, 10);
-      const rbSpd = -(54 + Math.min(14, lvl * 1.3) + Math.random() * 6); // -55..-72 km/h synchronized side-by-side pair
+      const rbSpd = -(54 + Math.min(14, lvl * 1.3) + this._rand() * 6); // -55..-72 km/h synchronized side-by-side pair
 
       // Find a fair Z where neither oncoming lane clips AND at least 1 forward lane is guaranteed open at crossing
       let chosenZ = null;
@@ -2417,14 +2449,14 @@
       tc.lcTimer = 0;
       tc.lcForcedByPlayer = false;
       tc.lcLedLevel = 0;
-      tc.lcCooldown = 3.8 + Math.random() * Math.max(2.5, 7.5 - difficultyLevel * 0.45);
+      tc.lcCooldown = 3.8 + this._rand() * Math.max(2.5, 7.5 - difficultyLevel * 0.45);
       tc.isYieldScenario = !!(opts && opts.isYield);
       // Realistic ~32-34% stubborn drivers (higher on commercial/doblo/taxi/sahin; 0% on dedicated mission yield cruisers!)
       if (!oncoming && !tc.isYieldScenario) {
         const stubProb = (tc.type.id === 'doblo' || tc.type.id === 'taxi' || tc.type.id === 'sahin')
           ? 0.38
           : (tc.type.id === 'truck' || tc.type.id === 'minibus') ? 0.45 : 0.28;
-        tc.stubborn = Math.random() < stubProb;
+        tc.stubborn = this._rand() < stubProb;
         // Symmetric safety: if this stubborn Lane 2 car would cross an existing Lane 1 oncoming car inside the player's
         // approach zone, keep it yieldable so the player ALWAYS has a clean escape (never a no-escape wall)!
         if (tc.stubborn && laneIdx === 2) {
@@ -2546,7 +2578,7 @@
       if (this.endgamePhase >= 1 && !policeActive && pSpd >= 95 && d.distSinceUndercover >= 320) {
         d.distSinceUndercover = 0;
         d.lastPatternName = 'e90_undercover';
-        const ucLane = (d.rightLaneReserveM > 0 || Math.random() < 0.45) ? 2 : 3;
+        const ucLane = (d.rightLaneReserveM > 0 || this._rand() < 0.45) ? 2 : 3;
         this._pushPatternStep(ucLane, LANE_TYPES_UNDERCOVER_ONLY, 0, 74, 90, false, 'undercover');
         this._patternBreathAfter = 0.65;
         return;
@@ -2563,15 +2595,15 @@
       }
 
       // Weighted selection of rhythmic traffic patterns scaling smoothly with difficulty level
-      const roll = Math.random();
+      const roll = this._rand();
       const slalomChance = 0.36 + (lvl - 1) * 0.018;  // 36% at Lv1 -> ~52% at Lv10
       const convoyChance = 0.24 + (lvl - 1) * 0.014;  // 24% at Lv1 -> ~36% at Lv10
 
       if (roll < slalomChance) {
         // PATTERN A: Makas Slalomu (3-4 diagonally alternating vehicles across Lanes 2 & 3)
         d.lastPatternName = 'makas_slalom';
-        const count = (lvl >= 2 && Math.random() < 0.60 && !policeActive) ? 4 : 3;
-        let lane = Math.random() < 0.5 ? 2 : 3;
+        const count = (lvl >= 2 && this._rand() < 0.60 && !policeActive) ? 4 : 3;
+        let lane = this._rand() < 0.5 ? 2 : 3;
         // Balanced speed band so slalom cars stay cleanly diagonally staggered and NEVER collapse into a wall!
         const baseLo = 72;
         const baseHi = 82;
@@ -2589,7 +2621,7 @@
           lane = lane === 2 ? 3 : 2;
         }
         // Crisp 0.90-1.35s breathing room after completing a multi-car slalom wave
-        this._patternBreathAfter = 0.90 + Math.random() * 0.45;
+        this._patternBreathAfter = 0.90 + this._rand() * 0.45;
         return;
       }
 
@@ -2597,7 +2629,7 @@
         // PATTERN B: Kademeli Yoğunluk (2 calm commercial vehicles in Lane 3 + offset Lane 2 cruiser with guaranteed open escape corridor)
         d.lastPatternName = 'staggered_convoy';
         const convoyGap = M.clamp(24 + (pSpd / 280) * 8, 24, 34);
-        const fastPullAhead = Math.random() < 0.65;
+        const fastPullAhead = this._rand() < 0.65;
         if (fastPullAhead) {
           this._pushPatternStep(3, LANE_TYPES_RIGHT_CONVOY, 0, 50, 62, false, 'convoy');
           this._pushPatternStep(3, LANE_TYPES_RIGHT_CALM, convoyGap, 50, 62, false, 'convoy');
@@ -2608,7 +2640,7 @@
           this._pushPatternStep(3, LANE_TYPES_RIGHT_CALM, convoyGap, 54, 62, false, 'convoy');
         }
         // Crisp 0.85-1.25s breathing gap after staggered convoy
-        this._patternBreathAfter = 0.85 + Math.random() * 0.40;
+        this._patternBreathAfter = 0.85 + this._rand() * 0.40;
         return;
       }
 
@@ -2618,7 +2650,7 @@
       if (d.rightLaneReserveM > 0) {
         lane = 2;
       } else {
-        lane = (d.lastSoloLane === 3) ? (Math.random() < 0.58 ? 2 : 3) : (Math.random() < 0.62 ? 3 : 2);
+        lane = (d.lastSoloLane === 3) ? (this._rand() < 0.58 ? 2 : 3) : (this._rand() < 0.62 ? 3 : 2);
       }
       d.lastSoloLane = lane;
       this._pushPatternStep(
@@ -2630,7 +2662,7 @@
         false,
         'solo'
       );
-      this._patternBreathAfter = ((d.wavesCompleted % 6) === 5) ? (0.85 + Math.random() * 0.35) : 0;
+      this._patternBreathAfter = ((d.wavesCompleted % 6) === 5) ? (0.85 + this._rand() * 0.35) : 0;
     }
 
     _updateDirector(dt, car, difficultyLevel) {
@@ -2652,7 +2684,11 @@
       // Anti-Camping Continuous Wrong-Way Timer (Zero-GC!)
       // 0-5s: Fair overtaking window; >5s: escalating oncoming pressure & side-by-side oncoming roadblocks!
       // Returning to normal forward lanes for >= 1.75s smoothly resets the camping counter.
-      if (car.x < -0.55 && pSpd > 35) {
+      if (this.onlineMode) {
+        d.wrongWayDuration = 0;
+        d.normalLaneStayTimer = 0;
+        d.campingPressure = 0;
+      } else if (car.x < -0.55 && pSpd > 35) {
         d.wrongWayDuration += dt;
         d.normalLaneStayTimer = 0;
       } else if (car.x >= -0.35) {
@@ -2664,7 +2700,7 @@
           d.wrongWayDuration = Math.max(0, d.wrongWayDuration - dt * 0.35);
         }
       }
-      d.campingPressure = d.wrongWayDuration > 5.0 ? M.clamp((d.wrongWayDuration - 5.0) / 5.0, 0, 1) : 0;
+      d.campingPressure = this.onlineMode ? 0 : (d.wrongWayDuration > 5.0 ? M.clamp((d.wrongWayDuration - 5.0) / 5.0, 0, 1) : 0);
       const campPressure = d.campingPressure;
 
       // Speed-adaptive active caps:
@@ -2715,7 +2751,7 @@
               const spawnedFwd = this._activateVehicle(
                 step.lane,
                 step.types,
-                fogZ - Math.random() * 12,
+                fogZ - this._rand() * 12,
                 lvl,
                 pSpd,
                 { speedMin: step.speedMin, speedMax: step.speedMax, isYield: step.isYield, tag: step.tag }
@@ -2735,7 +2771,7 @@
                   this._patternBreathAfter = 0;
                 }
                 const baseDist = M.lerp(28, 14, (lvl - 1) / 9);
-                d.nextForwardTriggerM = baseDist * (0.84 + Math.random() * 0.28);
+                d.nextForwardTriggerM = baseDist * (0.84 + this._rand() * 0.28);
               }
             } else {
               d.forwardMeterAccum = step.waitMeters;
@@ -2749,7 +2785,7 @@
             this._activateVehicle(
               s0.lane,
               s0.types,
-              fogZ - Math.random() * 12,
+              fogZ - this._rand() * 12,
               lvl,
               pSpd,
               { speedMin: s0.speedMin, speedMax: s0.speedMax, isYield: s0.isYield, tag: s0.tag }
@@ -2763,7 +2799,7 @@
                 this._patternBreathAfter = 0;
               }
               const baseDist = M.lerp(28, 14, (lvl - 1) / 9);
-              d.nextForwardTriggerM = baseDist * (0.84 + Math.random() * 0.28);
+              d.nextForwardTriggerM = baseDist * (0.84 + this._rand() * 0.28);
             }
           }
         }
@@ -2784,7 +2820,7 @@
             const placedRb = this._spawnOncomingRoadblock(rbZ, lvl, pSpd);
             if (placedRb) {
               d.roadblockDistAccum = 0;
-              d.nextRoadblockDistM = M.lerp(135, 95, campPressure) + Math.random() * 22;
+              d.nextRoadblockDistM = M.lerp(135, 95, campPressure) + this._rand() * 22;
               d.oncomingMeterAccum = 0;
               roadblockPending = false;
             }
@@ -2806,18 +2842,18 @@
       if (!roadblockPending && d.oncomingMeterAccum >= effectiveOncTrigger && activeOncoming < maxOncoming) {
         let oncLane;
         let targetedCamp = false;
-        if (d.wrongWayDuration > 5.0 && Math.random() < M.lerp(0.68, 0.86, campPressure)) {
+        if (d.wrongWayDuration > 5.0 && this._rand() < M.lerp(0.68, 0.86, campPressure)) {
           // Actively target the exact oncoming lane the camper is occupying!
           oncLane = car.x < -3.6 ? 0 : 1;
           targetedCamp = true;
         } else {
           // Normal baseline: balanced mix across Lane 0 (52%) & Lane 1 (48%) so neither lane is endlessly empty
-          oncLane = Math.random() < (0.46 + (lvl - 1) * 0.01) ? 1 : 0;
+          oncLane = this._rand() < (0.46 + (lvl - 1) * 0.01) ? 1 : 0;
         }
         const oncTypes = oncLane === 1
           ? LANE_TYPES_ONC_INNER
-          : ((this.endgamePhase >= 1 && campPressure <= 0.05 && Math.random() < 0.28) ? LANE_TYPES_ONC_OUTER_E90 : LANE_TYPES_ONC_OUTER);
-        const oncSpawnZ = this._getOncomingSpawnZ(pSpd) - Math.random() * 18;
+          : ((this.endgamePhase >= 1 && campPressure <= 0.05 && this._rand() < 0.28) ? LANE_TYPES_ONC_OUTER_E90 : LANE_TYPES_ONC_OUTER);
+        const oncSpawnZ = this._getOncomingSpawnZ(pSpd) - this._rand() * 18;
         const spawned = this._activateVehicle(oncLane, oncTypes, oncSpawnZ, lvl, pSpd, { tag: targetedCamp ? 'camp_target' : 'oncoming' });
         if (spawned) {
           if (targetedCamp) d.campingTargetedSpawns++;
@@ -2825,13 +2861,16 @@
         }
         d.oncomingMeterAccum = 0;
         d.nextOncomingTriggerM = spawned
-          ? (baseOnc + speedGapBonus) * campIntervalScale * (0.84 + Math.random() * 0.32)
+          ? (baseOnc + speedGapBonus) * campIntervalScale * (0.84 + this._rand() * 0.32)
           : (18 + speedGapBonus * 0.15);
       }
     }
 
     // ==================== 5. RESET & INITIAL BOULEVARD POPULATION ====================
     reset(difficultyLevel = 1) {
+      if (this.onlineMode && this._onlineSeed > 0) {
+        this._rng = createMulberry32(this._onlineSeed);
+      }
       this.stopPoliceChase(true);
       this.stopRivalDuel();
       if (this.police) this.police.cooldown = 6;
@@ -3039,7 +3078,7 @@
               tc.lcCooldown <= 0 && lvl >= 2 && tc.z < -56 && tc.z > -195) {
             // Occasional level-scaled organic lane change (never creates walls, never moves TIR into Lane 2)
             const chance = (0.028 + (lvl - 1) * 0.011) * dt;
-            if (Math.random() < chance) {
+            if (this._rand() < chance) {
               const altLane = tc.laneIdx === 2 ? 3 : 2;
               if (this._canShiftToLane(tc, altLane, car.x, car.speed, false)) {
                 tc.lcState = 'signaling';
@@ -3097,7 +3136,7 @@
               tc.lcDir = 0;
               tc.lcForcedByPlayer = false;
               tc.isYieldScenario = false;
-              tc.lcCooldown = 4.5 + Math.random() * 5.5;
+              tc.lcCooldown = 4.5 + this._rand() * 5.5;
             }
           } else {
             tc.bodyTilt.rotation.z = M.expDamp(tc.bodyTilt.rotation.z, 0, 10, dt);
@@ -3348,7 +3387,7 @@
       if (targetAhead.stubborn) {
         if (!targetAhead.stubbornChecked) {
           targetAhead.stubbornChecked = true;
-          if (Math.random() >= persuadeChance) {
+          if (this._rand() >= persuadeChance) {
             targetAhead.stubbornRefused = true;
           }
         }
@@ -3363,7 +3402,7 @@
       }
 
       // Rule 3: Natural Human Reaction Delay (0.35s–0.65s range) + Smooth Lane-Change Glide
-      const humanDelay = M.clamp(baseYieldDelay * (0.90 + Math.random() * 0.22), 0.32, 0.68);
+      const humanDelay = M.clamp(baseYieldDelay * (0.90 + this._rand() * 0.22), 0.32, 0.68);
       targetAhead.lcState = 'signaling';
       targetAhead.targetLaneIdx = preferredLane;
       targetAhead.lcDir = preferredLane > targetAhead.laneIdx ? 1 : -1;

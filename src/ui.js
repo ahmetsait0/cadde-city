@@ -58,6 +58,29 @@
 
       // Start & End Screen Stats + Nickname + Leaderboard Elements
       this.startBtn = document.getElementById('start-btn');
+      this.openOnlineBtn = document.getElementById('open-online-btn');
+      this.onlineModal = document.getElementById('online-modal');
+      this.onlineCloseBtn = document.getElementById('online-close-btn');
+      this.onlineStatusBanner = document.getElementById('online-status-banner');
+      this.onlineEntryView = document.getElementById('online-entry-view');
+      this.onlineRoomView = document.getElementById('online-room-view');
+      this.onlinePaneHost = document.getElementById('online-pane-host');
+      this.onlinePaneJoin = document.getElementById('online-pane-join');
+      this.onlineCreateBtn = document.getElementById('online-create-btn');
+      this.onlineCodeInput = document.getElementById('online-code-input');
+      this.onlineJoinBtn = document.getElementById('online-join-btn');
+      this.onlineRoomCodeEl = document.getElementById('online-room-code');
+      this.onlineCopyCodeBtn = document.getElementById('online-copy-code-btn');
+      this.onlineShareLinkBtn = document.getElementById('online-share-link-btn');
+      this.onlineSettingsRole = document.getElementById('online-settings-role');
+      this.onlinePlayersCount = document.getElementById('online-players-count');
+      this.onlinePlayersList = document.getElementById('online-players-list');
+      this.onlineLeaveBtn = document.getElementById('online-leave-btn');
+      this.onlineReadyBtn = document.getElementById('online-ready-btn');
+      this.onlineStartRaceBtn = document.getElementById('online-start-race-btn');
+      this.onlineCountdownEl = document.getElementById('online-countdown');
+      this.onlineCountdownNum = document.getElementById('online-countdown-num');
+      this.onlineCountdownSub = document.getElementById('online-countdown-sub');
       this.nickBox = document.getElementById('nick-box');
       this.nicknameInput = document.getElementById('nickname-input');
       this.nicknameCount = document.getElementById('nickname-count');
@@ -194,6 +217,78 @@
       });
 
       this.startBtn.addEventListener('click', () => cb.onStartGame());
+      if (this.openOnlineBtn) {
+        this.openOnlineBtn.addEventListener('click', () => {
+          if (cb.onOpenOnline) cb.onOpenOnline();
+        });
+      }
+      if (this.onlineCloseBtn) {
+        this.onlineCloseBtn.addEventListener('click', () => {
+          if (cb.onCloseOnline) cb.onCloseOnline();
+        });
+      }
+      document.querySelectorAll('[data-online-tab]').forEach(btn => {
+        btn.addEventListener('click', () => this.setOnlineTab(btn.dataset.onlineTab));
+      });
+      if (this.onlineCreateBtn) {
+        this.onlineCreateBtn.addEventListener('click', () => {
+          if (cb.onOnlineCreateRoom) cb.onOnlineCreateRoom();
+        });
+      }
+      if (this.onlineCodeInput) {
+        this.onlineCodeInput.addEventListener('input', () => {
+          this.onlineCodeInput.value = this.onlineCodeInput.value.replace(/\D/g, '').slice(0, 4);
+        });
+        this.onlineCodeInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && cb.onOnlineJoinRoom) {
+            cb.onOnlineJoinRoom(this.onlineCodeInput.value);
+          }
+        });
+      }
+      if (this.onlineJoinBtn) {
+        this.onlineJoinBtn.addEventListener('click', () => {
+          if (cb.onOnlineJoinRoom) cb.onOnlineJoinRoom(this.onlineCodeInput ? this.onlineCodeInput.value : '');
+        });
+      }
+      if (this.onlineCopyCodeBtn) {
+        this.onlineCopyCodeBtn.addEventListener('click', () => {
+          if (cb.onOnlineCopyCode) cb.onOnlineCopyCode();
+        });
+      }
+      if (this.onlineShareLinkBtn) {
+        this.onlineShareLinkBtn.addEventListener('click', () => {
+          if (cb.onOnlineShareLink) cb.onOnlineShareLink();
+        });
+      }
+      document.querySelectorAll('[data-online-rule]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (!btn.disabled && cb.onOnlineUpdateSettings) {
+            cb.onOnlineUpdateSettings({ rule: btn.dataset.onlineRule });
+          }
+        });
+      });
+      document.querySelectorAll('[data-online-dist]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (!btn.disabled && cb.onOnlineUpdateSettings) {
+            cb.onOnlineUpdateSettings({ distanceKm: Number(btn.dataset.onlineDist) });
+          }
+        });
+      });
+      if (this.onlineReadyBtn) {
+        this.onlineReadyBtn.addEventListener('click', () => {
+          if (cb.onOnlineToggleReady) cb.onOnlineToggleReady();
+        });
+      }
+      if (this.onlineStartRaceBtn) {
+        this.onlineStartRaceBtn.addEventListener('click', () => {
+          if (cb.onOnlineStartRace) cb.onOnlineStartRace();
+        });
+      }
+      if (this.onlineLeaveBtn) {
+        this.onlineLeaveBtn.addEventListener('click', () => {
+          if (cb.onOnlineLeaveRoom) cb.onOnlineLeaveRoom();
+        });
+      }
 
       // Nickname input live validation & persistence
       if (this.nicknameInput) {
@@ -746,6 +841,9 @@
       }
       if (this.startBtn) {
         this.startBtn.disabled = !check.valid;
+      }
+      if (this.openOnlineBtn) {
+        this.openOnlineBtn.disabled = !check.valid;
       }
       if (this.nickBox) {
         this.nickBox.classList.toggle('valid', check.valid);
@@ -1675,6 +1773,170 @@
       this.rageBubbleEl.classList.remove('show');
       clearTimeout(this._gfTid);
       clearTimeout(this._rageTid);
+    }
+
+    // ==================== ONLINE LOBBY & COUNTDOWN UI ====================
+    setOnlineModalOpen(open) {
+      if (!this.onlineModal) return;
+      this.onlineModal.classList.toggle('hidden', !open);
+    }
+
+    setOnlineTab(tab) {
+      const isJoin = tab === 'join';
+      document.querySelectorAll('[data-online-tab]').forEach(b => {
+        b.classList.toggle('active', b.dataset.onlineTab === (isJoin ? 'join' : 'host'));
+      });
+      if (this.onlinePaneHost) this.onlinePaneHost.classList.toggle('hidden', isJoin);
+      if (this.onlinePaneJoin) this.onlinePaneJoin.classList.toggle('hidden', !isJoin);
+      if (isJoin && this.onlineCodeInput) {
+        setTimeout(() => { try { this.onlineCodeInput.focus(); } catch (e) {} }, 40);
+      }
+    }
+
+    setOnlineJoinCode(code) {
+      if (this.onlineCodeInput) {
+        this.onlineCodeInput.value = String(code || '').replace(/\D/g, '').slice(0, 4);
+      }
+    }
+
+    setOnlineStatus(msg, level = 'info') {
+      if (!this.onlineStatusBanner) return;
+      if (!msg) {
+        this.onlineStatusBanner.classList.add('hidden');
+        this.onlineStatusBanner.textContent = '';
+        this.onlineStatusBanner.className = 'online-status-banner hidden';
+        return;
+      }
+      this.onlineStatusBanner.textContent = msg;
+      this.onlineStatusBanner.className = 'online-status-banner' + (level === 'error' ? ' error' : level === 'warn' ? ' warn' : '');
+    }
+
+    renderOnlineLobby(state) {
+      if (!this.onlineEntryView || !this.onlineRoomView) return;
+      const inRoom = !!(state && state.connected && state.roomCode);
+      const busy = !!(state && state.connecting);
+
+      this.onlineEntryView.classList.toggle('hidden', inRoom);
+      this.onlineRoomView.classList.toggle('hidden', !inRoom);
+      if (this.onlineCreateBtn) this.onlineCreateBtn.disabled = busy;
+      if (this.onlineJoinBtn) this.onlineJoinBtn.disabled = busy;
+
+      if (!inRoom) return;
+
+      if (this.onlineRoomCodeEl) this.onlineRoomCodeEl.textContent = state.roomCode;
+      if (this.onlineSettingsRole) {
+        this.onlineSettingsRole.textContent = state.isHost ? '👑 SEN (HOST)' : '👀 CANLI';
+      }
+
+      const rule = (state.settings && state.settings.rule) || 'stock';
+      const distKm = (state.settings && state.settings.distanceKm) || 2;
+      const canEdit = !!(state.isHost && state.settings && state.settings.phase === 'lobby');
+
+      document.querySelectorAll('[data-online-rule]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.onlineRule === rule);
+        btn.disabled = !canEdit;
+      });
+      document.querySelectorAll('[data-online-dist]').forEach(btn => {
+        btn.classList.toggle('active', Number(btn.dataset.onlineDist) === distKm);
+        btn.disabled = !canEdit;
+      });
+
+      const players = Array.isArray(state.players) ? state.players : [];
+      if (this.onlinePlayersCount) {
+        this.onlinePlayersCount.textContent = `${players.length}/4`;
+      }
+
+      if (this.onlinePlayersList) {
+        const frag = document.createDocumentFragment();
+        const paints = CFG.PAINT_COLORS || [];
+        for (let i = 0; i < 4; i++) {
+          const p = players[i];
+          const row = document.createElement('div');
+          if (!p) {
+            row.className = 'online-player-row is-empty';
+            row.textContent = 'Boş slot — arkadaşın bekleniyor...';
+            frag.appendChild(row);
+            continue;
+          }
+          const isMe = p.id === state.myId;
+          row.className = 'online-player-row' + (isMe ? ' is-me' : '');
+
+          const main = document.createElement('div');
+          main.className = 'online-player-main';
+
+          const dot = document.createElement('span');
+          dot.className = 'online-color-dot';
+          const pDef = paints.find(c => c.id === p.paintColor);
+          dot.style.background = pDef ? pDef.css : '#ef4444';
+          main.appendChild(dot);
+
+          const nick = document.createElement('span');
+          nick.className = 'online-player-nick';
+          nick.textContent = (p.isHost ? '👑 ' : '') + p.nickname + (isMe ? ' (Sen)' : '');
+          main.appendChild(nick);
+
+          if (p.plate) {
+            const plate = document.createElement('span');
+            plate.className = 'lb-plate';
+            const tr = document.createElement('span');
+            tr.className = 'lb-plate-tr';
+            tr.textContent = 'TR';
+            const txt = document.createElement('span');
+            txt.className = 'lb-plate-txt';
+            txt.textContent = p.plate;
+            plate.appendChild(tr);
+            plate.appendChild(txt);
+            main.appendChild(plate);
+          }
+
+          const meta = document.createElement('div');
+          meta.className = 'online-player-meta';
+
+          const st = document.createElement('span');
+          st.className = 'lb-stage-badge ' + (p.stage === 'STG 3' ? 'stg3' : p.stage === 'STG 2' ? 'stg2' : p.stage === 'STG 1' ? 'stg1' : 'stok');
+          st.textContent = rule === 'stock' ? 'STOK' : (p.stage || 'STOK');
+          meta.appendChild(st);
+
+          const readyPill = document.createElement('span');
+          readyPill.className = 'online-ready-pill' + (p.ready || p.isHost ? ' ready' : '');
+          readyPill.textContent = p.isHost ? 'HOST' : (p.ready ? '✓ Hazır' : 'Bekliyor');
+          meta.appendChild(readyPill);
+
+          row.appendChild(main);
+          row.appendChild(meta);
+          frag.appendChild(row);
+        }
+        this.onlinePlayersList.textContent = '';
+        this.onlinePlayersList.appendChild(frag);
+      }
+
+      if (this.onlineReadyBtn) {
+        this.onlineReadyBtn.classList.toggle('hidden', !!state.isHost);
+        this.onlineReadyBtn.textContent = state.ready ? '⏳ Hazır İptal' : '✅ Hazırım';
+      }
+      if (this.onlineStartRaceBtn) {
+        this.onlineStartRaceBtn.classList.toggle('hidden', !state.isHost);
+        this.onlineStartRaceBtn.disabled = !state.canStart;
+        this.onlineStartRaceBtn.textContent = players.length < 2
+          ? '🏁 En az 2 sürücü gerekli'
+          : '🏁 Yarışı Başlat';
+      }
+    }
+
+    showOnlineCountdown(text, subText = '', isGo = false) {
+      if (!this.onlineCountdownEl) return;
+      if (!text) {
+        this.onlineCountdownEl.classList.add('hidden');
+        return;
+      }
+      this.onlineCountdownEl.classList.remove('hidden');
+      if (this.onlineCountdownNum) {
+        this.onlineCountdownNum.textContent = text;
+        this.onlineCountdownNum.classList.toggle('go', !!isGo);
+      }
+      if (this.onlineCountdownSub && subText) {
+        this.onlineCountdownSub.textContent = subText;
+      }
     }
   }
 

@@ -9,7 +9,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="manifest" href="manifest.json">
   <title>Cadde City — Aksaray Fiat Egea HD 3D Sürüş</title>
-  <link rel="stylesheet" href="styles/main.css?v=21">
+  <link rel="stylesheet" href="styles/main.css?v=22">
   <script src="lib/three.min.js?v=128" onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';document.head.appendChild(s);"></script>
   <script src="lib/GLTFLoader.js?v=128" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js';document.head.appendChild(s);"></script>
 </head>
@@ -337,7 +337,10 @@
           </div>
 
           <div class="modal-actions start-actions-grid">
-            <button class="btn-primary" id="start-btn" disabled>🚗 Oyuna Başla</button>
+            <div class="start-primary-row">
+              <button class="btn-primary" id="start-btn" disabled>🚗 Tek Kişilik Sür</button>
+              <button class="btn-online" id="open-online-btn" disabled>🌐 Online Kapışma <span class="online-pill-tag">1v1–4</span></button>
+            </div>
             <div class="start-sub-actions">
               <button class="btn-secondary" id="open-garage-btn">🔧 Garaj &amp; Modifiye</button>
               <button class="btn-secondary" id="open-badges-btn">🏅 Rozetler</button>
@@ -597,6 +600,125 @@
     </div>
   </div>
 
+  <!-- Online Kapışma (1v1 – 4 Kişi) Lobi Modalı -->
+  <div id="online-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="online-modal-title">
+    <div class="modal-card online-card">
+      <div class="online-head">
+        <div>
+          <div class="fiat-pill online-fiat-pill">SUPABASE REALTIME • CANLI KAPIŞMA</div>
+          <h2 id="online-modal-title">🌐 Online Kapışma (1v1 – 4 Kişi)</h2>
+        </div>
+        <button type="button" class="hud-btn" id="online-close-btn" title="Kapat">✕</button>
+      </div>
+
+      <div id="online-status-banner" class="online-status-banner hidden"></div>
+
+      <!-- 1. Bağlantı Öncesi Görünüm: Oda Kur / Odaya Katıl -->
+      <div id="online-entry-view" class="online-entry-view">
+        <div class="online-tabs" role="tablist">
+          <button type="button" class="online-tab active" data-online-tab="host">🏠 Oda Kur (Host)</button>
+          <button type="button" class="online-tab" data-online-tab="join">🔑 Odaya Katıl (Guest)</button>
+        </div>
+
+        <div id="online-pane-host" class="online-pane">
+          <p class="online-desc">
+            4 haneli özel oda kodu ve ortak trafik tohumu oluştur. Arkadaşlarını davet et, herkes aynı trafikte yan yana kapışsın!
+          </p>
+          <div class="online-info-pills">
+            <span>👥 Maks. 4 Oyuncu</span>
+            <span>🛣️ Birebir Aynı Trafik</span>
+            <span>👻 Temassız Adil Yarış</span>
+          </div>
+          <button type="button" class="btn-online online-action-btn" id="online-create-btn">🚀 Yeni Oda Kur</button>
+        </div>
+
+        <div id="online-pane-join" class="online-pane hidden">
+          <p class="online-desc">
+            Oda kurucusunun paylaştığı 4 haneli sayısal kodu girerek canlı lobiye katıl.
+          </p>
+          <div class="online-join-row">
+            <input
+              type="text"
+              id="online-code-input"
+              class="online-code-input"
+              inputmode="numeric"
+              maxlength="4"
+              placeholder="6842"
+              autocomplete="off"
+              spellcheck="false"
+              aria-label="4 haneli oda kodu"
+            >
+            <button type="button" class="btn-online online-join-btn" id="online-join-btn">🔌 Odaya Katıl</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Oda İçi Görünüm: Kod + Ayarlar + Canlı Oyuncu Listesi -->
+      <div id="online-room-view" class="online-room-view hidden">
+        <div class="online-code-banner">
+          <div class="online-code-left">
+            <span class="online-code-lbl">ODA KODU</span>
+            <span id="online-room-code" class="online-room-code">----</span>
+          </div>
+          <div class="online-code-actions">
+            <button type="button" class="hud-btn" id="online-copy-code-btn">📋 Kodu Kopyala</button>
+            <button type="button" class="hud-btn" id="online-share-link-btn">🔗 Link Paylaş</button>
+          </div>
+        </div>
+
+        <div class="online-room-grid">
+          <!-- Sol: Host Yarış Ayarları -->
+          <div class="online-settings-box">
+            <div class="online-box-title">
+              <span>⚙️ Yarış Ayarları</span>
+              <span id="online-settings-role" class="online-role-tag">HOST</span>
+            </div>
+
+            <div class="online-setting-group">
+              <div class="online-setting-lbl">Araç Kuralı</div>
+              <div class="online-seg-row" id="online-rule-group">
+                <button type="button" class="online-seg-btn active" data-online-rule="stock">🏁 Sadece Stok</button>
+                <button type="button" class="online-seg-btn" data-online-rule="free">🔥 Serbest Modifiye</button>
+              </div>
+            </div>
+
+            <div class="online-setting-group">
+              <div class="online-setting-lbl">Yarış Mesafesi</div>
+              <div class="online-seg-row online-seg-3" id="online-dist-group">
+                <button type="button" class="online-seg-btn active" data-online-dist="2">2 KM</button>
+                <button type="button" class="online-seg-btn" data-online-dist="4">4 KM</button>
+                <button type="button" class="online-seg-btn" data-online-dist="6">6 KM</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sağ: Canlı Presence Oyuncu Listesi (1–4 Kişi) -->
+          <div class="online-players-box">
+            <div class="online-box-title">
+              <span>👥 Odadaki Sürücüler</span>
+              <span id="online-players-count" class="online-count-tag">0/4</span>
+            </div>
+            <div id="online-players-list" class="online-players-list"></div>
+          </div>
+        </div>
+
+        <div class="online-room-footer">
+          <button type="button" class="btn-secondary online-leave-btn" id="online-leave-btn">🚪 Odadan Çık</button>
+          <div class="online-footer-right">
+            <button type="button" class="btn-secondary online-ready-btn hidden" id="online-ready-btn">✅ Hazırım</button>
+            <button type="button" class="btn-primary online-start-btn hidden" id="online-start-race-btn" disabled>🏁 Yarışı Başlat</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Senkronize 3 - 2 - 1 - GAZ! Geri Sayım Katmanı -->
+  <div id="online-countdown" class="online-countdown hidden" aria-live="assertive">
+    <div id="online-countdown-num" class="online-countdown-num">3</div>
+    <div id="online-countdown-sub" class="online-countdown-sub">ONLINE KAPIŞMA BAŞLIYOR</div>
+  </div>
+
   <!-- Mobil & Tablet Dikey Ekran Uyarısı (Yalnızca dokunmatik cihaz + dikey modda görünür) -->
   <div id="rotate-overlay" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="rotate-title">
     <div class="rotate-card">
@@ -628,7 +750,6 @@
   </div>
 
   <!-- Modüler Scriptler (file:// ve http:// uyumlu) -->
-  <script defer src="src/data/embeddedSong.js?v=4"></script>
   <script defer src="src/config.js?v=14"></script>
   <script defer src="src/storage.js?v=11"></script>
   <script defer src="src/leaderboard.js?v=7"></script>
@@ -636,11 +757,13 @@
   <script defer src="src/textures.js?v=21"></script>
   <script defer src="src/world.js?v=23"></script>
   <script defer src="src/playerCar.js?v=29"></script>
-  <script defer src="src/traffic.js?v=18"></script>
+  <script defer src="src/traffic.js?v=19"></script>
   <script defer src="src/minimap.js?v=7"></script>
   <script defer src="src/fx.js?v=13"></script>
   <script defer src="src/spotify.js?v=3"></script>
-  <script defer src="src/ui.js?v=17"></script>
-  <script defer src="src/main.js?v=40"></script>
+  <script defer src="src/supabaseConfig.js?v=1"></script>
+  <script defer src="src/multiplayer.js?v=1"></script>
+  <script defer src="src/ui.js?v=18"></script>
+  <script defer src="src/main.js?v=42"></script>
 </body>
 </html>

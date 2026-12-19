@@ -20,20 +20,6 @@
     });
   }
 
-  function decodeEmbeddedSongUrl() {
-    try {
-      const b64 = CC.EMBEDDED_SONG_B64;
-      if (!b64 || b64.length < 32) return null;
-      const bin = atob(b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      CC.EMBEDDED_SONG_B64 = null;
-      return URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
-    } catch (e) {
-      return null;
-    }
-  }
-
   function detectMobileDevice() {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -806,9 +792,7 @@
     htmlAudio.mozPreservesPitch = false;
     htmlAudio.webkitPreservesPitch = false;
 
-    const embeddedSongUrl = decodeEmbeddedSongUrl();
     const createdBlobUrls = [];
-    if (embeddedSongUrl) createdBlobUrls.push(embeddedSongUrl);
 
     window.addEventListener('beforeunload', () => {
       persistBestProgress();
@@ -887,15 +871,13 @@
         {
           title: 'BONCUK BONCUK', artist: 'DEEP CLUB REMIX', sub: 'AKLIMI ALDIN SEN • 1 DK',
           type: 'mp3', url: 'assets/music/boncuk-boncuk.mp3', pos: 0, color: '#14b8a6', color2: '#115e59'
+        },
+        {
+          title: 'SAKLA', artist: 'PINAR SOYKAN', sub: 'ERHAN BORAER REMIX',
+          type: 'mp3', url: 'assets/music/sakla.mp3', pos: 0, color: '#ec4899', color2: '#7c3aed'
         }
       ]
     };
-    if (embeddedSongUrl) {
-      tapeState.tracks.push({
-        title: 'SAKLA', artist: 'PINAR SOYKAN', sub: 'ERHAN BORAER REMIX',
-        type: 'mp3', url: embeddedSongUrl, pos: 0, color: '#ec4899', color2: '#7c3aed'
-      });
-    }
     tapeState.tracks.push({
       title: 'DÖN GEL', artist: 'KASET MIX', sub: 'OTO TEYP SENTEZ',
       type: 'synth', pos: 0, color: '#10b981', color2: '#0e7490'
@@ -1446,6 +1428,12 @@
       audio.attachMediaElement(htmlAudio);
       audio.setPaused(false);
 
+      // Guarantee Single Player always uses normal non-seeded traffic
+      onlineRun.active = false;
+      onlineRun.countdown = false;
+      traffic.setOnlineSync(false);
+      ui.showOnlineCountdown('');
+
       resetRunState();
       gameState = 'playing';
       pausedByPortrait = false;
@@ -1554,6 +1542,13 @@
       audio.updateHeliRotor(false, 0, false, 0);
       traffic.stopPoliceChase(true);
       traffic.stopRivalDuel();
+      traffic.setOnlineSync(false);
+      onlineRun.active = false;
+      onlineRun.countdown = false;
+      ui.showOnlineCountdown('');
+      if (multiplayer && multiplayer.connected) {
+        multiplayer.leaveRoom();
+      }
       world.setHighwayPhase(false, true, playerCar, envMaps, traffic);
 
       if (!run.testMode && prevMode === 'freeroam' && prevScore > 0 && activeNick) {
@@ -1650,6 +1645,47 @@
     }
 
     // ==================== 6. UI & AKSARAY MINIMAP WIRING ====================
+    let multiplayer = null;
+    const onlineRun = {
+      active: false,
+      countdown: false,
+      rule: 'stock',
+      distanceKm: 2,
+      seed: 0
+    };
+
+    function getOnlineProfile() {
+      const nickCheck = ui.syncNickname(ui.getNicknameInputValue(), false);
+      const gCfg = store.getGarageConfig();
+      const stInfo = CC.computeStageInfo(gCfg);
+      return {
+        nickname: (nickCheck.valid ? nickCheck.value : (store.get('nickname') || 'Sürücü')).slice(0, 15),
+        plate: getActivePlate() || '68 AKS 068',
+        paintColor: gCfg.paintColor || 'red',
+        stage: stInfo.label || 'STOK'
+      };
+    }
+
+    function openOnlineLobbyModal(preselectTab) {
+      const nickCheck = ui.syncNickname(ui.getNicknameInputValue(), false);
+      if (!nickCheck.valid) {
+        ui.nudgeNicknameError(nickCheck.error);
+        return;
+      }
+      store.set('nickname', nickCheck.value);
+      ui.syncNickname(nickCheck.value, true);
+      ui.blurNicknameInput();
+
+      if (preselectTab) ui.setOnlineTab(preselectTab);
+      if (!multiplayer || !multiplayer.isConfigured()) {
+        ui.setOnlineStatus('⚠️ Bağlantı yapılandırılmadı: src/supabaseConfig.js dosyasına Supabase Project URL ve Anon Key ekle.', 'warn');
+      } else {
+        ui.setOnlineStatus('');
+      }
+      ui.setOnlineModalOpen(true);
+      if (multiplayer) multiplayer._emitLobbyUpdate();
+    }
+
     const ui = new CC.UIManager({
       onToggleFullscreen: toggleFullscreen,
       onGraphicsQuality: (q) => setGraphicsQuality(q, true),
@@ -1699,6 +1735,86 @@
       onToggleXenon: handleToggleXenon,
       onCustomMp3Files: handleCustomMp3Files,
       onStartGame: startGame,
+      onOpenOnline: () => openOnlineLobbyModal(),
+      onCloseOnline: () => {
+        if (multiplayer && multiplayer.connected && multiplayer.settings.phase === 'lobby') {
+          multiplayer.leaveRoom();
+        }
+        ui.setOnlineModalOpen(false);
+        ui.setOnlineStatus('');
+      },
+      onOnlineCreateRoom: async () => {
+        if (!multiplayer) return;
+        if (!multiplayer.isConfigured()) {
+          ui.setOnlineStatus('⚠️ Bağlantı yapılandırılmadı: src/supabaseConfig.js dosyasına Supabase Project URL ve Anon Key ekle.', 'warn');
+          ui.showToast('⚠️ Supabase bağlantısı yapılandırılmadı', 2400);
+          return;
+        }
+        ui.setOnlineStatus('⏳ Oda kuruluyor...', 'info');
+        const res = await multiplayer.createRoom(getOnlineProfile());
+        if (!res.ok) {
+          ui.setOnlineStatus('❌ ' + res.error, 'error');
+        } else {
+          ui.setOnlineStatus(`✅ Oda #${res.code} kuruldu! Kodu arkadaşlarınla paylaş.`, 'info');
+        }
+      },
+      onOnlineJoinRoom: async (code) => {
+        if (!multiplayer) return;
+        if (!multiplayer.isConfigured()) {
+          ui.setOnlineStatus('⚠️ Bağlantı yapılandırılmadı: src/supabaseConfig.js dosyasına Supabase Project URL ve Anon Key ekle.', 'warn');
+          ui.showToast('⚠️ Supabase bağlantısı yapılandırılmadı', 2400);
+          return;
+        }
+        ui.setOnlineStatus(`⏳ Oda #${code} bağlantısı kuruluyor...`, 'info');
+        const res = await multiplayer.joinRoom(code, getOnlineProfile());
+        if (!res.ok) {
+          ui.setOnlineStatus('❌ ' + res.error, 'error');
+        } else {
+          ui.setOnlineStatus(`✅ Oda #${res.code} lobisine katıldın!`, 'info');
+        }
+      },
+      onOnlineCopyCode: async () => {
+        if (!multiplayer || !multiplayer.roomCode) return;
+        try {
+          await navigator.clipboard.writeText(multiplayer.roomCode);
+          ui.showToast(`📋 Oda kodu kopyalandı: ${multiplayer.roomCode}`, 1800);
+        } catch (e) {
+          ui.showToast(`Oda kodu: ${multiplayer.roomCode}`, 2000);
+        }
+      },
+      onOnlineShareLink: async () => {
+        if (!multiplayer || !multiplayer.roomCode) return;
+        const shareUrl = multiplayer.getShareUrl();
+        try {
+          if (navigator.share) {
+            await navigator.share({
+              title: 'Cadde City — Online Kapışma',
+              text: `Oda #${multiplayer.roomCode} ile Fiat Egea online kapışmasına katıl!`,
+              url: shareUrl
+            });
+            return;
+          }
+        } catch (e) {}
+        try {
+          await navigator.clipboard.writeText(shareUrl);
+          ui.showToast('🔗 Davet linki kopyalandı!', 1800);
+        } catch (e) {
+          ui.showToast(shareUrl, 2400);
+        }
+      },
+      onOnlineUpdateSettings: (patch) => {
+        if (multiplayer) multiplayer.updateHostSettings(patch);
+      },
+      onOnlineToggleReady: () => {
+        if (multiplayer) multiplayer.setReady(!multiplayer.localMeta.ready);
+      },
+      onOnlineStartRace: () => {
+        if (multiplayer) multiplayer.startRace();
+      },
+      onOnlineLeaveRoom: async () => {
+        if (multiplayer) await multiplayer.leaveRoom();
+        ui.setOnlineStatus('');
+      },
       onTogglePause: togglePause,
       onRestart: restartGame,
       onReturnToMenu: returnToMenu,
@@ -1756,6 +1872,61 @@
         if (down && (k === 'a' || k === 'd' || k === 's')) cancelEmoteToWheel();
       }
     });
+
+    // Supabase Realtime Multiplayer Manager (Phase 1: Lobby, Presence, Host Failover, Seeded Sync)
+    if (CC.MultiplayerManager) {
+      multiplayer = new CC.MultiplayerManager({
+        onLobbyUpdate: (state) => ui.renderOnlineLobby(state),
+        onStatus: (msg) => ui.setOnlineStatus(msg, 'info'),
+        onPeerLeave: (peerId, nick) => {
+          ui.showToast(`👋 ${nick} odadan ayrıldı`, 1800);
+        },
+        onCountdownStart: (info) => {
+          onlineRun.active = true;
+          onlineRun.countdown = true;
+          onlineRun.rule = info.rule || 'stock';
+          onlineRun.distanceKm = info.distanceKm || 2;
+          onlineRun.seed = info.seed || 1;
+          ui.setOnlineModalOpen(false);
+          traffic.setOnlineSync(true, onlineRun.seed);
+          resetRunState();
+          gameState = 'playing';
+          ui.setScreenState('playing');
+          const ruleTxt = onlineRun.rule === 'stock' ? 'SADECE STOK' : 'SERBEST MODİFİYE';
+          ui.showOnlineCountdown('3', `${ruleTxt} • ${onlineRun.distanceKm} KM`, false);
+        },
+        onCountdownTick: (sec, label) => {
+          const ruleTxt = onlineRun.rule === 'stock' ? 'SADECE STOK' : 'SERBEST MODİFİYE';
+          ui.showOnlineCountdown(label, `${ruleTxt} • ${onlineRun.distanceKm} KM`, sec === 0);
+          if (sec === 0) {
+            setTimeout(() => ui.showOnlineCountdown(''), 750);
+          }
+        },
+        onRaceGo: () => {
+          onlineRun.countdown = false;
+          audio.init();
+          audio.resume();
+          audio.playEngineStartup();
+        },
+        onRematch: () => {
+          onlineRun.active = false;
+          onlineRun.countdown = false;
+          ui.showOnlineCountdown('');
+          ui.setOnlineModalOpen(true);
+        }
+      });
+
+      // Auto-fill ?room=XXXX invite link on startup
+      const inviteCode = CC.MultiplayerManager.getUrlRoomCode();
+      if (inviteCode) {
+        ui.setOnlineJoinCode(inviteCode);
+        ui.setOnlineTab('join');
+        ui.showToast(`🔗 Oda #${inviteCode} davet kodu hazır — Online Kapışma'ya tıkla!`, 3200);
+      }
+      window.addEventListener('beforeunload', () => {
+        if (multiplayer && multiplayer.connected) multiplayer.leaveRoom();
+      });
+    }
 
     // Spotify playlist player in the Araç drawer; it and the cassette deck never play over each other
     spotify = CC.SpotifyPlayer ? new CC.SpotifyPlayer({
