@@ -9,7 +9,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="manifest" href="manifest.json">
   <title>Cadde City — Aksaray Fiat Egea HD 3D Sürüş</title>
-  <link rel="stylesheet" href="styles/main.css?v=22">
+  <link rel="stylesheet" href="styles/main.css?v=24">
   <script src="lib/three.min.js?v=128" onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';document.head.appendChild(s);"></script>
   <script src="lib/GLTFLoader.js?v=128" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js';document.head.appendChild(s);"></script>
 </head>
@@ -63,6 +63,22 @@
           <span id="duel-player-dot" class="duel-marker player" aria-hidden="true"></span>
           <span class="duel-finish-flag" aria-hidden="true"></span>
         </div>
+      </div>
+      <div id="online-race-hud" class="glass-card hidden">
+        <div class="online-race-head">
+          <span id="online-race-rank" class="online-race-rank">🥇 1/2</span>
+          <span id="online-race-meta" class="online-race-meta">🌐 #0000 • STOK</span>
+          <span id="online-race-dist" class="online-race-dist">2.00 km</span>
+        </div>
+        <div class="duel-track online-race-track">
+          <div id="online-race-player-fill"></div>
+          <span id="online-race-opp-0" class="duel-marker opp-dot opp-0 hidden" aria-hidden="true"></span>
+          <span id="online-race-opp-1" class="duel-marker opp-dot opp-1 hidden" aria-hidden="true"></span>
+          <span id="online-race-opp-2" class="duel-marker opp-dot opp-2 hidden" aria-hidden="true"></span>
+          <span id="online-race-player-dot" class="duel-marker player" aria-hidden="true"></span>
+          <span class="duel-finish-flag" aria-hidden="true"></span>
+        </div>
+        <div id="online-race-grace" class="online-race-grace hidden">⏱️ Bitiş geri sayımı: 15 sn</div>
       </div>
       <div id="combo-wrap" class="glass-card">
         <div id="combo-val">x2 KOMBO</div>
@@ -719,6 +735,20 @@
     <div id="online-countdown-sub" class="online-countdown-sub">ONLINE KAPIŞMA BAŞLIYOR</div>
   </div>
 
+  <!-- Online Kapışma Yarış Sonu Podyumu -->
+  <div id="online-podium-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="online-podium-title">
+    <div class="modal-card online-podium-card">
+      <div class="fiat-pill online-fiat-pill" id="online-podium-meta">🌐 ODA #0000 • SADECE STOK • 2 KM</div>
+      <h2 id="online-podium-title">🏆 ONLINE KAPIŞMA SONUÇLARI</h2>
+      <div id="online-podium-reward-banner" class="online-podium-reward hidden"></div>
+      <div id="online-podium-list" class="online-podium-list"></div>
+      <div class="online-podium-actions">
+        <button type="button" class="btn-primary" id="online-rematch-btn">🔄 Tekrar Yarış (Aynı Oda)</button>
+        <button type="button" class="btn-secondary" id="online-podium-leave-btn">🚪 Odadan Çık</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Mobil & Tablet Dikey Ekran Uyarısı (Yalnızca dokunmatik cihaz + dikey modda görünür) -->
   <div id="rotate-overlay" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="rotate-title">
     <div class="rotate-card">
@@ -756,14 +786,14 @@
   <script defer src="src/audio.js?v=9"></script>
   <script defer src="src/textures.js?v=21"></script>
   <script defer src="src/world.js?v=23"></script>
-  <script defer src="src/playerCar.js?v=29"></script>
+  <script defer src="src/playerCar.js?v=30"></script>
   <script defer src="src/traffic.js?v=19"></script>
-  <script defer src="src/minimap.js?v=7"></script>
+  <script defer src="src/minimap.js?v=8"></script>
   <script defer src="src/fx.js?v=13"></script>
   <script defer src="src/spotify.js?v=3"></script>
-  <script defer src="src/supabaseConfig.js?v=1"></script>
-  <script defer src="src/multiplayer.js?v=1"></script>
-  <script defer src="src/ui.js?v=18"></script>
-  <script defer src="src/main.js?v=42"></script>
+  <script defer src="src/supabaseConfig.js?v=2"></script>
+  <script defer src="src/multiplayer.js?v=4"></script>
+  <script defer src="src/ui.js?v=20"></script>
+  <script defer src="src/main.js?v=45"></script>
 </body>
 </html>

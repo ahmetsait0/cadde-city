@@ -13,6 +13,8 @@
     { name: 'KILIÇARSLAN BULVARI',    cross: 'Hastane Caddesi',      type: 'cross',      poi: 'HUGO & MACBEAR',    park: 'left' }
   ];
 
+  const OPP_COLORS = ['#f97316', '#c084fc', '#4ade80'];
+
   class AksarayMinimap {
     constructor(canvas, streetLabelEl) {
       this.canvas = canvas;
@@ -41,7 +43,7 @@
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     }
 
-    render(car, trafficPool, nowSec) {
+    render(car, trafficPool, nowSec, onlineOpponents = null) {
       const g = this.ctx;
       const W = this.w, H = this.h;
       const cx = W * 0.5;
@@ -207,10 +209,58 @@
         g.fillRect(bx - bw / 2, by - bh / 2, bw, bh);
       }
 
+      // 3b. Online Opponent Fiat Egea Markers (distinct orange/purple/green chevrons — Zero-GC!)
+      const arrowScale = 0.72 + 0.28 * s;
+      if (onlineOpponents && onlineOpponents.length > 0) {
+        for (let i = 0; i < onlineOpponents.length; i++) {
+          const slot = onlineOpponents[i];
+          if (!slot || !slot.active) continue;
+          const bx = cx + slot.renderX * laneScale;
+          const rawBy = playerY + slot.lastRelZ * zScale;
+          const col = OPP_COLORS[slot.index % OPP_COLORS.length];
+
+          if (rawBy >= 12 && rawBy <= H - 8) {
+            g.save();
+            g.translate(bx, rawBy);
+            g.scale(arrowScale, arrowScale);
+            g.fillStyle = col;
+            g.globalAlpha = 0.28;
+            g.beginPath();
+            g.arc(0, 0, 8.2, 0, Math.PI * 2);
+            g.fill();
+            g.globalAlpha = 1;
+            g.beginPath();
+            g.moveTo(0, -6.5);
+            g.lineTo(5.0, 5.0);
+            g.lineTo(0, 2.4);
+            g.lineTo(-5.0, 5.0);
+            g.closePath();
+            g.fill();
+            g.strokeStyle = '#0f172a';
+            g.lineWidth = 1.2;
+            g.stroke();
+            g.restore();
+          } else {
+            const atTop = rawBy < 12;
+            const ey = atTop ? 10 : (H - 7);
+            const dir = atTop ? -1 : 1;
+            g.fillStyle = col;
+            g.strokeStyle = '#0f172a';
+            g.lineWidth = 1;
+            g.beginPath();
+            g.moveTo(bx, ey + dir * 4.5 * arrowScale);
+            g.lineTo(bx - 4.0 * arrowScale, ey - dir * 3.2 * arrowScale);
+            g.lineTo(bx + 4.0 * arrowScale, ey - dir * 3.2 * arrowScale);
+            g.closePath();
+            g.fill();
+            g.stroke();
+          }
+        }
+      }
+
       // 4. Player Directional Arrow (follows lateral car.x & steering yaw!)
       const px = cx + car.x * laneScale;
       const yaw = M.clamp(car.steer * 0.32, -0.35, 0.35);
-      const arrowScale = 0.72 + 0.28 * s;
 
       // Subtle radar pulse ring
       const pulse = (nowSec * 1.4) % 1;

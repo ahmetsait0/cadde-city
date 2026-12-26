@@ -81,6 +81,28 @@
       this.onlineCountdownEl = document.getElementById('online-countdown');
       this.onlineCountdownNum = document.getElementById('online-countdown-num');
       this.onlineCountdownSub = document.getElementById('online-countdown-sub');
+      // Online Race Live Ranking Bar & Podium Elements
+      this.onlineRaceHud = document.getElementById('online-race-hud');
+      this.onlineRaceRank = document.getElementById('online-race-rank');
+      this.onlineRaceMeta = document.getElementById('online-race-meta');
+      this.onlineRaceDist = document.getElementById('online-race-dist');
+      this.onlineRacePlayerFill = document.getElementById('online-race-player-fill');
+      this.onlineRacePlayerDot = document.getElementById('online-race-player-dot');
+      this.onlineRaceOppDots = [
+        document.getElementById('online-race-opp-0'),
+        document.getElementById('online-race-opp-1'),
+        document.getElementById('online-race-opp-2')
+      ];
+      this.onlineRaceGrace = document.getElementById('online-race-grace');
+      this.onlinePodiumModal = document.getElementById('online-podium-modal');
+      this.onlinePodiumMeta = document.getElementById('online-podium-meta');
+      this.onlinePodiumTitle = document.getElementById('online-podium-title');
+      this.onlinePodiumRewardBanner = document.getElementById('online-podium-reward-banner');
+      this.onlinePodiumList = document.getElementById('online-podium-list');
+      this.onlineRematchBtn = document.getElementById('online-rematch-btn');
+      this.onlinePodiumLeaveBtn = document.getElementById('online-podium-leave-btn');
+      this.pauseRestartBtn = document.getElementById('pause-restart-btn');
+      this.pauseMenuBtn = document.getElementById('pause-menu-btn');
       this.nickBox = document.getElementById('nick-box');
       this.nicknameInput = document.getElementById('nickname-input');
       this.nicknameCount = document.getElementById('nickname-count');
@@ -287,6 +309,16 @@
       if (this.onlineLeaveBtn) {
         this.onlineLeaveBtn.addEventListener('click', () => {
           if (cb.onOnlineLeaveRoom) cb.onOnlineLeaveRoom();
+        });
+      }
+      if (this.onlineRematchBtn) {
+        this.onlineRematchBtn.addEventListener('click', () => {
+          if (cb.onOnlineRematch) cb.onOnlineRematch();
+        });
+      }
+      if (this.onlinePodiumLeaveBtn) {
+        this.onlinePodiumLeaveBtn.addEventListener('click', () => {
+          if (cb.onOnlinePodiumLeave) cb.onOnlinePodiumLeave();
         });
       }
 
@@ -1722,6 +1754,83 @@
         }
       }
 
+      // Online Multiplayer Live Ranking Bar (1/4, remaining distance, opponent dots, 15s grace timer)
+      const oh = extra.onlineHud;
+      const ohOn = !!(oh && oh.active);
+      if (this.onlineRaceHud) {
+        if (this._last.ohOn !== ohOn) {
+          this._last.ohOn = ohOn;
+          this.onlineRaceHud.classList.toggle('hidden', !ohOn);
+          if (!ohOn) {
+            this._last.ohRankKey = '';
+            this._last.ohMetaKey = '';
+            this._last.ohDistKey = '';
+            this._last.ohPPct = -1;
+            this._last.ohGraceKey = '';
+            this._last.ohOpp0 = -2;
+            this._last.ohOpp1 = -2;
+            this._last.ohOpp2 = -2;
+          }
+        }
+        if (ohOn) {
+          const medal = oh.rank === 1 ? '🥇' : (oh.rank === 2 ? '🥈' : (oh.rank === 3 ? '🥉' : '#'));
+          const rkKey = oh.rank <= 3 ? `${medal} ${oh.rank}/${oh.total}` : `#${oh.rank}/${oh.total}`;
+          if (this._last.ohRankKey !== rkKey) {
+            this._last.ohRankKey = rkKey;
+            if (this.onlineRaceRank) this.onlineRaceRank.textContent = rkKey;
+          }
+          const ruleShort = oh.rule === 'stock' ? 'STOK' : 'MODİFİYE';
+          const metaKey = `🌐 #${oh.roomCode || '----'} • ${ruleShort}`;
+          if (this._last.ohMetaKey !== metaKey) {
+            this._last.ohMetaKey = metaKey;
+            if (this.onlineRaceMeta) this.onlineRaceMeta.textContent = metaKey;
+          }
+          const distKey = oh.finished ? '🏁 BİTTİ' : `${Math.max(0, oh.remainingKm || 0).toFixed(2)} km`;
+          if (this._last.ohDistKey !== distKey) {
+            this._last.ohDistKey = distKey;
+            if (this.onlineRaceDist) this.onlineRaceDist.textContent = distKey;
+          }
+          const pQ = Math.round(Math.max(0, Math.min(100, (oh.playerRatio || 0) * 100)));
+          if (this._last.ohPPct !== pQ) {
+            this._last.ohPPct = pQ;
+            if (this.onlineRacePlayerFill) this.onlineRacePlayerFill.style.transform = `scaleX(${(pQ * 0.01).toFixed(2)})`;
+            if (this.onlineRacePlayerDot) this.onlineRacePlayerDot.style.left = `${pQ}%`;
+          }
+          const ratios = oh.oppRatios;
+          if (ratios) {
+            for (let oi = 0; oi < 3; oi++) {
+              const dotEl = this.onlineRaceOppDots[oi];
+              if (!dotEl) continue;
+              const rv = ratios[oi];
+              const oQ = rv >= 0 ? Math.round(Math.max(0, Math.min(100, rv * 100))) : -1;
+              const field = oi === 0 ? 'ohOpp0' : (oi === 1 ? 'ohOpp1' : 'ohOpp2');
+              if (this._last[field] !== oQ) {
+                this._last[field] = oQ;
+                if (oQ < 0) {
+                  dotEl.classList.add('hidden');
+                } else {
+                  dotEl.classList.remove('hidden');
+                  dotEl.style.left = `${oQ}%`;
+                }
+              }
+            }
+          }
+          const gSec = oh.graceRemSec || 0;
+          const gKey = gSec > 0 ? (oh.finished ? `⏱️ Diğer sürücüler bekleniyor: ${gSec} sn` : `⏱️ Bitiş için son ${gSec} sn!`) : '';
+          if (this._last.ohGraceKey !== gKey) {
+            this._last.ohGraceKey = gKey;
+            if (this.onlineRaceGrace) {
+              if (!gKey) {
+                this.onlineRaceGrace.classList.add('hidden');
+              } else {
+                this.onlineRaceGrace.textContent = gKey;
+                this.onlineRaceGrace.classList.remove('hidden');
+              }
+            }
+          }
+        }
+      }
+
       // Active Dynamic Mission Card
       const m = extra.mission;
       if (this.missionCard) {
@@ -1936,6 +2045,116 @@
       }
       if (this.onlineCountdownSub && subText) {
         this.onlineCountdownSub.textContent = subText;
+      }
+    }
+
+    showOnlinePodium(data) {
+      if (!this.onlinePodiumModal || !data) return;
+      if (this.onlinePodiumMeta) {
+        const rTxt = data.rule === 'stock' ? 'SADECE STOK' : 'SERBEST MODİFİYE';
+        this.onlinePodiumMeta.textContent = `🌐 ODA #${data.roomCode || '----'} • ${rTxt} • ${data.distanceKm} KM`;
+      }
+      if (this.onlinePodiumTitle) {
+        this.onlinePodiumTitle.textContent = data.myRank === 1
+          ? '🥇 ŞAMPİYON OLDUN!'
+          : `🏆 KAPIŞMA BİTTİ — ${data.myRank}. OLDUN`;
+      }
+      if (this.onlinePodiumRewardBanner) {
+        if (data.myReward > 0) {
+          this.onlinePodiumRewardBanner.textContent = `💰 +${data.myReward.toLocaleString('tr-TR')} ₺ Online Kapışma Ödülü cüzdanına eklendi!`;
+          this.onlinePodiumRewardBanner.classList.remove('hidden');
+        } else {
+          this.onlinePodiumRewardBanner.classList.add('hidden');
+        }
+      }
+      if (this.onlinePodiumList) {
+        const frag = document.createDocumentFragment();
+        const entries = Array.isArray(data.entries) ? data.entries : [];
+        for (let i = 0; i < entries.length; i++) {
+          const e = entries[i];
+          const row = document.createElement('div');
+          const rNum = i + 1;
+          row.className = `podium-row rank-${Math.min(3, rNum)}` + (e.isMe ? ' is-me' : '');
+
+          const left = document.createElement('div');
+          left.className = 'podium-left';
+
+          const medal = document.createElement('span');
+          medal.className = 'podium-medal';
+          medal.textContent = rNum === 1 ? '🥇' : (rNum === 2 ? '🥈' : (rNum === 3 ? '🥉' : `#${rNum}`));
+          left.appendChild(medal);
+
+          const nick = document.createElement('span');
+          nick.className = 'podium-nick';
+          nick.textContent = e.nickname + (e.isMe ? ' (Sen)' : '');
+          left.appendChild(nick);
+
+          if (e.plate) {
+            const plate = document.createElement('span');
+            plate.className = 'lb-plate';
+            const tr = document.createElement('span');
+            tr.className = 'lb-plate-tr';
+            tr.textContent = 'TR';
+            const txt = document.createElement('span');
+            txt.className = 'lb-plate-txt';
+            txt.textContent = e.plate;
+            plate.appendChild(tr);
+            plate.appendChild(txt);
+            left.appendChild(plate);
+          }
+
+          const right = document.createElement('div');
+          right.className = 'podium-right';
+
+          const st = document.createElement('span');
+          const stCode = data.rule === 'stock' ? 'STOK' : (e.stage || 'STOK');
+          st.className = 'lb-stage-badge ' + (stCode === 'STG 3' ? 'stg3' : stCode === 'STG 2' ? 'stg2' : stCode === 'STG 1' ? 'stg1' : 'stok');
+          st.textContent = stCode;
+          right.appendChild(st);
+
+          const timeEl = document.createElement('span');
+          timeEl.className = 'podium-time';
+          timeEl.textContent = e.finished ? `${e.finishTime.toFixed(2)} sn` : `DNF • ${(e.distMeters / 1000).toFixed(2)} km`;
+          right.appendChild(timeEl);
+
+          const cashEl = document.createElement('span');
+          cashEl.className = 'podium-cash' + (e.reward > 0 ? '' : ' dnf');
+          cashEl.textContent = e.reward > 0 ? `+${e.reward.toLocaleString('tr-TR')} ₺` : '0 ₺';
+          right.appendChild(cashEl);
+
+          row.appendChild(left);
+          row.appendChild(right);
+          frag.appendChild(row);
+        }
+        this.onlinePodiumList.textContent = '';
+        this.onlinePodiumList.appendChild(frag);
+      }
+      if (this.onlineRematchBtn) {
+        this.onlineRematchBtn.textContent = data.isHost
+          ? '🔄 Tekrar Yarış (Aynı Oda)'
+          : '🔄 Lobiye Dön (Aynı Oda)';
+      }
+      this.onlinePodiumModal.classList.remove('hidden');
+    }
+
+    hideOnlinePodium() {
+      if (this.onlinePodiumModal) this.onlinePodiumModal.classList.add('hidden');
+    }
+
+    updateOnlinePodiumHost(isHost) {
+      if (this.onlineRematchBtn) {
+        this.onlineRematchBtn.textContent = isHost
+          ? '🔄 Tekrar Yarış (Aynı Oda)'
+          : '🔄 Lobiye Dön (Aynı Oda)';
+      }
+    }
+
+    setOnlinePauseMode(isOnline) {
+      if (this.pauseRestartBtn) {
+        this.pauseRestartBtn.style.display = isOnline ? 'none' : '';
+      }
+      if (this.pauseMenuBtn) {
+        this.pauseMenuBtn.textContent = isOnline ? '🚪 Odadan Çık & Menü' : '🏠 Ana Menü';
       }
     }
   }

@@ -164,6 +164,7 @@
     const world = new CC.CityWorld(scene, texFactory);
     const playerCar = new CC.PlayerCar(scene, texFactory);
     const traffic = new CC.TrafficManager(scene, texFactory);
+    const opponentPool = CC.OpponentPool ? new CC.OpponentPool(scene, texFactory) : null;
     const fx = new CC.FxOverlay(fxCanvas);
     fx.setQualityMode(graphicsQuality);
     fx.setDynamicLow(graphicsQuality === 'auto' && isMobileDevice && dynRes.appliedDpr <= 1.25);
@@ -258,6 +259,7 @@
       shake: 0,
       hitFlash: 0,
       invulnTimer: 0,
+      hazardActive: false,
       curbSparkTimer: 0,
       highwayRainActive: false,
       highwayNightActive: false,
@@ -467,7 +469,7 @@
       const pu = CFG.PERF_UPGRADES;
       const gCfg = store.getGarageConfig();
       const stageInfo = CC.computeStageInfo(gCfg);
-      const isStock = stageInfo.stockTestMode;
+      const isStock = stageInfo.stockTestMode || (onlineRun.active && onlineRun.rule === 'stock');
 
       const effTier = (key) => {
         if (!pu || !pu[key]) return { level: 0 };
@@ -493,9 +495,9 @@
         ledLevel: ledTier.level || 0,
         handlingLevel: hndTier.level || 0,
         nitroLevel: nitTier.level || 0,
-        stage: stageInfo.stage,
-        stageNum: stageInfo.stageNum,
-        stageClass: stageInfo.stageClass,
+        stage: isStock ? 'STOK' : stageInfo.stage,
+        stageNum: isStock ? 0 : stageInfo.stageNum,
+        stageClass: isStock ? 'stok' : stageInfo.stageClass,
         stockTestMode: isStock,
         ownedTotal: stageInfo.ownedTotal,
         activeTotal: stageInfo.activeTotal
@@ -1244,8 +1246,8 @@
     }
 
     function persistBestProgress() {
-      // Sandbox guard: window.testPhase() runs NEVER pollute cash, local high score, or Redis leaderboard!
-      if (run.testMode) return false;
+      // Sandbox guard: window.testPhase() & Online Multiplayer runs NEVER pollute cash, local high score, or Redis leaderboard!
+      if (run.testMode || onlineRun.active) return false;
       const scoreNow = Math.floor(run.score || 0);
       if (scoreNow > bankedScoreForCash) {
         const deltaCash = Math.floor((scoreNow - bankedScoreForCash) / 25);
@@ -1309,6 +1311,7 @@
       car.shake = 0;
       car.hitFlash = 0;
       car.invulnTimer = 0;
+      car.hazardActive = false;
       car.curbSparkTimer = 0;
       car.highwayRainActive = false;
       car.highwayNightActive = false;
@@ -1428,11 +1431,20 @@
       audio.attachMediaElement(htmlAudio);
       audio.setPaused(false);
 
-      // Guarantee Single Player always uses normal non-seeded traffic
+      // Guarantee Single Player always uses normal non-seeded traffic & hides opponent pool
       onlineRun.active = false;
       onlineRun.countdown = false;
+      onlineRun.finished = false;
+      onlineRun.podiumShown = false;
+      onlineRun.rewardGranted = false;
+      onlineRun.graceEndMs = 0;
+      onlineRun.crashTimer = 0;
+      onlineHudState.active = false;
+      if (opponentPool) opponentPool.hideAll();
       traffic.setOnlineSync(false);
       ui.showOnlineCountdown('');
+      ui.hideOnlinePodium();
+      ui.setOnlinePauseMode(false);
 
       resetRunState();
       gameState = 'playing';
@@ -1472,6 +1484,7 @@
     }
 
     function togglePause() {
+      if (gameState === 'podium' || (onlineRun.active && onlineRun.countdown)) return;
       if (gameState === 'playing') {
         persistBestProgress();
         gameState = 'paused';
@@ -1480,6 +1493,7 @@
         spotifyPausedByGame = !!(spotify && spotify.pause());
         keys.w = keys.s = keys.a = keys.d = keys.nitro = false;
         releaseCarHorn();
+        ui.setOnlinePauseMode(!!onlineRun.active);
         ui.setScreenState('paused', { score: run.score, trip: car.trip, missions: missionState.list });
       } else if (gameState === 'paused') {
         if (isPortraitBlocked) return;
@@ -1501,6 +1515,10 @@
     }
 
     function restartGame() {
+      if (onlineRun.active) {
+        ui.showToast('🌐 Online yarışta yeniden başlatma kapalı!', 1600);
+        return;
+      }
       if (gameState === 'menu') { startGame(); return; }
       persistBestProgress();
       audio.init();
@@ -1545,13 +1563,22 @@
       traffic.setOnlineSync(false);
       onlineRun.active = false;
       onlineRun.countdown = false;
+      onlineRun.finished = false;
+      onlineRun.podiumShown = false;
+      onlineRun.rewardGranted = false;
+      onlineRun.graceEndMs = 0;
+      onlineRun.crashTimer = 0;
+      onlineHudState.active = false;
+      if (opponentPool) opponentPool.hideAll();
       ui.showOnlineCountdown('');
+      ui.hideOnlinePodium();
+      ui.setOnlinePauseMode(false);
       if (multiplayer && multiplayer.connected) {
         multiplayer.leaveRoom();
       }
       world.setHighwayPhase(false, true, playerCar, envMaps, traffic);
 
-      if (!run.testMode && prevMode === 'freeroam' && prevScore > 0 && activeNick) {
+      if (!onlineRun.active && !run.testMode && prevMode === 'freeroam' && prevScore > 0 && activeNick) {
         ui.setLeaderboardLoading('start', 'Skor güncelleniyor...');
         leaderboard.submitScore(activeNick, prevScore, 10, lbScopes.start, getActivePlate(), run.stage || 'STOK', lbModes.start).then(res => {
           ui.renderLeaderboard('start', res, activeNick);
@@ -1651,8 +1678,206 @@
       countdown: false,
       rule: 'stock',
       distanceKm: 2,
-      seed: 0
+      seed: 0,
+      startTimeMs: 0,
+      finishTimeSec: 0,
+      finished: false,
+      sendAccum: 0,
+      crashTimer: 0,
+      graceEndMs: 0,
+      podiumShown: false,
+      rewardGranted: false
     };
+    const ONLINE_REWARDS = [1000, 600, 350, 150];
+    // Optional URL override (?onlineTestDist=0.12) strictly for quick end-to-end finish testing
+    let onlineTestDistKm = 0;
+    try {
+      const otd = Number(new URLSearchParams(window.location.search).get('onlineTestDist'));
+      if (Number.isFinite(otd) && otd >= 0.05 && otd <= 6) onlineTestDistKm = otd;
+    } catch (e) {}
+    // Pre-allocated Zero-GC HUD summary object for #online-race-hud
+    const onlineHudState = {
+      active: false,
+      roomCode: '',
+      rule: 'stock',
+      rank: 1,
+      total: 1,
+      remainingKm: 2,
+      playerRatio: 0,
+      finished: false,
+      graceRemSec: 0,
+      oppRatios: [-1, -1, -1]
+    };
+
+    function updateOnlineRaceProgress(nowMs) {
+      if (!onlineRun.active) {
+        onlineHudState.active = false;
+        return;
+      }
+      const totalMeters = Math.max(50, onlineRun.distanceKm * 1000);
+      const myMeters = car.trip * 1000;
+      const slots = opponentPool ? opponentPool.getActiveSlots() : [];
+
+      let aheadCount = 0;
+      let totalCount = 1;
+      let anyFinished = !!onlineRun.finished;
+      let allFinished = !!onlineRun.finished;
+
+      for (let i = 0; i < 3; i++) onlineHudState.oppRatios[i] = -1;
+      for (let i = 0; i < slots.length; i++) {
+        const s = slots[i];
+        if (!s || !s.active) continue;
+        totalCount++;
+        const rIdx = s.index < 3 ? s.index : i;
+        onlineHudState.oppRatios[rIdx] = M.clamp(s.renderZ / totalMeters, 0, 1);
+        if (s.finished) anyFinished = true;
+        else allFinished = false;
+
+        let oppAhead = false;
+        if (s.finished && !onlineRun.finished) oppAhead = true;
+        else if (s.finished && onlineRun.finished) oppAhead = (s.finishTime > 0 && s.finishTime < onlineRun.finishTimeSec);
+        else if (!s.finished && !onlineRun.finished) oppAhead = s.renderZ > myMeters;
+        if (oppAhead) aheadCount++;
+      }
+
+      onlineHudState.active = true;
+      onlineHudState.roomCode = multiplayer ? multiplayer.roomCode : '';
+      onlineHudState.rule = onlineRun.rule;
+      onlineHudState.rank = aheadCount + 1;
+      onlineHudState.total = totalCount;
+      onlineHudState.remainingKm = Math.max(0, onlineRun.distanceKm - car.trip);
+      onlineHudState.playerRatio = M.clamp(myMeters / totalMeters, 0, 1);
+      onlineHudState.finished = !!onlineRun.finished;
+
+      if (!onlineRun.countdown && !onlineRun.podiumShown && anyFinished && onlineRun.graceEndMs === 0) {
+        onlineRun.graceEndMs = nowMs + 15000;
+        if (!onlineRun.finished) {
+          ui.showToast('🏁 İlk sürücü bitirdi! Bitiş için 15 sn kaldı!', 2600);
+        }
+      }
+
+      if (onlineRun.graceEndMs > 0 && !onlineRun.podiumShown) {
+        const remMs = Math.max(0, onlineRun.graceEndMs - nowMs);
+        onlineHudState.graceRemSec = Math.ceil(remMs / 1000);
+        if (allFinished || remMs <= 0) {
+          finalizeOnlinePodium();
+        }
+      } else {
+        onlineHudState.graceRemSec = 0;
+      }
+    }
+
+    function finalizeOnlinePodium() {
+      if (onlineRun.podiumShown) return;
+      onlineRun.podiumShown = true;
+      onlineHudState.graceRemSec = 0;
+      releaseCarHorn();
+      keys.w = keys.s = keys.a = keys.d = keys.nitro = false;
+      car.nitroActive = false;
+      gameState = 'podium';
+      audio.setPaused(true);
+      if (multiplayer) multiplayer.setRaceFinished();
+
+      const me = getOnlineProfile();
+      const entries = [{
+        id: multiplayer ? multiplayer.myId : 'me',
+        isMe: true,
+        nickname: me.nickname,
+        plate: me.plate,
+        stage: onlineRun.rule === 'stock' ? 'STOK' : me.stage,
+        finished: !!onlineRun.finished,
+        finishTime: onlineRun.finishTimeSec || 0,
+        distMeters: car.trip * 1000,
+        reward: 0
+      }];
+
+      const slots = opponentPool ? opponentPool.getActiveSlots() : [];
+      for (let i = 0; i < slots.length; i++) {
+        const s = slots[i];
+        if (!s || !s.active) continue;
+        entries.push({
+          id: s.peerId,
+          isMe: false,
+          nickname: s.nickname || 'Rakip',
+          plate: s.plate || '',
+          stage: onlineRun.rule === 'stock' ? 'STOK' : (s.stage || 'STOK'),
+          finished: !!s.finished,
+          finishTime: s.finishTime || 0,
+          distMeters: Math.max(0, s.renderZ || 0),
+          reward: 0
+        });
+      }
+
+      entries.sort((a, b) => {
+        if (a.finished && !b.finished) return -1;
+        if (!a.finished && b.finished) return 1;
+        if (a.finished && b.finished) return a.finishTime - b.finishTime;
+        return b.distMeters - a.distMeters;
+      });
+
+      let myRank = 1;
+      let myReward = 0;
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+        e.reward = e.finished ? (ONLINE_REWARDS[i] || 150) : 0;
+        if (e.isMe) {
+          myRank = i + 1;
+          myReward = e.reward;
+        }
+      }
+
+      if (!onlineRun.rewardGranted && myReward > 0) {
+        onlineRun.rewardGranted = true;
+        store.addCash(myReward);
+        ui.syncEconomySummary(store);
+      }
+      audio.playRewardChime(myRank === 1);
+      ui.showOnlinePodium({
+        roomCode: multiplayer ? multiplayer.roomCode : '',
+        rule: onlineRun.rule,
+        distanceKm: onlineRun.distanceKm,
+        isHost: !!(multiplayer && multiplayer.isHost),
+        myRank,
+        myReward,
+        entries
+      });
+    }
+    // Pre-allocated Zero-GC broadcast packet object (reused at 18 Hz)
+    const onlineStatePacket = {
+      id: '', x: 0, z: 0, speed: 0, steer: 0,
+      flash: false, brake: false, hazard: false, nitro: false,
+      crashed: false, finished: false, finishTime: 0
+    };
+    const ONLINE_GRID_X = [1.8, 5.4, 0.2, 3.6];
+
+    function buildOnlineStartXMap(players) {
+      const map = Object.create(null);
+      const list = Array.isArray(players) ? players : [];
+      for (let i = 0; i < list.length; i++) {
+        const p = list[i];
+        if (p && p.id) map[p.id] = ONLINE_GRID_X[i % ONLINE_GRID_X.length];
+      }
+      return map;
+    }
+
+    function sendOnlinePlayerState(isBraking, forceSend = false) {
+      if (!onlineRun.active || !multiplayer || !multiplayer.connected) return;
+      if (!forceSend && onlineRun.sendAccum < 0.055) return; // ~18 Hz
+      onlineRun.sendAccum = 0;
+      onlineStatePacket.id = multiplayer.myId;
+      onlineStatePacket.x = Math.round(car.x * 100) / 100;
+      onlineStatePacket.z = Math.round(car.trip * 10000) / 10;
+      onlineStatePacket.speed = Math.round(car.speed);
+      onlineStatePacket.steer = Math.round(car.steer * 100) / 100;
+      onlineStatePacket.flash = car.highBeam > 0.15;
+      onlineStatePacket.brake = !!isBraking;
+      onlineStatePacket.hazard = !!(car.hazardActive || onlineRun.crashTimer > 0);
+      onlineStatePacket.nitro = !!car.nitroActive;
+      onlineStatePacket.crashed = onlineRun.crashTimer > 0;
+      onlineStatePacket.finished = !!onlineRun.finished;
+      onlineStatePacket.finishTime = Math.round(onlineRun.finishTimeSec * 100) / 100;
+      multiplayer.sendPlayerState(onlineStatePacket);
+    }
 
     function getOnlineProfile() {
       const nickCheck = ui.syncNickname(ui.getNicknameInputValue(), false);
@@ -1812,8 +2037,34 @@
         if (multiplayer) multiplayer.startRace();
       },
       onOnlineLeaveRoom: async () => {
+        if (opponentPool) opponentPool.hideAll();
+        onlineRun.active = false;
+        onlineRun.countdown = false;
+        onlineRun.podiumShown = false;
+        onlineHudState.active = false;
+        traffic.setOnlineSync(false);
+        ui.hideOnlinePodium();
         if (multiplayer) await multiplayer.leaveRoom();
         ui.setOnlineStatus('');
+      },
+      onOnlineRematch: () => {
+        ui.hideOnlinePodium();
+        onlineRun.active = false;
+        onlineRun.countdown = false;
+        onlineRun.finished = false;
+        onlineRun.podiumShown = false;
+        onlineRun.rewardGranted = false;
+        onlineRun.graceEndMs = 0;
+        onlineHudState.active = false;
+        if (opponentPool) opponentPool.hideAll();
+        traffic.setOnlineSync(false);
+        if (multiplayer) multiplayer.requestRematch();
+        ui.setScreenState('menu', { highScore: store.get('highScore'), missions: missionState.list });
+        ui.setOnlineModalOpen(true);
+      },
+      onOnlinePodiumLeave: () => {
+        ui.hideOnlinePodium();
+        returnToMenu();
       },
       onTogglePause: togglePause,
       onRestart: restartGame,
@@ -1879,17 +2130,51 @@
         onLobbyUpdate: (state) => ui.renderOnlineLobby(state),
         onStatus: (msg) => ui.setOnlineStatus(msg, 'info'),
         onPeerLeave: (peerId, nick) => {
+          if (opponentPool) opponentPool.removePeer(peerId);
           ui.showToast(`👋 ${nick} odadan ayrıldı`, 1800);
+          if (onlineRun.active && !onlineRun.podiumShown) {
+            updateOnlineRaceProgress(performance.now());
+          }
+        },
+        onHostPromoted: () => {
+          ui.showToast('👑 Oda kurucusu ayrıldı — yeni Oda Kurucusu sensin!', 2800);
+          if (onlineRun.podiumShown) ui.updateOnlinePodiumHost(true);
+        },
+        onPeerState: (pkt) => {
+          if (opponentPool && onlineRun.active) opponentPool.applyPeerState(pkt);
         },
         onCountdownStart: (info) => {
           onlineRun.active = true;
           onlineRun.countdown = true;
+          onlineRun.finished = false;
+          onlineRun.finishTimeSec = 0;
+          onlineRun.crashTimer = 0;
+          onlineRun.sendAccum = 0;
+          onlineRun.graceEndMs = 0;
+          onlineRun.podiumShown = false;
+          onlineRun.rewardGranted = false;
           onlineRun.rule = info.rule || 'stock';
-          onlineRun.distanceKm = info.distanceKm || 2;
+          onlineRun.distanceKm = onlineTestDistKm > 0 ? onlineTestDistKm : (info.distanceKm || 2);
           onlineRun.seed = info.seed || 1;
+          ui.hideOnlinePodium();
           ui.setOnlineModalOpen(false);
           traffic.setOnlineSync(true, onlineRun.seed);
           resetRunState();
+          // Re-apply temporary stock/free audio stage without touching store
+          audio.setStageLevel(onlineRun.rule === 'stock' ? 0 : run.stageNum);
+          // Line up all players side-by-side on the deterministic starting grid
+          const startXMap = buildOnlineStartXMap(info.players);
+          if (typeof startXMap[multiplayer.myId] === 'number') {
+            car.x = startXMap[multiplayer.myId];
+            chaseCam.x = car.x;
+          }
+          car.speed = 0;
+          car.prevSpeed = 0;
+          car.trip = 0;
+          if (opponentPool) {
+            opponentPool.syncRoster(multiplayer.getRemotePlayers(), startXMap);
+            opponentPool.update(0.016, performance.now() * 0.001, 0);
+          }
           gameState = 'playing';
           ui.setScreenState('playing');
           const ruleTxt = onlineRun.rule === 'stock' ? 'SADECE STOK' : 'SERBEST MODİFİYE';
@@ -1904,6 +2189,7 @@
         },
         onRaceGo: () => {
           onlineRun.countdown = false;
+          onlineRun.startTimeMs = performance.now();
           audio.init();
           audio.resume();
           audio.playEngineStartup();
@@ -1911,7 +2197,17 @@
         onRematch: () => {
           onlineRun.active = false;
           onlineRun.countdown = false;
+          onlineRun.finished = false;
+          onlineRun.podiumShown = false;
+          onlineRun.rewardGranted = false;
+          onlineRun.graceEndMs = 0;
+          onlineRun.crashTimer = 0;
+          onlineHudState.active = false;
+          if (opponentPool) opponentPool.hideAll();
+          traffic.setOnlineSync(false);
           ui.showOnlineCountdown('');
+          ui.hideOnlinePodium();
+          ui.setScreenState('menu', { highScore: store.get('highScore'), missions: missionState.list });
           ui.setOnlineModalOpen(true);
         }
       });
@@ -1923,9 +2219,11 @@
         ui.setOnlineTab('join');
         ui.showToast(`🔗 Oda #${inviteCode} davet kodu hazır — Online Kapışma'ya tıkla!`, 3200);
       }
-      window.addEventListener('beforeunload', () => {
+      const cleanupOnlineChannel = () => {
         if (multiplayer && multiplayer.connected) multiplayer.leaveRoom();
-      });
+      };
+      window.addEventListener('beforeunload', cleanupOnlineChannel);
+      window.addEventListener('pagehide', cleanupOnlineChannel);
     }
 
     // Spotify playlist player in the Araç drawer; it and the cassette deck never play over each other
@@ -2461,10 +2759,18 @@
           ui.closeGarage();
           return;
         }
+        if (code === 'Escape' && ui.onlineModal && !ui.onlineModal.classList.contains('hidden')) {
+          if (multiplayer && multiplayer.connected && multiplayer.settings.phase === 'lobby') {
+            multiplayer.leaveRoom();
+          }
+          ui.setOnlineModalOpen(false);
+          ui.setOnlineStatus('');
+          return;
+        }
         if (gameState === 'playing' || gameState === 'paused') togglePause();
         return;
       }
-      if (code === 'KeyR' && !e.repeat && (gameState === 'playing' || gameState === 'paused' || gameState === 'gameover')) {
+      if (code === 'KeyR' && !e.repeat && !onlineRun.active && (gameState === 'playing' || gameState === 'paused' || gameState === 'gameover')) {
         restartGame();
         return;
       }
@@ -2500,6 +2806,10 @@
       if ((code === 'KeyU' || code === 'PageUp') && !e.repeat) manualShift(1);
       if ((code === 'KeyG' || code === 'PageDown') && !e.repeat) manualShift(-1);
       if (code === 'KeyB' && !e.repeat) cycleCameraMode();
+      if (code === 'KeyZ' && !e.repeat) {
+        car.hazardActive = !car.hazardActive;
+        ui.showToast(car.hazardActive ? '⚠️ Dörtlü Flaşör: AÇIK [Z]' : '⚠️ Dörtlü Flaşör: KAPALI [Z]', 1400);
+      }
       if (code === 'KeyC' && !e.repeat) { lookState.mouseNormX = 0; lookState.mouseNormY = 0; cancelEmoteToWheel(); }
     });
 
@@ -2591,6 +2901,42 @@
     }
 
     function updatePlayingPhysics(dt, nowSec) {
+      // Synchronized Online 3-2-1 countdown freeze (allows revving engine on the grid!)
+      if (onlineRun.active && onlineRun.countdown) {
+        car.speed = 0;
+        car.prevSpeed = 0;
+        car.throttle = keys.w ? 1 : 0;
+        car.rpm = M.expDamp(car.rpm, keys.w ? 4100 : 940, 12, dt);
+        car.highBeamTimer = Math.max(0, car.highBeamTimer - dt);
+        car.highBeam = car.highBeamTimer > 0 ? Math.abs(Math.sin((1 - car.highBeamTimer / 0.44) * Math.PI * 2)) : 0;
+        playerCar.updateAnimations(dt, nowSec, {
+          car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, drinkState, complimentState, audio, lookYaw: lookState.yaw
+        });
+        updateCamera(dt, nowSec);
+        if (opponentPool) opponentPool.update(dt, nowSec, 0);
+        updateOnlineRaceProgress(performance.now());
+        audio.updateEngine(car.rpm, 0, car.throttle, 1, acState.level, false, 0, 235);
+        ui.updateHud(run, car, store.get('highScore'), {
+          cash: store.get('cash'),
+          wrongWay: wrongWayState,
+          policeState: traffic.getPoliceState(),
+          duelState: traffic.getDuelState(),
+          duelWinTimer: 0,
+          mission: null,
+          actionBuffs,
+          onlineHud: onlineHudState
+        });
+        return;
+      }
+
+      if (onlineRun.active && onlineRun.finished && !onlineRun.podiumShown) {
+        car.invulnTimer = 0.5; // Safe post-finish coasting while waiting for remaining players
+      }
+
+      if (onlineRun.active && onlineRun.crashTimer > 0) {
+        onlineRun.crashTimer = Math.max(0, onlineRun.crashTimer - dt);
+      }
+
       car.prevSpeed = car.speed;
       if (car.invulnTimer > 0) car.invulnTimer = Math.max(0, car.invulnTimer - dt);
       if (car.curbSparkTimer > 0) car.curbSparkTimer = Math.max(0, car.curbSparkTimer - dt);
@@ -2820,7 +3166,7 @@
             const wwCash = Math.max(10, Math.round(wrongWayState.dist * 0.14));
             const label = wrongWayState.dist >= 140 ? 'TERS ŞERİT BONUSU' : 'TERS ŞERİT SOLLAMA';
             run.score += wwBonus;
-            if (!run.testMode) store.addCash(wwCash);
+            if (!run.testMode && !onlineRun.active) store.addCash(wwCash);
             fx.spawnNearMissPopup(`+${wwBonus}`, `⚡ ${label} (${Math.floor(wrongWayState.dist)}m) • +${wwCash} ₺`, -1, true);
           }
           wrongWayState.active = false;
@@ -2850,20 +3196,20 @@
         run.score += moveZ * 0.85 * oncomingMult * speedBonus * nitroMult * vibeMult;
         if (run.score >= 30000) checkUnlockBadge('aksaray_krali');
 
-        // 1.000.000 & 2.000.000 Endgame Phase Triggers (smooth 3.5s City -> E-90 Night Rain + Hasan Dağı transition!)
-        if (run.score >= 1000000 && run.highwayPhase < 1) {
+        // 1.000.000 & 2.000.000 Endgame Phase Triggers (Single Player only — disabled during Online races)
+        if (!onlineRun.active && run.score >= 1000000 && run.highwayPhase < 1) {
           run.highwayPhase = 1;
           traffic.setEndgamePhase(1);
           world.setHighwayPhase(true, false, playerCar, envMaps, traffic);
           ui.showToast('🌧️ E-90 GECE YAĞMURU • DİKKAT: KAYGAN ZEMİN', 3400);
         }
-        if (run.score >= 2000000 && run.highwayPhase < 2) {
+        if (!onlineRun.active && run.score >= 2000000 && run.highwayPhase < 2) {
           run.highwayPhase = 2;
           traffic.setEndgamePhase(2);
           ui.showToast('⚡ 2.000.000 PUAN! E-90 USTA FAZI AKTİF!', 2800);
         }
-        // Queue a 2.5 KM "Cadde Kapışması" rival duel at every 1M milestone (1M, 2M, 3M, 4M...)
-        if (run.score >= run.nextDuelScore) {
+        // Queue a 2.5 KM "Cadde Kapışması" rival duel at every 1M milestone (Single Player only)
+        if (!onlineRun.active && run.score >= run.nextDuelScore) {
           run.duelPending = true;
           while (run.score >= run.nextDuelScore) run.nextDuelScore += 1000000;
         }
@@ -2872,7 +3218,7 @@
       car.highwayNightActive = world.highwayMix >= 0.42;
 
       // Launch queued Rival Duel once police chase is clear & highway atmosphere is underway
-      if (run.duelPending && !traffic.police.active && !traffic.duel.active && world.highwayMix >= 0.35) {
+      if (!onlineRun.active && run.duelPending && !traffic.police.active && !traffic.duel.active && world.highwayMix >= 0.35) {
         if (traffic.startRivalDuel(car.x, car.speed)) {
           run.duelPending = false;
         }
@@ -2883,13 +3229,32 @@
         if (run.comboTimer <= 0) run.combo = 0;
       }
 
-      run.difficulty = M.clamp(1 + Math.floor(car.trip / 0.55 + run.score / 1800), 1, 10);
+      // Online mode uses strictly deterministic distance-based difficulty so all rooms spawn identical traffic waves
+      run.difficulty = onlineRun.active
+        ? M.clamp(1 + Math.floor(car.trip / 0.55), 1, 8)
+        : M.clamp(1 + Math.floor(car.trip / 0.55 + run.score / 1800), 1, 10);
 
       const worldEvents = world.update(dt, nowSec, car.x, moveZ, audio, true);
       const tEvents = traffic.update(dt, nowSec, car, run.difficulty, true);
 
-      // 1M+ Undercover Police Trap Trigger (concealed strobes ignite -> siren -> immediate Police Chase!)
-      if (tEvents && tEvents.undercoverTriggered) {
+      // Update 3-car Online Opponent Egea Pool (Zero-GC interpolation + NO player-to-player collision!)
+      if (onlineRun.active) {
+        if (opponentPool) opponentPool.update(dt, nowSec, car.trip * 1000);
+        if (!onlineRun.finished && car.trip >= onlineRun.distanceKm) {
+          onlineRun.finished = true;
+          onlineRun.finishTimeSec = Math.max(0.1, (performance.now() - onlineRun.startTimeMs) / 1000);
+          audio.playRewardChime(true);
+          ui.showToast(`🏁 BİTİŞ ÇİZGİSİNİ GEÇTİN! Süre: ${onlineRun.finishTimeSec.toFixed(2)} sn`, 3800);
+          sendOnlinePlayerState(isBraking, true);
+        } else {
+          onlineRun.sendAccum += dt;
+          sendOnlinePlayerState(isBraking, false);
+        }
+        updateOnlineRaceProgress(performance.now());
+      }
+
+      // 1M+ Undercover Police Trap Trigger (Single Player only)
+      if (!onlineRun.active && tEvents && tEvents.undercoverTriggered) {
         audio.playRadarFlash();
         audio.playHorn(440, 560, 0.20, 0.16);
         gfState.shockTimer = 1.1;
@@ -2902,8 +3267,8 @@
         }
       }
 
-      // EDS Speed Radar Detection & Police Chase Trigger
-      if (worldEvents && worldEvents.edsPassed) {
+      // EDS Speed Radar Detection & Police Chase Trigger (Single Player only)
+      if (!onlineRun.active && worldEvents && worldEvents.edsPassed) {
         const spdInt = Math.round(Math.abs(car.speed));
         const limit = CFG.EDS_SPEED_LIMIT || 115;
         if (spdInt > limit) {
@@ -2923,8 +3288,8 @@
         }
       }
 
-      // Police Chase Update (Escape reward vs Caught fine + 2M+ Helicopter Searchlight announcement!)
-      const polRes = traffic.updatePolice(dt, nowSec, car, true);
+      // Police Chase Update (Single Player only)
+      const polRes = onlineRun.active ? { escaped: false, caught: false, heliJustDeployed: false } : traffic.updatePolice(dt, nowSec, car, true);
       if (polRes.heliJustDeployed) {
         ui.showToast('🚁 POLİS HELİKOPTERİ HAVALANDI! PROJEKTÖRDEN KAÇ!', 3200);
         speakGf('Aşkım tepemizde polis helikopteri var! Işıktan çık hemen! 🚁😱', 2600, true);
@@ -2951,9 +3316,11 @@
         );
       }
 
-      // 1M+ "Cadde Kapışması" 2.5 KM Rival Duel Update (Zero-GC, non-lethal loss, +1.500 ₺ & 10s +1.0x win reward!)
+      // 1M+ "Cadde Kapışması" 2.5 KM Rival Duel Update (Single Player only)
       const upgradedTopKmh = (CFG.GEARS[6] ? CFG.GEARS[6].max : 235) * cSpdMult;
-      const duelRes = traffic.updateRivalDuel(dt, nowSec, car, upgradedTopKmh, true);
+      const duelRes = onlineRun.active
+        ? { challengeStarted: false, raceStarted: false, won: false, lost: false }
+        : traffic.updateRivalDuel(dt, nowSec, car, upgradedTopKmh, true);
       if (duelRes.challengeStarted) {
         audio.playHighBeamClick();
         audio.playHorn(385, 480, 0.22, 0.19);
@@ -2990,7 +3357,7 @@
         // Risk-Reward Police Combo Trigger: STG 2 (x5 @ 150+) & STG 3 (x4 @ 145+) vs STOK/STG 1 (x6 @ 155+)
         const polComboMin = perfUp.stageNum >= 3 ? 4 : (perfUp.stageNum === 2 ? 5 : 6);
         const polSpdMin = perfUp.stageNum >= 3 ? 145 : (perfUp.stageNum === 2 ? 150 : 155);
-        if (run.combo >= polComboMin && car.speed > polSpdMin && !traffic.police.active && traffic.police.cooldown <= 0) {
+        if (run.combo >= polComboMin && car.speed > polSpdMin && !onlineRun.active && !traffic.police.active && traffic.police.cooldown <= 0) {
           triggerPoliceChase('🚨 Çılgın makas serisi! Trafik Polisi peşine takıldı!');
         }
 
@@ -3036,8 +3403,15 @@
         gfState.shockTimer = 1.4;
         speakGf(col.isHeadOn ? CFG.GF_CRASH_HEADON_LINES : CFG.GF_CRASH_LINES, 2300, true);
 
-        // During an active police chase, 1 single crash immediately results in police arrest (Game Over)
-        if (policeActiveAtCrash) {
+        // Online race: non-lethal 1.5s slowdown & invulnerability blink — keep racing!
+        if (onlineRun.active) {
+          car.speed = Math.max(22, car.speed);
+          car.invulnTimer = 1.5;
+          onlineRun.crashTimer = 1.5;
+          ui.showToast('💥 Kaza! 1.5 sn toparlanma — yarış devam ediyor!', 1800);
+          sendOnlinePlayerState(isBraking, true);
+        } else if (policeActiveAtCrash) {
+          // During an active police chase, 1 single crash immediately results in police arrest (Game Over)
           run.hp = 0;
           ui.showToast('🚨 Kaza yaptın — Trafik Polisi seni yakaladı!', 2600);
           triggerGameOver({ bustedByPolice: true });
@@ -3217,7 +3591,7 @@
       minimapRefreshAccum += dt;
       if (minimapRefreshAccum >= minimapInterval) {
         if (!ui.minimapCollapsed) {
-          minimap.render(car, traffic.pool, nowSec);
+          minimap.render(car, traffic.pool, nowSec, (onlineRun.active && opponentPool) ? opponentPool.getActiveSlots() : null);
         }
         minimapRefreshAccum = 0;
       }
@@ -3233,7 +3607,8 @@
         duelState: traffic.getDuelState(),
         duelWinTimer: run.duelWinMultTimer,
         mission: null,
-        actionBuffs
+        actionBuffs,
+        onlineHud: onlineHudState
       });
     }
 
@@ -3383,6 +3758,13 @@
         updatePlayingPhysics(dt, nowSec);
       } else if (gameState === 'menu') {
         updateMenuBackdrop(dt, nowSec);
+      } else if (gameState === 'podium') {
+        car.speed = M.expDamp(car.speed, 45, 2.0, dt);
+        const moveZ = (car.speed / 3.6) * dt;
+        world.update(dt, nowSec, car.x, moveZ, null, false);
+        traffic.update(dt, nowSec, car, run.difficulty, false);
+        if (opponentPool) opponentPool.update(dt, nowSec, car.trip * 1000);
+        updateCamera(dt, nowSec);
       } else if (gameState === 'gameover') {
         car.speed = M.expDecay(car.speed, 3.0, dt);
         car.shake = Math.max(0, car.shake - dt * 2.2);

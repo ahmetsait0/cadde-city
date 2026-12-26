@@ -4,6 +4,18 @@
   const M = CC.MathUtil;
   const CFG = CC.CONFIG;
 
+  // Shared pristine Fiat Egea GLB template registry for Online OpponentPool (Zero extra network fetches!)
+  CC._egeaGlbTemplate = CC._egeaGlbTemplate || null;
+  CC._egeaGlbWaiters = CC._egeaGlbWaiters || [];
+  CC.onEgeaGlbReady = function onEgeaGlbReady(cb) {
+    if (typeof cb !== 'function') return;
+    if (CC._egeaGlbTemplate) {
+      try { cb(CC._egeaGlbTemplate); } catch (e) {}
+    } else {
+      CC._egeaGlbWaiters.push(cb);
+    }
+  };
+
   function roundRectPath(g, x, y, w, h, r) {
     g.beginPath();
     g.moveTo(x + r, y);
@@ -2766,6 +2778,15 @@
           const model = gltf.scene || (gltf.scenes && gltf.scenes[0]);
           if (!model) return;
 
+          // Cache pristine clone BEFORE mutating materials or reparenting Chassis/Wheel_* nodes
+          if (!CC._egeaGlbTemplate) {
+            CC._egeaGlbTemplate = model.clone(true);
+            const waiters = CC._egeaGlbWaiters.splice(0);
+            for (let wi = 0; wi < waiters.length; wi++) {
+              try { waiters[wi](CC._egeaGlbTemplate); } catch (e) {}
+            }
+          }
+
           const chassisNode = model.getObjectByName('Chassis') || model;
           const wheelSpecs = [
             ['Wheel_FL', true],
@@ -3583,10 +3604,11 @@
           }
         }
 
-        // Turn signals on firm steering
+        // Turn signals on firm steering & Dörtlü Flaşör (hazard)
         const blink = Math.floor(nowSec * 6.5) % 2 === 0;
-        const leftSig = car.steer < -0.35 && blink;
-        const rightSig = car.steer > 0.35 && blink;
+        const hazardOn = !!(car.hazardActive) && blink;
+        const leftSig = (car.steer < -0.35 && blink) || hazardOn;
+        const rightSig = (car.steer > 0.35 && blink) || hazardOn;
         this.extSigLeftMat.color.setHex(leftSig ? 0xffa500 : 0x451a03);
         this.extSigRightMat.color.setHex(rightSig ? 0xffa500 : 0x451a03);
         if (this.extGlbReady && this.extSigLeftMesh && this.extSigRightMesh) {

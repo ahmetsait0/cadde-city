@@ -8,10 +8,10 @@
   const SUPABASE_CONFIG = {
     url: (typeof window !== 'undefined' && typeof window.__SUPABASE_URL__ === 'string' && window.__SUPABASE_URL__)
       ? window.__SUPABASE_URL__
-      : '',
+      : 'https://qruuumkayiynvvrtaoxj.supabase.co',
     anonKey: (typeof window !== 'undefined' && typeof window.__SUPABASE_ANON_KEY__ === 'string' && window.__SUPABASE_ANON_KEY__)
       ? window.__SUPABASE_ANON_KEY__
-      : ''
+      : 'sb_publishable_AuT4IH_EyGfhWD3fk-5Zyw_7kT3YapE'
   };
 
   function isValidUrl(u) {
