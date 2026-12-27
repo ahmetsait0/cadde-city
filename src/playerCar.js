@@ -16,6 +16,110 @@
     }
   };
 
+  // Merge static non-interactive GLB sub-meshes under a node into 1 vertex-colored BufferGeometry
+  // Cuts Fiat Tipo/Egea Sedan from 51 draw calls down to 15 draw calls (-71%) across Player + 3 Online Rivals!
+  function mergeStaticSubMeshes(parentNode, keepMatNames, matOpts) {
+    if (!parentNode) return;
+    parentNode.updateMatrixWorld(true);
+    const invParent = new THREE.Matrix4().copy(parentNode.matrixWorld).invert();
+    const relMat = new THREE.Matrix4();
+    const normMat = new THREE.Matrix3();
+    const vPos = new THREE.Vector3();
+    const vNorm = new THREE.Vector3();
+
+    const toMerge = [];
+    parentNode.traverse((child) => {
+      if (!child.isMesh || !child.geometry || !child.material) return;
+      const mName = (child.material.name || '').toLowerCase();
+      if (keepMatNames.has(mName)) return;
+      const posAttr = child.geometry.attributes.position;
+      if (!posAttr || posAttr.count === 0) return;
+      toMerge.push(child);
+    });
+    if (toMerge.length < 2) return;
+
+    let totalVerts = 0;
+    for (let i = 0; i < toMerge.length; i++) {
+      const geo = toMerge[i].geometry;
+      totalVerts += geo.index ? geo.index.count : geo.attributes.position.count;
+    }
+    const positions = new Float32Array(totalVerts * 3);
+    const normals = new Float32Array(totalVerts * 3);
+    const colors = new Float32Array(totalVerts * 3);
+
+    let ptr = 0;
+    for (let i = 0; i < toMerge.length; i++) {
+      const mesh = toMerge[i];
+      const geo = mesh.geometry;
+      const posAttr = geo.attributes.position;
+      const normAttr = geo.attributes.normal;
+      const idxAttr = geo.index;
+      const col = mesh.material.color || new THREE.Color(0x22262e);
+      const r = col.r, g = col.g, b = col.b;
+
+      relMat.multiplyMatrices(invParent, mesh.matrixWorld);
+      normMat.getNormalMatrix(relMat);
+
+      const count = idxAttr ? idxAttr.count : posAttr.count;
+      for (let k = 0; k < count; k++) {
+        const vi = idxAttr ? idxAttr.getX(k) : k;
+        vPos.set(posAttr.getX(vi), posAttr.getY(vi), posAttr.getZ(vi)).applyMatrix4(relMat);
+        positions[ptr] = vPos.x;
+        positions[ptr + 1] = vPos.y;
+        positions[ptr + 2] = vPos.z;
+
+        if (normAttr) {
+          vNorm.set(normAttr.getX(vi), normAttr.getY(vi), normAttr.getZ(vi)).applyMatrix3(normMat).normalize();
+          normals[ptr] = vNorm.x;
+          normals[ptr + 1] = vNorm.y;
+          normals[ptr + 2] = vNorm.z;
+        } else {
+          normals[ptr] = 0; normals[ptr + 1] = 1; normals[ptr + 2] = 0;
+        }
+        colors[ptr] = r;
+        colors[ptr + 1] = g;
+        colors[ptr + 2] = b;
+        ptr += 3;
+      }
+    }
+
+    const mergedGeo = new THREE.BufferGeometry();
+    mergedGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    mergedGeo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    mergedGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    const mergedMat = new THREE.MeshStandardMaterial(Object.assign({
+      name: 'merged_static_trim',
+      vertexColors: true,
+      roughness: 0.56,
+      metalness: 0.26,
+      envMapIntensity: 0.85
+    }, matOpts || {}));
+    const mergedMesh = new THREE.Mesh(mergedGeo, mergedMat);
+    mergedMesh.name = parentNode.name + '_MergedTrim';
+
+    for (let i = 0; i < toMerge.length; i++) {
+      const m = toMerge[i];
+      if (m.parent) m.parent.remove(m);
+      try { m.geometry.dispose(); } catch (e) {}
+    }
+    parentNode.add(mergedMesh);
+  }
+
+  function optimizeEgeaGlbInPlace(model) {
+    try {
+      const chassisKeep = new Set(['body', 'white_led', 'r_glass', 'd_glass', 'glass', 'chrome']);
+      const wheelKeep = new Set(['silver']);
+      const chassis = model.getObjectByName('Chassis');
+      if (chassis) mergeStaticSubMeshes(chassis, chassisKeep, { roughness: 0.54, metalness: 0.28 });
+      const wheelNames = ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'];
+      for (let i = 0; i < wheelNames.length; i++) {
+        const wObj = model.getObjectByName(wheelNames[i]);
+        if (wObj) mergeStaticSubMeshes(wObj, wheelKeep, { roughness: 0.78, metalness: 0.22 });
+      }
+    } catch (e) {}
+  }
+
   function roundRectPath(g, x, y, w, h, r) {
     g.beginPath();
     g.moveTo(x + r, y);
@@ -1085,6 +1189,11 @@
       this.radioCanvas.width = this.RADIO_W; this.radioCanvas.height = this.RADIO_H; // 768x432 = exact 16:9
       this.radioCtx = this.radioCanvas.getContext('2d');
       this.radioTex = tf.crisp(new THREE.CanvasTexture(this.radioCanvas));
+      this._displayLightMode = false;
+      this._clockStr = '12:00';
+      this._clockNextAt = -1;
+      this._radioGradKey = '';
+      this._radioGrads = null;
 
       const radioGroup = new THREE.Group();
       radioGroup.position.set(CX, 0.968, -0.496);
@@ -2778,6 +2887,9 @@
           const model = gltf.scene || (gltf.scenes && gltf.scenes[0]);
           if (!model) return;
 
+          // Optimize GLB ONCE (51 -> 15 draw calls per car!) BEFORE caching shared template for Online Rivals
+          optimizeEgeaGlbInPlace(model);
+
           // Cache pristine clone BEFORE mutating materials or reparenting Chassis/Wheel_* nodes
           if (!CC._egeaGlbTemplate) {
             CC._egeaGlbTemplate = model.clone(true);
@@ -3064,20 +3176,77 @@
       this.cassLabelTex.needsUpdate = true;
     }
 
+    _getClockText(nowSec) {
+      if (this._clockNextAt < 0 || nowSec >= this._clockNextAt) {
+        const d = new Date();
+        this._clockStr = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+        this._clockNextAt = nowSec + 5.0;
+      }
+      return this._clockStr;
+    }
+
+    // Dynamic cockpit display resolution: 512x192 cluster & 512x288 radio on mobile/low cuts GPU texImage2D upload by 56-75%!
+    setDisplayQuality(isLight) {
+      const light = !!isLight;
+      if (this._displayLightMode === light) return;
+      this._displayLightMode = light;
+      const cScale = light ? 0.5 : 1.0;
+      const rScale = light ? (2 / 3) : 1.0;
+
+      if (this.clusterCanvas && this.clusterCtx) {
+        this.clusterCanvas.width = Math.round(1024 * cScale);
+        this.clusterCanvas.height = Math.round(384 * cScale);
+        this.clusterCtx.setTransform(cScale, 0, 0, cScale, 0, 0);
+        if (this.clusterTex) this.clusterTex.needsUpdate = true;
+      }
+      if (this.radioCanvas && this.radioCtx) {
+        this.radioCanvas.width = Math.round(this.RADIO_W * rScale);
+        this.radioCanvas.height = Math.round(this.RADIO_H * rScale);
+        this.radioCtx.setTransform(rScale, 0, 0, rScale, 0, 0);
+        this._radioGradKey = '';
+        this._radioGrads = null;
+        if (this.radioTex) this.radioTex.needsUpdate = true;
+      }
+    }
+
+    _ensureRadioGradients(tr, playing) {
+      const key = `${tr.color}|${tr.color2}|${playing ? 1 : 0}`;
+      if (this._radioGradKey === key && this._radioGrads) return this._radioGrads;
+      this._radioGradKey = key;
+      const g = this.radioCtx, W = this.RADIO_W, H = this.RADIO_H;
+      const ix = 342, iw = W - ix - 22;
+      const A = this.RADIO_CASS_AREA;
+      const cx = A.x + 6, cw = A.w - 12;
+
+      const bg = g.createLinearGradient(0, 0, W, H);
+      bg.addColorStop(0, '#060912'); bg.addColorStop(1, '#101a2e');
+
+      const glow = g.createRadialGradient(170, 200, 10, 170, 200, 300);
+      glow.addColorStop(0, M.hexAlpha(tr.color, playing ? 0.32 : 0.16));
+      glow.addColorStop(1, 'rgba(0,0,0,0)');
+
+      const pg2 = g.createLinearGradient(ix, 0, ix + iw, 0);
+      pg2.addColorStop(0, tr.color); pg2.addColorStop(1, tr.color2);
+
+      const sg = g.createLinearGradient(0, 336, 0, 270);
+      sg.addColorStop(0, tr.color2); sg.addColorStop(1, tr.color);
+
+      const cassLabel = g.createLinearGradient(cx, 0, cx + cw, 0);
+      cassLabel.addColorStop(0, tr.color); cassLabel.addColorStop(1, tr.color2);
+
+      this._radioGrads = { bg, glow, pg2, sg, cassLabel };
+      return this._radioGrads;
+    }
+
     drawRadioScreen(nowSec, dt, tapeState, htmlAudio, audio) {
       const g = this.radioCtx, W = this.RADIO_W, H = this.RADIO_H;
       const tr = tapeState.tracks[tapeState.trackIndex];
       if (!tr) return;
       const st = tapeState.animState;
+      const grads = this._ensureRadioGradients(tr, tapeState.playing);
 
-      const bg = g.createLinearGradient(0, 0, W, H);
-      bg.addColorStop(0, '#060912'); bg.addColorStop(1, '#101a2e');
-      g.fillStyle = bg; g.fillRect(0, 0, W, H);
-
-      const glow = g.createRadialGradient(170, 200, 10, 170, 200, 300);
-      glow.addColorStop(0, M.hexAlpha(tr.color, tapeState.playing ? 0.32 : 0.16));
-      glow.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = glow; g.fillRect(0, 0, W, H);
+      g.fillStyle = grads.bg; g.fillRect(0, 0, W, H);
+      g.fillStyle = grads.glow; g.fillRect(0, 0, W, H);
 
       // Top bar
       g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(0, 0, W, 48);
@@ -3086,13 +3255,12 @@
       g.fillText('EGEA MEDYA', 20, 32);
       g.fillStyle = tr.color; g.font = 'bold 18px "Segoe UI", sans-serif';
       g.fillText(`●  PARÇA ${tapeState.trackIndex + 1}/${tapeState.tracks.length}`, 158, 31);
-      const d = new Date();
       g.textAlign = 'right'; g.fillStyle = '#e2e8f0'; g.font = 'bold 22px "Segoe UI", sans-serif';
-      g.fillText(String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'), W - 20, 32);
+      g.fillText(this._getClockText(nowSec), W - 20, 32);
       g.fillStyle = '#94a3b8'; g.font = 'bold 15px "Segoe UI", sans-serif';
       g.fillText('🔊 ' + Math.round(audio.tapeVol * 100), W - 100, 31);
 
-      this._drawCassetteArt(g, tr, tapeState, htmlAudio);
+      this._drawCassetteArt(g, tr, tapeState, htmlAudio, grads.cassLabel);
 
       const ix = 342, iw = W - ix - 22;
       let status = '■ KASET YOK', stColor = '#64748b';
@@ -3133,9 +3301,7 @@
       }
       g.fillStyle = 'rgba(255,255,255,0.12)'; roundRectPath(g, ix, 224, iw, 8, 4); g.fill();
       const pr = dur > 0 ? Math.min(1, cur / dur) : (tr.type === 'synth' ? ((tapeState.beatStep % 512) / 512) : 0);
-      const pg2 = g.createLinearGradient(ix, 0, ix + iw, 0);
-      pg2.addColorStop(0, tr.color); pg2.addColorStop(1, tr.color2);
-      g.fillStyle = pg2; roundRectPath(g, ix, 224, Math.max(8, iw * pr), 8, 4); g.fill();
+      g.fillStyle = grads.pg2; roundRectPath(g, ix, 224, Math.max(8, iw * pr), 8, 4); g.fill();
       g.fillStyle = '#fff'; g.beginPath(); g.arc(ix + iw * pr, 228, 8, 0, Math.PI * 2); g.fill();
       g.fillStyle = '#94a3b8'; g.font = 'bold 15px monospace';
       g.fillText(M.fmtTime(cur), ix, 254);
@@ -3143,12 +3309,10 @@
       g.fillText(dur > 0 ? M.fmtTime(dur) : '∞', ix + iw, 254);
       g.textAlign = 'left';
 
-      // Spectrum analyzer (single shared vertical gradient outside the bar loop — zero per-bar allocations!)
+      // Spectrum analyzer (cached per-track gradient — zero allocations!)
       const spec = (tapeState.playing && audio.ready) ? audio.getSpectrum() : null;
       const nb = this.specLevels.length, bw = iw / nb;
-      const sg = g.createLinearGradient(0, 336, 0, 270);
-      sg.addColorStop(0, tr.color2); sg.addColorStop(1, tr.color);
-      g.fillStyle = sg;
+      g.fillStyle = grads.sg;
       for (let i = 0; i < nb; i++) {
         const v = spec ? spec[Math.min(spec.length - 1, 1 + Math.floor(i * 1.9))] / 255 : 0;
         this.specLevels[i] = Math.max(v, this.specLevels[i] - dt * 1.8);
@@ -3193,11 +3357,12 @@
         g.fillRect(cx - 16, cy + 8, 32, 6);
       } else if (id === 'prev' || id === 'next') {
         const d = id === 'next' ? 1 : -1;
-        [-9, 7].forEach(o => {
+        for (let oi = 0; oi < 2; oi++) {
+          const o = oi === 0 ? -9 : 7;
           g.beginPath();
           g.moveTo(cx + o * d - 8 * d, cy - 12); g.lineTo(cx + o * d + 8 * d, cy); g.lineTo(cx + o * d - 8 * d, cy + 12);
           g.closePath(); g.fill();
-        });
+        }
         g.fillRect(id === 'next' ? cx + 16 : cx - 20, cy - 12, 4, 24);
       } else if (id === 'play') {
         if (playing) { g.fillRect(cx - 12, cy - 14, 8, 28); g.fillRect(cx + 4, cy - 14, 8, 28); }
@@ -3210,7 +3375,7 @@
       }
     }
 
-    _drawCassetteArt(g, tr, tapeState, htmlAudio) {
+    _drawCassetteArt(g, tr, tapeState, htmlAudio, cassLabelGrad) {
       const A = this.RADIO_CASS_AREA;
       const st = tapeState.animState;
       if (!tapeState.inserted && st === 'idle') {
@@ -3232,13 +3397,9 @@
       const x = A.x + 6, y = A.y + 34 + slide, w = A.w - 12, h = 182;
       g.save();
       g.beginPath(); g.rect(A.x - 4, A.y, A.w + 8, A.h - 20); g.clip();
-      const shell = g.createLinearGradient(x, y, x, y + h);
-      shell.addColorStop(0, '#262d3b'); shell.addColorStop(1, '#141822');
-      g.fillStyle = shell; roundRectPath(g, x, y, w, h, 16); g.fill();
+      g.fillStyle = '#1d2431'; roundRectPath(g, x, y, w, h, 16); g.fill();
       g.strokeStyle = 'rgba(255,255,255,0.18)'; g.lineWidth = 2; g.stroke();
-      const lg = g.createLinearGradient(x, 0, x + w, 0);
-      lg.addColorStop(0, tr.color); lg.addColorStop(1, tr.color2);
-      g.fillStyle = lg; roundRectPath(g, x + 12, y + 10, w - 24, 112, 10); g.fill();
+      g.fillStyle = cassLabelGrad || tr.color; roundRectPath(g, x + 12, y + 10, w - 24, 112, 10); g.fill();
       g.fillStyle = 'rgba(255,255,255,0.9)'; g.fillRect(x + 12, y + 18, w - 24, 26);
       g.fillStyle = '#111827'; g.font = '900 17px "Segoe UI", sans-serif'; g.textAlign = 'left';
       g.fillText((tr.artist + ' - ' + tr.title).slice(0, 26), x + 20, y + 37);
@@ -3251,23 +3412,23 @@
         prog = ((tapeState.beatStep % 512) / 512);
       }
       const rMin = 13, rMax = 25;
-      const reels = [
-        { cx: x + w * 0.33, r: rMin + (rMax - rMin) * (1 - prog) },
-        { cx: x + w * 0.67, r: rMin + (rMax - rMin) * prog }
-      ];
+      const r0x = x + w * 0.33, r0r = rMin + (rMax - rMin) * (1 - prog);
+      const r1x = x + w * 0.67, r1r = rMin + (rMax - rMin) * prog;
       const cy = wy + wh / 2;
       g.fillStyle = '#4a2f1b';
-      g.beginPath(); g.moveTo(reels[0].cx, cy + reels[0].r); g.lineTo(reels[1].cx, cy + reels[1].r); g.lineTo(reels[1].cx, cy + reels[1].r - 2); g.lineTo(reels[0].cx, cy + reels[0].r - 2); g.fill();
-      reels.forEach(rl => {
-        g.fillStyle = '#3b2416'; g.beginPath(); g.arc(rl.cx, cy, Math.min(rl.r, wh / 2 - 2), 0, Math.PI * 2); g.fill();
-        g.fillStyle = '#f1f5f9'; g.beginPath(); g.arc(rl.cx, cy, 11, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.moveTo(r0x, cy + r0r); g.lineTo(r1x, cy + r1r); g.lineTo(r1x, cy + r1r - 2); g.lineTo(r0x, cy + r0r - 2); g.fill();
+      for (let ri = 0; ri < 2; ri++) {
+        const rcx = ri === 0 ? r0x : r1x;
+        const rr = ri === 0 ? r0r : r1r;
+        g.fillStyle = '#3b2416'; g.beginPath(); g.arc(rcx, cy, Math.min(rr, wh / 2 - 2), 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#f1f5f9'; g.beginPath(); g.arc(rcx, cy, 11, 0, Math.PI * 2); g.fill();
         g.fillStyle = '#111827';
         for (let k = 0; k < 6; k++) {
           const a = tapeState.reelAngle + k * Math.PI / 3;
-          g.beginPath(); g.arc(rl.cx + Math.cos(a) * 7, cy + Math.sin(a) * 7, 2.2, 0, Math.PI * 2); g.fill();
+          g.beginPath(); g.arc(rcx + Math.cos(a) * 7, cy + Math.sin(a) * 7, 2.2, 0, Math.PI * 2); g.fill();
         }
-        g.beginPath(); g.arc(rl.cx, cy, 3, 0, Math.PI * 2); g.fill();
-      });
+        g.beginPath(); g.arc(rcx, cy, 3, 0, Math.PI * 2); g.fill();
+      }
       g.fillStyle = '#e2e8f0'; g.font = 'bold 15px "Segoe UI", sans-serif'; g.textAlign = 'center';
       g.fillText(tr.sub, x + w / 2, y + 146);
       g.fillStyle = '#64748b'; g.font = 'bold 12px monospace';
@@ -3395,10 +3556,9 @@
       if (rpm > 6200 && Math.floor(nowSec * 10) % 2 === 0) {
         g.fillStyle = 'rgba(239,68,68,0.9)'; roundRectPath(g, px + 70, py + 6, pw - 140, 8, 4); g.fill();
       }
-      const d = new Date();
       g.textAlign = 'left'; g.textBaseline = 'alphabetic';
       g.fillStyle = '#cbd5e1'; g.font = 'bold 20px "Segoe UI", sans-serif';
-      g.fillText(String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'), px + 22, py + 42);
+      g.fillText(this._getClockText(nowSec), px + 22, py + 42);
       const outT = weatherMode === 'snow' ? '-3°C ❄' : weatherMode === 'storm' ? '9°C' : weatherMode === 'night' ? '14°C' : '24°C';
       g.textAlign = 'right'; g.fillText(outT, px + pw - 22, py + 42);
 

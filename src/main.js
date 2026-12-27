@@ -70,6 +70,7 @@
     const AUTO_DPR_LADDER_DESKTOP = [0.85, 1.0, 1.15, 1.25, 1.5];
     let graphicsQuality = store.get('graphicsQuality');
     if (graphicsQuality !== 'low' && graphicsQuality !== 'high') graphicsQuality = 'auto';
+    document.body.classList.toggle('quality-low', graphicsQuality === 'low');
 
     function getAutoDprRungs() {
       const devDpr = window.devicePixelRatio || 1;
@@ -163,6 +164,9 @@
     const texFactory = new CC.TextureFactory(renderer);
     const world = new CC.CityWorld(scene, texFactory);
     const playerCar = new CC.PlayerCar(scene, texFactory);
+    if (typeof playerCar.setDisplayQuality === 'function') {
+      playerCar.setDisplayQuality(graphicsQuality === 'low' || isMobileDevice);
+    }
     const traffic = new CC.TrafficManager(scene, texFactory);
     const opponentPool = CC.OpponentPool ? new CC.OpponentPool(scene, texFactory) : null;
     const fx = new CC.FxOverlay(fxCanvas);
@@ -465,11 +469,21 @@
       playerCar.triggerPopBangFlame();
     }
 
+    let _perfUpCache = null;
+    let _perfUpCacheStockKey = null;
+
+    function invalidatePerfCache() {
+      _perfUpCache = null;
+      _perfUpCacheStockKey = null;
+    }
+
     function getPerfUpgradeMultipliers() {
+      const onlineStock = !!(onlineRun && onlineRun.active && onlineRun.rule === 'stock');
+      if (_perfUpCache && _perfUpCacheStockKey === onlineStock) return _perfUpCache;
       const pu = CFG.PERF_UPGRADES;
       const gCfg = store.getGarageConfig();
       const stageInfo = CC.computeStageInfo(gCfg);
-      const isStock = stageInfo.stockTestMode || (onlineRun.active && onlineRun.rule === 'stock');
+      const isStock = stageInfo.stockTestMode || onlineStock;
 
       const effTier = (key) => {
         if (!pu || !pu[key]) return { level: 0 };
@@ -483,7 +497,8 @@
       const hndTier = effTier('handling');
       const nitTier = effTier('nitro');
 
-      return {
+      _perfUpCacheStockKey = onlineStock;
+      _perfUpCache = {
         accelMult: accTier.mult !== undefined ? accTier.mult : 1.0,
         speedMult: spdTier.mult !== undefined ? spdTier.mult : 1.0,
         brakeMult: hndTier.brakeMult !== undefined ? hndTier.brakeMult : 1.0,
@@ -502,9 +517,11 @@
         ownedTotal: stageInfo.ownedTotal,
         activeTotal: stageInfo.activeTotal
       };
+      return _perfUpCache;
     }
 
     function applyGarageToGame() {
+      invalidatePerfCache();
       const gCfg = store.getGarageConfig();
       const stageInfo = CC.computeStageInfo(gCfg);
       activeCarDef = (CFG.PLAYER_CARS || []).find(c => c.id === gCfg.carModel) || (CFG.PLAYER_CARS && CFG.PLAYER_CARS[0]);
@@ -1862,7 +1879,7 @@
 
     function sendOnlinePlayerState(isBraking, forceSend = false) {
       if (!onlineRun.active || !multiplayer || !multiplayer.connected) return;
-      if (!forceSend && onlineRun.sendAccum < 0.055) return; // ~18 Hz
+      if (!forceSend && onlineRun.sendAccum < 0.070) return; // ~14 Hz (smooth with lerp+dead reckoning, safe under Supabase Free tier limits!)
       onlineRun.sendAccum = 0;
       onlineStatePacket.id = multiplayer.myId;
       onlineStatePacket.x = Math.round(car.x * 100) / 100;
@@ -2140,8 +2157,8 @@
           ui.showToast('👑 Oda kurucusu ayrıldı — yeni Oda Kurucusu sensin!', 2800);
           if (onlineRun.podiumShown) ui.updateOnlinePodiumHost(true);
         },
-        onPeerState: (pkt) => {
-          if (opponentPool && onlineRun.active) opponentPool.applyPeerState(pkt);
+        onPeerState: (pkt, peerMeta) => {
+          if (opponentPool && onlineRun.active) opponentPool.applyPeerState(pkt, peerMeta);
         },
         onCountdownStart: (info) => {
           onlineRun.active = true;
@@ -2219,11 +2236,22 @@
         ui.setOnlineTab('join');
         ui.showToast(`🔗 Oda #${inviteCode} davet kodu hazır — Online Kapışma'ya tıkla!`, 3200);
       }
-      const cleanupOnlineChannel = () => {
+      const cleanupOnlineChannel = (ev) => {
+        if (ev && ev.persisted) return; // Ignore bfcache / transient mobile sheet transitions
         if (multiplayer && multiplayer.connected) multiplayer.leaveRoom();
       };
       window.addEventListener('beforeunload', cleanupOnlineChannel);
       window.addEventListener('pagehide', cleanupOnlineChannel);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && multiplayer && multiplayer.connected) {
+          multiplayer.ensurePresenceAlive();
+        }
+      });
+      window.addEventListener('online', () => {
+        if (multiplayer && multiplayer.connected) {
+          multiplayer.ensurePresenceAlive();
+        }
+      });
     }
 
     // Spotify playlist player in the Araç drawer; it and the cassette deck never play over each other
@@ -2304,6 +2332,10 @@
       const next = (mode === 'low' || mode === 'high') ? mode : 'auto';
       graphicsQuality = next;
       store.set('graphicsQuality', next);
+      document.body.classList.toggle('quality-low', next === 'low');
+      if (typeof playerCar.setDisplayQuality === 'function') {
+        playerCar.setDisplayQuality(next === 'low' || isMobileDevice);
+      }
       if (next === 'auto') {
         dynRes.targetDpr = getInitialAutoDpr();
         dynRes.cooldown = 3.0;
@@ -2377,6 +2409,9 @@
       if (nextMobile !== isMobileDevice) {
         isMobileDevice = nextMobile;
         document.body.classList.toggle('is-mobile-device', isMobileDevice);
+        if (typeof playerCar.setDisplayQuality === 'function') {
+          playerCar.setDisplayQuality(graphicsQuality === 'low' || isMobileDevice);
+        }
         if (graphicsQuality === 'auto') {
           dynRes.targetDpr = getInitialAutoDpr();
           resetDynamicSampler();
@@ -2839,6 +2874,36 @@
     let mirrorRefreshAccum = 0.021;
     let minimapRefreshAccum = 0.011;
 
+    // Pre-allocated Zero-GC frame buffers (reused every animation frame — 0 object literals allocated in hot loop!)
+    const _animStateBuf = {
+      car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState,
+      rageState, hornState, tapeState, smokeState, drinkState, complimentState,
+      audio, lookYaw: 0
+    };
+    const _hudExtraBuf = {
+      cash: 0,
+      wrongWay: wrongWayState,
+      policeState: null,
+      duelState: null,
+      duelWinTimer: 0,
+      mission: null,
+      actionBuffs,
+      onlineHud: onlineHudState
+    };
+    const _fxStateBuf = {
+      car,
+      weatherMode: 'sunny',
+      lightningFlash: 0,
+      gameMode: 'overtake',
+      hp: CFG.MAX_HP,
+      nowSec: 0,
+      isPlaying: false,
+      policeState: null,
+      wrongWayIntensity: 0
+    };
+    const _polEmptyRes = { escaped: false, caught: false, heliJustDeployed: false };
+    const _duelEmptyRes = { challengeStarted: false, raceStarted: false, won: false, lost: false };
+
     function updateCassetteLogic(dt) {
       if (tapeState.lookTimer > 0) tapeState.lookTimer = Math.max(0, tapeState.lookTimer - dt);
       if (tapeState.volShow > 0) tapeState.volShow = Math.max(0, tapeState.volShow - dt);
@@ -2909,23 +2974,19 @@
         car.rpm = M.expDamp(car.rpm, keys.w ? 4100 : 940, 12, dt);
         car.highBeamTimer = Math.max(0, car.highBeamTimer - dt);
         car.highBeam = car.highBeamTimer > 0 ? Math.abs(Math.sin((1 - car.highBeamTimer / 0.44) * Math.PI * 2)) : 0;
-        playerCar.updateAnimations(dt, nowSec, {
-          car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, drinkState, complimentState, audio, lookYaw: lookState.yaw
-        });
+        _animStateBuf.weatherMode = weatherMode;
+        _animStateBuf.lookYaw = lookState.yaw;
+        playerCar.updateAnimations(dt, nowSec, _animStateBuf);
         updateCamera(dt, nowSec);
         if (opponentPool) opponentPool.update(dt, nowSec, 0);
         updateOnlineRaceProgress(performance.now());
         audio.updateEngine(car.rpm, 0, car.throttle, 1, acState.level, false, 0, 235);
-        ui.updateHud(run, car, store.get('highScore'), {
-          cash: store.get('cash'),
-          wrongWay: wrongWayState,
-          policeState: traffic.getPoliceState(),
-          duelState: traffic.getDuelState(),
-          duelWinTimer: 0,
-          mission: null,
-          actionBuffs,
-          onlineHud: onlineHudState
-        });
+        _hudExtraBuf.cash = store.get('cash');
+        _hudExtraBuf.policeState = traffic.getPoliceState();
+        _hudExtraBuf.duelState = traffic.getDuelState();
+        _hudExtraBuf.duelWinTimer = 0;
+        _hudExtraBuf.onlineHud = onlineHudState;
+        ui.updateHud(run, car, store.get('highScore'), _hudExtraBuf);
         return;
       }
 
@@ -3289,7 +3350,7 @@
       }
 
       // Police Chase Update (Single Player only)
-      const polRes = onlineRun.active ? { escaped: false, caught: false, heliJustDeployed: false } : traffic.updatePolice(dt, nowSec, car, true);
+      const polRes = onlineRun.active ? _polEmptyRes : traffic.updatePolice(dt, nowSec, car, true);
       if (polRes.heliJustDeployed) {
         ui.showToast('🚁 POLİS HELİKOPTERİ HAVALANDI! PROJEKTÖRDEN KAÇ!', 3200);
         speakGf('Aşkım tepemizde polis helikopteri var! Işıktan çık hemen! 🚁😱', 2600, true);
@@ -3319,7 +3380,7 @@
       // 1M+ "Cadde Kapışması" 2.5 KM Rival Duel Update (Single Player only)
       const upgradedTopKmh = (CFG.GEARS[6] ? CFG.GEARS[6].max : 235) * cSpdMult;
       const duelRes = onlineRun.active
-        ? { challengeStarted: false, raceStarted: false, won: false, lost: false }
+        ? _duelEmptyRes
         : traffic.updateRivalDuel(dt, nowSec, car, upgradedTopKmh, true);
       if (duelRes.challengeStarted) {
         audio.playHighBeamClick();
@@ -3545,9 +3606,9 @@
       const targetPitch = M.clamp(car.accelForce * 0.00045, -0.028, 0.028);
       car.pitchOffset = M.expDamp(car.pitchOffset, targetPitch, 7, dt);
 
-      playerCar.updateAnimations(dt, nowSec, {
-        car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, drinkState, complimentState, audio, lookYaw: lookState.yaw
-      });
+      _animStateBuf.weatherMode = weatherMode;
+      _animStateBuf.lookYaw = lookState.yaw;
+      playerCar.updateAnimations(dt, nowSec, _animStateBuf);
       updateCamera(dt, nowSec);
 
       // Staggered GPU & 2D Canvas refreshes (max 1 heavy WebGL texImage2D upload per frame -> zero PC micro-stutter!)
@@ -3600,16 +3661,12 @@
       audio.updateEngine(car.rpm, Math.abs(car.speed), car.throttle, car.gear, acState.level, car.nitroActive, screech, upgradedTopKmh);
       audio.updatePoliceSiren(polState.active, polState.proximity, nowSec);
       audio.updateHeliRotor(polState.heliAlpha > 0.01, polState.heliAlpha, polState.heliInBeam, nowSec);
-      ui.updateHud(run, car, store.get('highScore'), {
-        cash: store.get('cash'),
-        wrongWay: wrongWayState,
-        policeState: polState,
-        duelState: traffic.getDuelState(),
-        duelWinTimer: run.duelWinMultTimer,
-        mission: null,
-        actionBuffs,
-        onlineHud: onlineHudState
-      });
+      _hudExtraBuf.cash = store.get('cash');
+      _hudExtraBuf.policeState = polState;
+      _hudExtraBuf.duelState = traffic.getDuelState();
+      _hudExtraBuf.duelWinTimer = run.duelWinMultTimer;
+      _hudExtraBuf.onlineHud = onlineHudState;
+      ui.updateHud(run, car, store.get('highScore'), _hudExtraBuf);
     }
 
     function getComplimentGlanceWeight() {
@@ -3726,9 +3783,9 @@
       world.update(dt, nowSec, car.x, moveZ, null, false);
       car.speed = previewSpeed;
       traffic.update(dt, nowSec, car, 1, false);
-      playerCar.updateAnimations(dt, nowSec, {
-        car, keys, weatherMode, shiftAnim, tesbihPhys, acState, gfState, rageState, hornState, tapeState, smokeState, drinkState, complimentState, audio, lookYaw: lookState.yaw
-      });
+      _animStateBuf.weatherMode = weatherMode;
+      _animStateBuf.lookYaw = lookState.yaw;
+      playerCar.updateAnimations(dt, nowSec, _animStateBuf);
       updateCamera(dt, nowSec);
     }
 
@@ -3749,10 +3806,15 @@
           updateCamera(dt * 0.15, nowSec);
           renderer.render(scene, camera);
           updateSpotifyScreen();
-          fx.render(dt * 0.35, {
-            car, weatherMode, lightningFlash: world.lightningFlash,
-            gameMode: run.mode, hp: run.hp, nowSec, isPlaying: true
-          });
+          _fxStateBuf.weatherMode = weatherMode;
+          _fxStateBuf.lightningFlash = world.lightningFlash;
+          _fxStateBuf.gameMode = run.mode;
+          _fxStateBuf.hp = run.hp;
+          _fxStateBuf.nowSec = nowSec;
+          _fxStateBuf.isPlaying = true;
+          _fxStateBuf.policeState = null;
+          _fxStateBuf.wrongWayIntensity = 0;
+          fx.render(dt * 0.35, _fxStateBuf);
           return;
         }
         updatePlayingPhysics(dt, nowSec);
@@ -3777,20 +3839,15 @@
 
       renderer.render(scene, camera);
       updateSpotifyScreen();
-      const curPolState = traffic.getPoliceState();
-      const wwInt = wrongWayState.active ? M.clamp(0.45 + wrongWayState.dist / 450, 0.45, 1.0) : 0;
-      const fxWeather = (car.highwayRainActive && weatherMode !== 'storm') ? 'e90_rain' : weatherMode;
-      fx.render(dt, {
-        car,
-        weatherMode: fxWeather,
-        lightningFlash: world.lightningFlash,
-        gameMode: run.mode,
-        hp: run.hp,
-        nowSec,
-        isPlaying: gameState === 'playing' || gameState === 'gameover',
-        policeState: curPolState,
-        wrongWayIntensity: wwInt
-      });
+      _fxStateBuf.weatherMode = (car.highwayRainActive && weatherMode !== 'storm') ? 'e90_rain' : weatherMode;
+      _fxStateBuf.lightningFlash = world.lightningFlash;
+      _fxStateBuf.gameMode = run.mode;
+      _fxStateBuf.hp = run.hp;
+      _fxStateBuf.nowSec = nowSec;
+      _fxStateBuf.isPlaying = gameState === 'playing' || gameState === 'gameover';
+      _fxStateBuf.policeState = traffic.getPoliceState();
+      _fxStateBuf.wrongWayIntensity = wrongWayState.active ? M.clamp(0.45 + wrongWayState.dist / 450, 0.45, 1.0) : 0;
+      fx.render(dt, _fxStateBuf);
     }
     requestAnimationFrame(animate);
   }

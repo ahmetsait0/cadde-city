@@ -5,7 +5,9 @@
   const VALID_DISTANCES = [2, 4, 6];
   const VALID_RULES = ['stock', 'free'];
   const SUPABASE_ESM_CDN = 'https://esm.sh/@supabase/supabase-js@2';
-  const JOIN_SYNC_WAIT_MS = 1800;
+  const JOIN_SYNC_WAIT_MS = 4500;
+  const LOBBY_LEAVE_GRACE_MS = 2500;
+  const RACE_LEAVE_GRACE_MS = 3500;
 
   let _supabaseModPromise = null;
 
@@ -75,6 +77,8 @@
 
       // Map<playerId, playerPresenceInfo>
       this.players = new Map();
+      this._knownMeta = new Map();
+      this._pendingLeaves = new Map();
       this._countdownTimer = null;
       this._countdownEndMs = 0;
       this._lastCountdownTick = -1;
@@ -121,7 +125,9 @@
       const cfg = CC.SUPABASE_CONFIG;
       this.client = mod.createClient(cfg.url.trim(), cfg.anonKey.trim(), {
         realtime: {
-          params: { eventsPerSecond: 30 }
+          heartbeatIntervalMs: 15000,
+          timeout: 20000,
+          params: { eventsPerSecond: 20 }
         }
       });
       return this.client;
@@ -261,6 +267,7 @@
     _subscribeChannel(client, code, asHost) {
       return new Promise((resolve, reject) => {
         let settled = false;
+        let guestValidating = false;
         let syncCheckTid = null;
 
         const finishErr = (msg) => {
@@ -285,7 +292,7 @@
         this.channel = channel;
 
         const validateGuestRoomState = () => {
-          if (asHost || settled) return;
+          if (asHost || settled || guestValidating) return;
           const state = channel.presenceState() || {};
           const existing = [];
           for (const key of Object.keys(state)) {
@@ -310,7 +317,8 @@
             }
             this._applySettings(rm);
           }
-          // All checks passed: track our presence now!
+          // All checks passed: track our presence once!
+          guestValidating = true;
           this._trackPresence().then(() => {
             this._syncPlayersFromPresence();
             finishOk();
@@ -325,17 +333,43 @@
           }
         });
 
-        channel.on('presence', { event: 'leave' }, ({ leftPresences }) => {
+        channel.on('presence', { event: 'join' }, ({ newPresences }) => {
           this._syncPlayersFromPresence();
+          if (Array.isArray(newPresences)) {
+            for (let i = 0; i < newPresences.length; i++) {
+              const np = newPresences[i];
+              if (np && np.id) this._cancelPendingLeave(np.id);
+            }
+          }
+        });
+
+        channel.on('presence', { event: 'leave' }, ({ currentPresences, leftPresences }) => {
+          this._syncPlayersFromPresence();
+          // CRITICAL: Phoenix Presence emits `leave` on EVERY channel.track() update (old phx_ref leaves while new phx_ref stays)!
+          // If currentPresences is non-empty, the player NEVER disconnected — ignore!
+          if (Array.isArray(currentPresences) && currentPresences.length > 0) return;
+          const isInRace = this.settings.phase === 'racing' || this.settings.phase === 'countdown';
+          const graceMs = isInRace ? RACE_LEAVE_GRACE_MS : LOBBY_LEAVE_GRACE_MS;
           if (Array.isArray(leftPresences)) {
             for (let i = 0; i < leftPresences.length; i++) {
               const lp = leftPresences[i];
-              if (lp && lp.id && lp.id !== this.myId && typeof this.cb.onPeerLeave === 'function') {
-                this.cb.onPeerLeave(lp.id, lp.nickname || 'Rakip');
-              }
+              if (!lp || !lp.id || lp.id === this.myId) continue;
+              // Double-check against synced presence map before treating as a real leave
+              if (this.players.has(lp.id)) continue;
+              // Absorb brief mobile/4G/WhatsApp-switch Presence drops before notifying or failing over Host
+              // (Intentional exits still remove instantaneously at 0ms via `peer_left` broadcast!)
+              this._schedulePendingLeave(lp.id, lp.nickname || 'Rakip', graceMs);
             }
           }
+        });
+
+        channel.on('broadcast', { event: 'peer_left' }, ({ payload }) => {
+          if (!payload || !payload.id || payload.id === this.myId) return;
+          this._cancelPendingLeave(payload.id);
+          this.players.delete(payload.id);
+          this._finalizePeerLeave(payload.id, payload.nickname || 'Rakip');
           this._checkHostFailover();
+          this._emitLobbyUpdate();
         });
 
         channel.on('broadcast', { event: 'room_settings' }, ({ payload }) => {
@@ -355,14 +389,22 @@
 
         channel.on('broadcast', { event: 'player_state' }, ({ payload }) => {
           if (!payload || !payload.id || payload.id === this.myId) return;
+          // Receiving live state cancels any transient Presence disconnect grace timer!
+          this._cancelPendingLeave(payload.id);
           if (typeof this.cb.onPeerState === 'function') {
-            this.cb.onPeerState(payload);
+            this.cb.onPeerState(payload, this._knownMeta.get(payload.id) || this.players.get(payload.id) || null);
           }
         });
 
         channel.subscribe(async (status) => {
           if (status === 'SUBSCRIBED') {
             this.connected = true;
+            if (settled) {
+              // Automatic WebSocket reconnect after transient network/mobile drop: re-track our Presence cleanly!
+              await this._trackPresence();
+              this._syncPlayersFromPresence();
+              return;
+            }
             if (asHost) {
               await this._trackPresence();
               this._syncPlayersFromPresence();
@@ -390,7 +432,11 @@
               }
             }
           } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-            finishErr('Supabase Realtime bağlantısı kurulamadı. URL/Key veya internet bağlantını kontrol et.');
+            if (!settled) {
+              finishErr('Supabase Realtime bağlantısı kurulamadı. URL/Key veya internet bağlantını kontrol et.');
+            } else {
+              this._emitStatus('⚠️ Bağlantı dalgalandı, yeniden bağlanılıyor...');
+            }
           }
         });
       });
@@ -416,7 +462,7 @@
         if (!Array.isArray(arr) || arr.length === 0) continue;
         const p = arr[0];
         if (!p || !p.id) continue;
-        this.players.set(p.id, {
+        const info = {
           id: p.id,
           nickname: String(p.nickname || 'Sürücü').slice(0, 15),
           plate: String(p.plate || '').slice(0, 12),
@@ -426,7 +472,10 @@
           isHost: !!p.isHost,
           joinedAt: Number(p.joinedAt) || 0,
           roomMeta: p.roomMeta || null
-        });
+        };
+        this.players.set(p.id, info);
+        this._knownMeta.set(p.id, info);
+        this._cancelPendingLeave(p.id);
         if (p.isHost && p.roomMeta) hostMeta = p.roomMeta;
       }
       if (!this.isHost && hostMeta) {
@@ -587,12 +636,15 @@
 
     sendPlayerState(stateObj) {
       if (!this.channel || !this.connected) return;
-      // Zero-ack low-latency broadcast (~15-20Hz called from main loop in Phase 2)
-      this.channel.send({
-        type: 'broadcast',
-        event: 'player_state',
-        payload: stateObj
-      });
+      // Zero-ack low-latency broadcast (~14Hz called from main loop; swallow transient reconnect rejections)
+      try {
+        const res = this.channel.send({
+          type: 'broadcast',
+          event: 'player_state',
+          payload: stateObj
+        });
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch (e) {}
     }
 
     _broadcast(event, payload) {
@@ -609,15 +661,75 @@
       }
     }
 
+    _cancelPendingLeave(peerId) {
+      const tid = this._pendingLeaves.get(peerId);
+      if (tid) {
+        clearTimeout(tid);
+        this._pendingLeaves.delete(peerId);
+      }
+    }
+
+    _clearAllPendingLeaves() {
+      this._pendingLeaves.forEach(tid => clearTimeout(tid));
+      this._pendingLeaves.clear();
+    }
+
+    _schedulePendingLeave(peerId, nick, graceMs = RACE_LEAVE_GRACE_MS) {
+      if (this._pendingLeaves.has(peerId)) return;
+      const tid = setTimeout(() => {
+        this._pendingLeaves.delete(peerId);
+        if (!this.connected || this.players.has(peerId)) return;
+        this._finalizePeerLeave(peerId, nick);
+        this._checkHostFailover();
+        this._emitLobbyUpdate();
+      }, graceMs);
+      this._pendingLeaves.set(peerId, tid);
+    }
+
+    _finalizePeerLeave(peerId, nick) {
+      if (typeof this.cb.onPeerLeave === 'function') {
+        this.cb.onPeerLeave(peerId, nick);
+      }
+    }
+
+    async ensurePresenceAlive() {
+      if (!this.channel || !this.connected) return;
+      try {
+        if (this.client && this.client.realtime && typeof this.client.realtime.isConnected === 'function') {
+          if (!this.client.realtime.isConnected()) {
+            this.client.realtime.connect();
+          }
+        }
+        const chState = this.channel.state;
+        if (chState === 'closed' || chState === 'errored') {
+          this.channel.subscribe();
+          return;
+        }
+      } catch (e) {}
+      await this._trackPresence();
+    }
+
     async leaveRoom() {
       this._clearCountdown();
+      this._clearAllPendingLeaves();
       const ch = this.channel;
+      const wasConnected = this.connected;
+      const leavingId = this.myId;
+      const leavingNick = this.localMeta.nickname;
+
+      if (ch && wasConnected) {
+        try {
+          ch.send({ type: 'broadcast', event: 'peer_left', payload: { id: leavingId, nickname: leavingNick } });
+        } catch (e) {}
+      }
+
       this.channel = null;
       this.connected = false;
       this.connecting = false;
       this.isHost = false;
       this.roomCode = '';
       this.players.clear();
+      this._knownMeta.clear();
       this.settings.phase = 'lobby';
       this.localMeta.ready = false;
 
@@ -1074,13 +1186,35 @@
       }
     }
 
-    applyPeerState(pkt) {
+    applyPeerState(pkt, peerMeta = null) {
       if (!pkt || !pkt.id) return;
       let slot = null;
       for (let i = 0; i < this.slots.length; i++) {
         if (this.slots[i].active && this.slots[i].peerId === pkt.id) { slot = this.slots[i]; break; }
       }
-      if (!slot) return;
+      // Auto-rebind if peer recovered after a transient disconnect blip during an active race!
+      if (!slot) {
+        for (let i = 0; i < this.slots.length; i++) {
+          if (!this.slots[i].active) { slot = this.slots[i]; break; }
+        }
+        if (!slot) return;
+        slot.active = true;
+        slot.peerId = pkt.id;
+        slot.hasPacket = false;
+        slot.nickname = String((peerMeta && peerMeta.nickname) || 'Rakip').slice(0, 15);
+        slot.stage = String((peerMeta && peerMeta.stage) || 'STOK');
+        const nextPaint = String((peerMeta && peerMeta.paintColor) || 'red');
+        if (slot.paintColor !== nextPaint) {
+          slot.paintColor = nextPaint;
+          slot.paintMat.color.setHex(findPaintHex(nextPaint));
+        }
+        const nextPlate = String((peerMeta && peerMeta.plate) || '68 AKS 068');
+        if (slot.plate !== nextPlate) {
+          slot.plate = nextPlate;
+          slot.plateMat.map = this.tf.getLicensePlateTexture(nextPlate);
+          slot.plateMat.needsUpdate = true;
+        }
+      }
 
       const x = Number(pkt.x);
       const z = Number(pkt.z);

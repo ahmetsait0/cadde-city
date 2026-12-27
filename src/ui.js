@@ -1514,6 +1514,25 @@
       }, 3600);
     }
 
+    _updateBuffBtnGroup(key, lastField, b) {
+      const t = b && b.timer > 0 ? b.timer : 0;
+      const dur = (b && b.duration) || 5.0;
+      const q = t > 0 ? Math.max(1, Math.round(t * 10)) : 0; // 0.1s resolution
+      const stateKey = q > 0 ? String(q) : '';
+      if (this._last[lastField] === stateKey) return;
+      this._last[lastField] = stateKey;
+      const pct = q > 0 ? (t / dur).toFixed(2) : '0';
+      const lbl = q > 0 ? `${(q / 10).toFixed(1)}s` : '';
+      const group = this._buffGroups[key];
+      if (!group) return;
+      for (let i = 0; i < group.length; i++) {
+        const item = group[i];
+        item.el.classList.toggle('buff-active', q > 0);
+        item.el.style.setProperty('--buff-p', pct);
+        if (item.cd) item.cd.textContent = lbl;
+      }
+    }
+
     updateHud(run, car, highScore, extra = {}) {
       const scoreInt = Math.floor(run.score);
       const hiInt = Math.max(scoreInt, Math.floor(highScore));
@@ -1537,42 +1556,23 @@
         this._last.dist = distStr;
         this.hudDist.textContent = distStr;
       }
-      // 5-Second Independent +0.5x Action Buff Indicators (buttons + upper HUD pill, dirty-checked for 60 FPS)
+      // Independent +0.5x Action Buff Indicators (buttons + upper HUD pill, Zero-GC dirty-checked for 60 FPS)
       const buffs = extra.actionBuffs;
       if (buffs) {
-        const updateBuffBtnGroup = (key, lastField, b) => {
-          const t = b && b.timer > 0 ? b.timer : 0;
-          const dur = (b && b.duration) || 5.0;
-          const q = t > 0 ? Math.max(1, Math.round(t * 10)) : 0; // 0.1s resolution
-          const stateKey = q > 0 ? String(q) : '';
-          if (this._last[lastField] === stateKey) return;
-          this._last[lastField] = stateKey;
-          const pct = q > 0 ? (t / dur).toFixed(2) : '0';
-          const lbl = q > 0 ? `${(q / 10).toFixed(1)}s` : '';
-          const group = this._buffGroups[key];
-          if (!group) return;
-          for (let i = 0; i < group.length; i++) {
-            const item = group[i];
-            item.el.classList.toggle('buff-active', q > 0);
-            item.el.style.setProperty('--buff-p', pct);
-            if (item.cd) item.cd.textContent = lbl;
-          }
-        };
-        updateBuffBtnGroup('smoke', 'buffSmoke', buffs.smoke);
-        updateBuffBtnGroup('monster', 'buffMonster', buffs.monster);
-        updateBuffBtnGroup('compliment', 'buffCompliment', buffs.compliment);
+        this._updateBuffBtnGroup('smoke', 'buffSmoke', buffs.smoke);
+        this._updateBuffBtnGroup('monster', 'buffMonster', buffs.monster);
+        this._updateBuffBtnGroup('compliment', 'buffCompliment', buffs.compliment);
       }
 
       if (this.hudVibeMult) {
         const vb = Number(run.vibeMultBonus || 0);
         let detail = '';
         if (vb > 0.005) {
-          const parts = [];
-          if (extra.duelWinTimer && extra.duelWinTimer > 0) parts.push(`🏆${Math.ceil(extra.duelWinTimer)}s`);
-          if (buffs && buffs.compliment && buffs.compliment.timer > 0) parts.push(`💖${Math.ceil(buffs.compliment.timer)}s`);
-          if (buffs && buffs.monster && buffs.monster.timer > 0) parts.push(`🥤${Math.ceil(buffs.monster.timer)}s`);
-          if (buffs && buffs.smoke && buffs.smoke.timer > 0) parts.push(`🚬${Math.ceil(buffs.smoke.timer)}s`);
-          detail = parts.length ? ` • ${parts.join(' ')}` : '';
+          if (extra.duelWinTimer && extra.duelWinTimer > 0) detail += `🏆${Math.ceil(extra.duelWinTimer)}s`;
+          if (buffs && buffs.compliment && buffs.compliment.timer > 0) detail += (detail ? ' ' : '') + `💖${Math.ceil(buffs.compliment.timer)}s`;
+          if (buffs && buffs.monster && buffs.monster.timer > 0) detail += (detail ? ' ' : '') + `🥤${Math.ceil(buffs.monster.timer)}s`;
+          if (buffs && buffs.smoke && buffs.smoke.timer > 0) detail += (detail ? ' ' : '') + `🚬${Math.ceil(buffs.smoke.timer)}s`;
+          if (detail) detail = ' • ' + detail;
         }
         const vbKey = vb > 0.005 ? `+${vb.toFixed(1)}x${detail}` : '';
         if (this._last.vibeMult !== vbKey) {
@@ -1609,8 +1609,11 @@
           this._last.combo = run.combo;
           this.comboVal.textContent = 'x' + run.combo + ' KOMBO';
           this.comboWrap.classList.remove('pop');
-          void this.comboWrap.offsetWidth;
-          this.comboWrap.classList.add('pop');
+          if (this._comboPopRaf) cancelAnimationFrame(this._comboPopRaf);
+          this._comboPopRaf = requestAnimationFrame(() => {
+            this._comboPopRaf = 0;
+            if (this._last.combo > 1) this.comboWrap.classList.add('pop');
+          });
         }
         const comboQ = Math.round(Math.max(0, Math.min(100, (run.comboTimer / CFG.COMBO_TIMEOUT) * 100)));
         if (this._last.comboPct !== comboQ) {

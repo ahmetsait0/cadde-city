@@ -664,14 +664,20 @@ body.radio-hover, body.radio-hover * { cursor: pointer !important; }
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: radial-gradient(circle at 50% 35%, rgba(15, 23, 42, 0.76), rgba(4, 7, 15, 0.94));
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: radial-gradient(circle at 50% 35%, rgba(15, 23, 42, 0.80), rgba(4, 7, 15, 0.95));
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
   transition: opacity 0.28s ease;
+}
+body.is-mobile-device .modal-backdrop,
+body.quality-low .modal-backdrop {
+  background: radial-gradient(circle at 50% 35%, rgba(10, 16, 30, 0.88), rgba(4, 7, 15, 0.96));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .modal-card {
@@ -864,7 +870,7 @@ body.radio-hover, body.radio-hover * { cursor: pointer !important; }
   width: 64px;
   height: 64px;
   border-radius: 18px;
-  background: rgba(15, 23, 42, 0.52);
+  background: rgba(12, 19, 36, 0.72);
   border: 1.5px solid rgba(255, 255, 255, 0.28);
   color: #fff;
   font-size: 22px;
@@ -873,8 +879,6 @@ body.radio-hover, body.radio-hover * { cursor: pointer !important; }
   align-items: center;
   justify-content: center;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
   transition: transform 0.07s ease, filter 0.07s ease, background 0.1s ease;
   touch-action: none;
   pointer-events: auto;
@@ -908,10 +912,8 @@ body.is-mobile-device #hud-stats {
   min-width: 0;
   max-width: min(318px, 38.5vw);
   border-radius: 11px;
-  background: rgba(8, 13, 25, 0.56);
+  background: rgba(8, 13, 25, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
   display: grid;
   grid-template-columns: auto auto;
@@ -992,9 +994,7 @@ body.is-mobile-device #minimap-wrap {
   padding: 3px;
   border-radius: 12px;
   border: 1.5px solid rgba(148, 163, 184, 0.34);
-  background: rgba(6, 10, 20, 0.68);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: rgba(6, 10, 20, 0.82);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
   pointer-events: auto;
   cursor: pointer;
@@ -1036,10 +1036,8 @@ body.is-mobile-device #hud-actions {
   padding: 4px;
   gap: 4px;
   border-radius: 11px;
-  background: rgba(8, 13, 25, 0.56);
+  background: rgba(8, 13, 25, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
 }
 body.is-mobile-device #highbeam-btn,
@@ -1073,10 +1071,8 @@ body.is-mobile-device #hud-cluster {
   padding: 5px 9px;
   gap: 4px;
   border-radius: 11px;
-  background: rgba(8, 13, 25, 0.56);
+  background: rgba(8, 13, 25, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
 }
 body.is-mobile-device .cluster-top {
@@ -1925,10 +1921,8 @@ body.is-mobile-device .modal-card {
   height: 100vh;
   height: 100dvh;
   z-index: 99999;
-  background: radial-gradient(circle at 50% 42%, rgba(18, 28, 52, 0.94), rgba(10, 14, 24, 0.96));
-  background-color: rgba(10, 14, 24, 0.92);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: radial-gradient(circle at 50% 42%, rgba(18, 28, 52, 0.96), rgba(10, 14, 24, 0.98));
+  background-color: rgba(10, 14, 24, 0.96);
   display: flex;
   align-items: center;
   justify-content: center;
